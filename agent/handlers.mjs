@@ -5,7 +5,7 @@
 //   cwd.check {path}                { dir }: is it a folder (a chat cannot start in one that is gone)
 //   session.find {id}               { rel, size, mtimeMs } of the session's transcript under projects/, or null
 //   sessions.files                  [{ rel, size, mtimeMs }]: every transcript, for build's chat list
-//   session.ends {rels}             [{ rel, size, head, tail }]: the first and last ENDS bytes of each (base64), all the list needs
+//   session.ends {rels}             [{ rel, size, head, tail }]: the first and last ENDS bytes of each (gzip, base64), all the list needs
 //   session.read {rel, start, end}  { data (base64), size }: at most READ_MAX bytes of a transcript
 //   session.append {rel, data}      appends bytes to an existing transcript (a rename's custom-title line)
 //   session.create {rel, data}      a new transcript (a fork), never over an existing one
@@ -18,6 +18,10 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
+
+const gzip = promisify(zlib.gzip);
 import { promises as fsp } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
 import { runClaude, findClaude, PROTO } from './claude-proc.mjs';
@@ -115,7 +119,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 			const size = (await fh.stat()).size, head = Buffer.alloc(Math.min(ENDS, size)), tail = Buffer.alloc(size > ENDS ? ENDS : 0);
 			await fh.read(head, 0, head.length, 0);
 			if (tail.length) await fh.read(tail, 0, tail.length, size - tail.length);
-			return { rel, size, head: head.toString('base64'), tail: tail.toString('base64') };
+			return { rel, size, gz: true, head: (await gzip(head)).toString('base64'), tail: (await gzip(tail)).toString('base64') };
 		} finally { await fh.close(); }
 	})));
 	mux.handle('session.read', async ({ rel, start = 0, end }) => {

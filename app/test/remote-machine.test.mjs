@@ -168,3 +168,56 @@ test('attachments land on the machine; build\'s control tools reach build with t
 		assert.equal((await get(env.BUILD_CTL_TOKEN)).status, 401, 'a revoked token stops working');
 	} finally { await w.done(); }
 });
+
+/* ---------- milestone 4: the chat list and opening chats ---------- */
+test('the chat list shows a machine\'s chats from the ends of their transcripts, refreshes what changed, and marks them offline', async () => {
+	const w = await world();
+	try {
+		const cwd = WIN ? 'C:\\Users\\lab\\proj' : '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+		await fsp.mkdir(folder, { recursive: true });
+		const big = 'x'.repeat(200 << 10); // longer than both ends together: the middle never crosses
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'list me', cwd) + botLine('a1', 'u1', big, cwd) + botLine('a2', 'a1', 'the end', cwd));
+		const calls = [];
+		const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { calls.push(method); return orig(method, p, o); };
+		let rows = await w.chat.remotes.rows('personal');
+		assert.equal(rows.length, 1);
+		assert.equal(rows[0].sessionId, SID); assert.equal(rows[0].machine, w.st.machine); assert.equal(rows[0].firstPrompt, 'list me');
+		assert.equal(rows[0].cwd, cwd); assert.equal(rows[0].account, 'personal');
+		assert.ok(!calls.includes('session.read'), 'listing reads only the ends');
+		calls.length = 0;
+		rows = await w.chat.remotes.rows('personal');
+		assert.deepEqual(calls, ['sessions.files'], 'nothing changed: nothing fetched');
+		await fsp.appendFile(path.join(folder, `${SID}.jsonl`), userLine('u2', 'a2', 'again', cwd));
+		calls.length = 0;
+		rows = await w.chat.remotes.rows('personal');
+		assert.deepEqual(calls, ['sessions.files', 'session.ends']);
+		w.loop.stop();
+		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
+		rows = await w.chat.remotes.rows('personal');
+		assert.equal(rows.length, 1); assert.equal(rows[0].offline, true);
+	} finally { await w.done(); }
+});
+
+test('ChatManager lists a remote chat with its machine and opens its history from the machine', async () => {
+	const w = await world();
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const { Store } = await import('../lib/store.mjs');
+	try {
+		const cwd = '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', '-home-lab-proj');
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'from the lab', cwd) + botLine('a1', 'u1', 'hello from the lab', cwd));
+		const store = new Store(path.join(w.root, 'meta.json'));
+		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
+		mgr.remotes = w.chat.remotes;
+		const rows = await mgr.list({});
+		const row = rows.find((r) => r.id === SID);
+		assert.ok(row, 'the remote chat is listed');
+		assert.equal(row.machine, w.st.machine); assert.equal(row.offline, false); assert.equal(row.project, 'proj');
+		const v = await mgr.view(SID);
+		assert.equal(v.machine, w.st.machine);
+		const texts = v.events.filter((e) => e.t === 'user' || e.t === 'assistant').map((e) => JSON.stringify(e));
+		assert.ok(texts.some((t) => t.includes('from the lab')) && texts.some((t) => t.includes('hello from the lab')), 'history came from the machine');
+	} finally { await w.done(); }
+});

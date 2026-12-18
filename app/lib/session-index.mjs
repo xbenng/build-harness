@@ -67,8 +67,10 @@ export class SessionIndex {
 	// dirs: account name -> config dir; infoFor(account, id) -> the SDK's row for one session (undefined when it has none)
 	// deep(file) -> the folder read further into the transcript (default lib/cwd-scan.mjs; throws when a read failed); onFound() is called
 	// when deep reads gave rows their folders (the caller drops its list cache and pings the feed), at most once per foundMs
-	constructor({ configDir, infoFor, deep = transcriptCwd, onFound = () => {}, foundMs = FOUND_MS }) {
-		this.configDir = configDir; this.infoFor = infoFor; this.files = new Map(); this.deep = deep; this.onFound = onFound; this.foundMs = foundMs;
+	// list(account) / prepare(account, files): another computer's transcripts (lib/remote-machine.mjs): list() names them as files here
+	// (with that computer's size and mtime) instead of reading the config folder, and prepare() fetches what infoFor will read
+	constructor({ configDir, infoFor, deep = transcriptCwd, onFound = () => {}, foundMs = FOUND_MS, list = null, prepare = null }) {
+		this.configDir = configDir; this.infoFor = infoFor; this.list = list; this.prepare = prepare; this.files = new Map(); this.deep = deep; this.onFound = onFound; this.foundMs = foundMs;
 		this.deepQueue = []; this.deepRunning = new Set(); this.foundTimer = null;
 		this.deepAt = new Map(); // file -> when a read that found nothing (or failed) may be repeated
 	}
@@ -117,13 +119,14 @@ export class SessionIndex {
 
 	// the account's rows, newest first (as listSessions sorts them); `run(fn)` wraps the SDK calls (the account's environment)
 	async rows(account, run = (fn) => fn()) {
-		const now = await this.files_(account), mem = this.files.get(account) || new Map(), next = new Map(), todo = [];
+		const now = this.list ? await this.list(account) : await this.files_(account), mem = this.files.get(account) || new Map(), next = new Map(), todo = [];
 		for (const f of now) {
 			const hit = mem.get(f.file);
 			// an empty answer (not a chat, or a read that failed: getSessionInfo catches its own errors) is asked again after a minute,
 			// so a transient failure cannot hide a chat until its transcript changes (review, 2026-11-26)
 			if (hit && hit.size === f.size && hit.mtime === f.mtime && (hit.row || Date.now() < hit.retryAt)) next.set(f.file, hit); else todo.push(f);
 		}
+		if (todo.length && this.prepare) await this.prepare(account, todo);
 		if (todo.length) await run(async () => {
 			for (let i = 0; i < todo.length; i += INFO_AT_ONCE) await Promise.all(todo.slice(i, i + INFO_AT_ONCE).map(async (f) => {
 				let row; try { row = await this.infoFor(account, f.id); } catch { row = undefined; }

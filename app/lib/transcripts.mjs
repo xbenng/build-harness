@@ -116,7 +116,7 @@ export function projectName(cwd) {
 	if (rel && !rel.startsWith('..')) return rel.split(path.sep)[0];
 	const d = path.relative(path.join(HOME, 'docker'), cwd);
 	if (d && !d.startsWith('..')) return d.split(path.sep)[0];
-	return path.basename(cwd);
+	return /^[A-Za-z]:[\\/]|\\/.test(cwd) ? cwd.split(/[\\/]+/).filter(Boolean).pop() || cwd : path.basename(cwd); // a Windows machine's folder (remote machines) on a POSIX server
 }
 
 // the job a scheduled or headless run belongs to (Ben, 2026-11-29: job runs in their own sidebar section), or null for a chat. A run

@@ -13,12 +13,34 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { Readable, Writable } from 'node:stream';
 import { promises as fsp } from 'node:fs';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
+import { SessionIndex } from './session-index.mjs';
 import { claudeArgs } from './runner.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
+const gunzip = promisify(zlib.gunzip);
+export const LIST_MAX = 300;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
+const ENDS_BATCH = 32;
+
+// The first and last 64 KB of a transcript (what getSessionInfo reads) at their places in a sparse file of the transcript's size and
+// mtime: enough for the chat list's rows, and never mistaken for the transcript (these live in their own folder, `list/`).
+async function writeEnds(file, e, mtimeMs) {
+	const unz = async (b64) => { const b = Buffer.from(b64 || '', 'base64'); return e.gz && b.length ? gunzip(b) : b; };
+	const [head, tail] = await Promise.all([unz(e.head), unz(e.tail)]);
+	await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+	const fh = await fsp.open(file, 'w', 0o600);
+	try {
+		await fh.truncate(e.size);
+		if (head.length) await fh.write(head, 0, head.length, 0);
+		if (tail.length) await fh.write(tail, 0, tail.length, e.size - tail.length);
+	} finally { await fh.close(); }
+	const t = new Date(mtimeMs); await fsp.utimes(file, t, t);
+}
 // What a chat's environment may carry to another machine: Claude Code's and the SDK's own switches and the chat's control token.
 // Never credentials (a spare login's token, an API key), config locations, or anything describing this server (PATH, HOME, ...).
 const PASS = /^(CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_AGENT_|MCP_|DISABLE_|ENABLE_|MAX_THINKING_TOKENS$|BASH_(DEFAULT|MAX)_TIMEOUT_MS$|BUILD_CTL_TOKEN$)/;
@@ -158,6 +180,29 @@ export class RemoteMachine {
 		this.id = id; this.remote = true; this.machines = machines; this.inAccount = inAccount;
 		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
+		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
+		this.index = new SessionIndex({
+			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
+			list: async () => (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
+				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...f.rel.split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel })),
+			prepare: async (_a, todo) => {
+				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
+					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
+					await Promise.all(batch.map((f, j) => (got[j]?.size >= 0 ? writeEnds(f.file, got[j], f.mtime) : null)));
+				}
+			}
+		});
+	}
+	// This machine's chats for the chat list, each with `machine` and the profile it is listed under. Offline: the rows it had, marked
+	// offline (so its chats stay findable, and opening one says the machine is away); never listed yet: none.
+	async rows(account) {
+		const off = () => (this.lastRows || []).map((r) => ({ ...r, offline: true }));
+		if (!this.online) return off();
+		try {
+			const rows = await this.index.rows(account, (fn) => this.inAccount(account, fn, this.listRoot));
+			this.lastRows = rows.map((r) => ({ ...r, machine: this.id, account }));
+			return this.lastRows;
+		} catch { return off(); }
 	}
 	get online() { return this.machines.online.has(this.id); }
 	get label() { return this.machines.get(this.id)?.name || this.id; }
@@ -213,6 +258,8 @@ export class RemoteMachine {
 // The paired machines as Machines, for ChatManager.remotes: get(id) answers null for an id that is not (or no longer) paired.
 export class RemoteMachines {
 	constructor({ machines, cacheRoot, inAccount }) { this.machines = machines; this.cacheRoot = cacheRoot; this.inAccount = inAccount; this.byId = new Map(); }
+	// every paired machine's chats (RemoteMachine.rows), for ChatManager.sessions()
+	async rows(account) { return (await Promise.all([...this.machines.machines.keys()].map((id) => this.get(id)?.rows(account) || []))).flat(); }
 	get(id) {
 		if (!this.machines.get(id)) { this.byId.delete(id); return null; }
 		let m = this.byId.get(id);

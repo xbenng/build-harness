@@ -1026,7 +1026,7 @@ export class ChatManager {
 				const info = list.find((s) => s.sessionId === id);
 				const cwd = meta?.cwd || info?.cwd;
 				if (!cwd) return null;
-				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine);
+				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine || info?.machine);
 				v.sdkTitle = info?.customTitle || info?.summary || info?.firstPrompt || null;
 				// messages that were waiting when the server stopped: shown again, never sent behind Sean's back
 				v.queued = (meta?.queued || []).map((q) => ({ id: q.id, text: q.text, images: q.images || [], files: q.files || [], at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(VIA.has(q.via) ? { via: q.via } : {}), ...injItem(q.src, q.srcChats), ...(q.qt?.lead ? { qt: q.qt } : {}), reason: q.reason === UNSENT.restart ? UNSENT.restart : q.system && (q.reason === UNSENT.after || q.reason === UNSENT.slot) ? (this.restartBlocks(v) ? UNSENT.restart : UNSENT.after) : UNSENT.held }));
@@ -1814,7 +1814,7 @@ export class ChatManager {
 		if (this.listing) return this.listing; // (an invalidation drops it, so a scan that began before a rename is not shared after it)
 		const run = (async () => {
 			const list = [];
-			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); // qtFlat: a Quick thought's title is his words, not its wrapper
+			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.remotes?.rows) for (const s of await this.remotes.rows(DEFAULT_ACCOUNT).catch(() => [])) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); // paired machines' chats, `machine` on each (lib/remote-machine.mjs) // qtFlat: a Quick thought's title is his words, not its wrapper
 			if (this.listing === run) this.listCache = { at: Date.now(), list };
 			return list;
 		})().finally(() => { if (this.listing === run) this.listing = null; });
@@ -1838,7 +1838,7 @@ export class ChatManager {
 			const waiting = v ? v.queued : meta?.queued || [], job = jobOf(info, this.store.data.sessions[id], cwd, storeHasChats);
 			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.createdAt || 0, ...waiting.map((q) => q.at || 0));
 			rows.push({
-				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id),
+				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((meta?.machine || info?.machine) ? { machine: meta?.machine || info?.machine, offline: !this.machineOf({ machine: meta?.machine || info?.machine }).online } : {}),
 				// App sessions keep their claude.ai title on claude.ai only; the SDK's summary then falls back to the LAST prompt,
 				// which changes every turn. The first prompt is stable and recognisable (Ben, 2026-11-06).
 				title: jobTitle(meta?.titleByUser ? null : job, info, (meta?.titleByUser && this.namedTitle(id, meta, info)) || info?.customTitle || (isAppSession(id) ? info?.firstPrompt || info?.summary : meta?.title || info?.summary || info?.firstPrompt) || 'New chat'),
@@ -1866,7 +1866,7 @@ export class ChatManager {
 		for (const info of all) if (!this.store.data.sessions[info.sessionId]?.origin) {
 			// Sidecar containers share ~/.claude, so their headless runs land here with a cwd
 			// (/work) that does not exist on the host. They are not Sean's conversations.
-			if (!info.cwd || !(onNas(info.cwd) ? this.cwdOk.has(info.cwd) : existsSync(info.cwd))) continue; // image-first sessions have no cwd (see CLAUDE.md)
+			if (!info.cwd || !(info.machine || (onNas(info.cwd) ? this.cwdOk.has(info.cwd) : existsSync(info.cwd)))) continue; // a paired machine's folder is checked there, when it starts // image-first sessions have no cwd (see CLAUDE.md)
 			push(info.sessionId, info, null);
 		}
 		// Ben, 2026-11-06: every existing session (terminal, Remote Control, headless, both accounts) is in the main list,
