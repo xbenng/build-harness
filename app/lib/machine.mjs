@@ -23,6 +23,8 @@ export class LocalMachine {
 	// throws a status-carrying error for a folder that is gone or not a folder (lib/cwd-check.mjs)
 	checkCwd(cwd) { return assertCwd(cwd); }
 	sdk(account, cwd, fn) { return this.inAccount(account, () => fn({ dir: cwd })); }
+	// an attachment saved under DATA_DIR/uploads: already where this machine's claude can read it
+	place(_sessionId, saved) { return saved; }
 }
 
 // A machine id that names no machine (removed, or the feature turned off): every call fails with this, so a chat on it says why.
@@ -34,4 +36,6 @@ export class MissingMachine {
 	spawner() { throw this._fail(); }
 	checkCwd() { return Promise.reject(this._fail()); }
 	sdk() { return Promise.reject(this._fail()); }
+	place() { return Promise.reject(this._fail()); }
+	buildctl() { return {}; }
 }

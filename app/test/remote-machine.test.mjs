@@ -1,0 +1,170 @@
+// Remote machines, milestone 3 (docs/dev/remote-machines.md): a chat's claude, folder checks, transcripts, attachments and build's
+// control tools on a paired machine, through a real build-relay and build-agent on loopback (the agent runs a fake claude).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { promises as fsp } from 'node:fs';
+import { once } from 'node:events';
+import { getSessionInfo, getSessionMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
+import { ensureIdentity } from '../lib/mesh/keys.mjs';
+import { Machines } from '../lib/machines.mjs';
+import { RemoteMachines, remoteEnv } from '../lib/remote-machine.mjs';
+import { wireMachines } from '../lib/machines-wire.mjs';
+import { inAccount } from '../lib/chat.mjs';
+import { ctlTokens } from '../lib/ctl-tokens.mjs';
+import { Relay } from '../../relay/build-relay.mjs';
+import { pair, AgentLoop } from '../../agent/agent.mjs';
+import { serve } from '../../agent/handlers.mjs';
+
+const WIN = process.platform === 'win32';
+const until = async (fn, ms = 10_000, what = 'condition') => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 20)); } };
+const SID = '3f6d2a10-1b2c-4d3e-8f40-5a6b7c8d9e0f';
+const line = (o) => JSON.stringify(o) + '\n';
+const userLine = (uuid, parent, text, cwd) => line({ type: 'user', uuid, parentUuid: parent, sessionId: SID, cwd, timestamp: new Date().toISOString(), message: { role: 'user', content: text } });
+const botLine = (uuid, parent, text, cwd) => line({ type: 'assistant', uuid, parentUuid: parent, sessionId: SID, cwd, timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'x', content: [{ type: 'text', text }] } });
+
+// a stand-in for claude: reports how it was started, echoes stdin lines back as {echo}, exits 0 on EOF
+const FAKE = `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: { entry: process.env.CLAUDE_CODE_ENTRYPOINT || null, oauth: process.env.CLAUDE_CODE_OAUTH_TOKEN || null, home: process.env.HOME || process.env.USERPROFILE, path: process.env.PATH, ctl: process.env.BUILD_CTL_TOKEN || null } }) + '\\n');
+let buf = ''; process.stdin.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\\n')) >= 0) { process.stdout.write(JSON.stringify({ echo: buf.slice(0, i) }) + '\\n'); buf = buf.slice(i + 1); } });
+process.stdin.on('end', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(143));
+`;
+
+async function world({ handle } = {}) {
+	const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'remote-test-'));
+	const relay = await new Relay({ dataDir: path.join(root, 'relay') }).load();
+	const srv = relay.server(); srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
+	const url = `http://127.0.0.1:${srv.address().port}`;
+	const env = { MESH_RELAY: url, MESH_DIR: path.join(root, 'server') };
+	const id = await ensureIdentity(path.join(root, 'server', 'identity.json'));
+	relay.addOwner(id.pub);
+	const chat = {};
+	let mesh = null; // handle(req, res, mesh): server.mjs's handler runs the door's gate first; a test handler does the same through `mesh`
+	mesh = wireMachines({ DATA: path.join(root, 'data'), chat, inAccount, handle: (req, res) => (handle ? handle(req, res, mesh) : (res.writeHead(200), res.end('ok'))), http, who: { ip: 'ctl-socket', ok: true, local: true, ctl: true }, env });
+	await mesh.ready;
+	await until(() => mesh.machines.info().connected, 5000, 'relay');
+	const machines = mesh.machines;
+	const p = await machines.startPairing();
+	const agentDir = path.join(root, 'agent'), claudeDir = path.join(root, 'agent-claude'), work = path.join(root, 'work dir');
+	await fsp.mkdir(work, { recursive: true });
+	const st = await pair({ dir: agentDir, relay: url, pairingKey: p.key, name: 'Lab PC', platform: `${process.platform}-${process.arch}` });
+	const bin = path.join(root, 'fake-claude.mjs');
+	await fsp.writeFile(bin, FAKE, { mode: 0o755 });
+	const loop = (await AgentLoop.open(agentDir, { serve: (mux) => serve(mux, { dir: agentDir, bin, claudeDir }), minBackoffMs: 20, maxBackoffMs: 200 })).start();
+	await until(() => machines.online.has(st.machine), 5000, 'agent online');
+	const m = chat.remotes.get(st.machine);
+	const done = async () => { loop.stop(); machines.stop(); srv.closeAllConnections?.(); srv.close(); await fsp.rm(root, { recursive: true, force: true }); };
+	return { root, relay, machines, m, st, loop, claudeDir, work, chat, done };
+}
+
+test('remoteEnv: Claude Code switches and the chat token pass; credentials and this server\'s paths never do', () => {
+	assert.deepEqual(remoteEnv({ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_CODE_OAUTH_TOKEN: 'secret', ANTHROPIC_API_KEY: 'k', PATH: '/srv/bin', HOME: '/srv', CLAUDE_CONFIG_DIR: '/srv/.claude', BUILD_CTL_TOKEN: 't', BUILD_PROGRESS: '/srv/p', CLAUDE_AGENT_SDK_VERSION: '1', MAX_THINKING_TOKENS: '9' }),
+		{ CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', BUILD_CTL_TOKEN: 't', CLAUDE_AGENT_SDK_VERSION: '1', MAX_THINKING_TOKENS: '9' });
+});
+
+test('a chat\'s claude runs on the machine: in its folder, with its own environment, streaming both ways, stoppable', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const spawn = w.m.spawner('chat', {});
+		const p = spawn({ command: '/srv/node_modules/claude', args: ['--output-format', 'stream-json'], cwd: w.work, env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', CLAUDE_CODE_OAUTH_TOKEN: 'secret', PATH: '/srv/bin', HOME: '/srv' } });
+		const lines = [];
+		let buf = '';
+		p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { lines.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); } });
+		await once(p, 'spawn');
+		assert.ok(p.pid > 0); assert.equal(p.proto, 3);
+		p.stdin.write('hello\n');
+		await until(() => lines.length >= 2, 5000, 'echo');
+		const [started, echo] = lines;
+		assert.deepEqual(started.args, ['--output-format', 'stream-json']);
+		assert.equal(await fsp.realpath(started.cwd), await fsp.realpath(w.work));
+		assert.equal(started.env.entry, 'sdk-ts'); assert.equal(started.env.oauth, null, 'no token crosses');
+		assert.equal(started.env.home, os.homedir(), 'the machine\'s own HOME, not the server\'s');
+		assert.notEqual(started.env.path, '/srv/bin');
+		assert.deepEqual(echo, { echo: 'hello' });
+		p.stdin.end();
+		const [code] = await once(p, 'exit');
+		assert.equal(code, 0);
+		// a stop
+		const q = spawn({ command: 'claude', args: [], cwd: w.work, env: {} });
+		await once(q, 'spawn'); q.kill('SIGTERM');
+		const [c2, sig2] = await once(q, 'exit');
+		assert.ok(c2 === 143 || sig2 === 'SIGTERM', `stopped (${c2}, ${sig2})`);
+		// a folder that is not there: the process fails, not hangs
+		const r = spawn({ command: 'claude', args: [], cwd: path.join(w.work, 'nope'), env: {} });
+		let err = null; r.on('error', (e) => { err = e; });
+		const c3 = await new Promise((res) => r.once('exit', res)); // not events.once: it rejects on the 'error' that comes first
+		assert.equal(c3, 1); assert.match(err.message, /could not start claude/);
+	} finally { await w.done(); }
+});
+
+test('folders are checked on the machine, and an offline machine says so instead of hanging', async () => {
+	const w = await world();
+	try {
+		await w.m.checkCwd(w.work);
+		assert.ok(w.m.info?.ctlPort > 0, 'checkCwd also learns where the agent\'s control bridge is');
+		await assert.rejects(w.m.checkCwd(path.join(w.work, 'gone')), (e) => e.status === 409 && e.code === 'NO_CWD' && /Lab PC/.test(e.message));
+		w.loop.stop();
+		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
+		for (const mux of w.machines.links.values()) (await mux).close('test');
+		await assert.rejects(w.m.checkCwd(w.work), (e) => e.status === 503 && e.code === 'EMACHINEOFFLINE');
+	} finally { await w.done(); }
+});
+
+test('transcripts are read on demand, only what grew is fetched, and renames and forks are written back to the machine', async () => {
+	const w = await world();
+	try {
+		const cwd = WIN ? 'C:\\Users\\lab\\proj' : '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+		await fsp.mkdir(folder, { recursive: true });
+		const file = path.join(folder, `${SID}.jsonl`);
+		await fsp.writeFile(file, userLine('u1', null, 'first question', cwd) + botLine('a1', 'u1', 'first answer', cwd));
+		const info = await w.m.sdk('personal', cwd, (o) => getSessionInfo(SID, o), SID);
+		assert.equal(info.sessionId, SID); assert.equal(info.firstPrompt, 'first question');
+		let msgs = await w.m.sdk('personal', cwd, (o) => getSessionMessages(SID, o), SID);
+		assert.equal(msgs.length, 2);
+		// it grows on the machine: the next read has it, and fetched only the new part
+		await fsp.appendFile(file, userLine('u2', 'a1', 'second question', cwd));
+		const reads = [];
+		const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { if (method === 'session.read') reads.push([p.start, p.end]); return orig(method, p, o); };
+		msgs = await w.m.sdk('personal', cwd, (o) => getSessionMessages(SID, o), SID);
+		assert.equal(msgs.length, 3);
+		const before = (userLine('u1', null, 'first question', cwd) + botLine('a1', 'u1', 'first answer', cwd)).length;
+		assert.ok(reads.every(([s]) => s >= before - 4096), `only the tail was read: ${JSON.stringify(reads)}`);
+		w.m.call = orig;
+		// a rename is a line appended by the SDK: it reaches the machine's file
+		await w.m.sdk('personal', cwd, (o) => renameSession(SID, 'Renamed on build', o), SID);
+		assert.match(await fsp.readFile(file, 'utf8'), /Renamed on build/);
+		// a fork is a new file: it is created on the machine
+		const res = await w.m.sdk('personal', cwd, (o) => forkSession(SID, { ...o, title: 'The fork' }), SID);
+		assert.ok(await fsp.stat(path.join(folder, `${res.sessionId}.jsonl`)).then(() => true, () => false), 'the fork exists on the machine');
+		// gone on the machine: the cached copy is not served
+		await fsp.rm(file);
+		assert.equal(await w.m.sdk('personal', cwd, (o) => getSessionInfo(SID, o), SID), undefined);
+	} finally { await w.done(); }
+});
+
+test('attachments land on the machine; build\'s control tools reach build with the chat\'s token only', async () => {
+	let seen = null;
+	const w = await world({ handle: (req, res, mesh) => { const g = mesh.door.gate(req); if (g?.status) { res.writeHead(g.status); return res.end(g.msg); } seen = { url: req.url, chat: req.ctlChat }; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); } });
+	try {
+		const up = path.join(w.root, 'upload.txt'); await fsp.writeFile(up, 'attached bytes');
+		const placed = await w.m.place(SID, { name: 'upload.txt', path: up, url: '/uploads/x' });
+		assert.notEqual(placed.path, up); assert.equal(await fsp.readFile(placed.path, 'utf8'), 'attached bytes');
+		await w.m.checkCwd(w.work);
+		const env = {}, live = {};
+		const entry = w.m.buildctl({ id: SID }, env, live).buildctl;
+		assert.equal(entry.type, 'stdio'); assert.equal(entry.env.BUILD_CTL_TOKEN, '${BUILD_CTL_TOKEN}');
+		assert.ok(env.BUILD_CTL_TOKEN && live.ctlToken === env.BUILD_CTL_TOKEN, 'the token goes in the environment, not the entry');
+		const port = Number(entry.env.BUILD_CTL_URL.split(':').pop());
+		const get = (token) => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/api/sessions?from=' + SID, headers: token ? { authorization: `Bearer ${token}` } : {} }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => resolve({ status: r.statusCode, body: b })); }).on('error', reject));
+		const ok = await get(env.BUILD_CTL_TOKEN);
+		assert.equal(ok.status, 200); assert.deepEqual(seen, { url: '/api/sessions?from=' + SID, chat: SID });
+		seen = null;
+		assert.equal((await get('')).status, 401); assert.equal(seen, null);
+		ctlTokens.revoke(SID, env.BUILD_CTL_TOKEN);
+		assert.equal((await get(env.BUILD_CTL_TOKEN)).status, 401, 'a revoked token stops working');
+	} finally { await w.done(); }
+});

@@ -17,6 +17,17 @@ import { askChat } from '../lib/askchat.mjs';
 import { setCompact, compactNow } from '../lib/compaction.mjs';
 import { readTail, taskSummary } from '../lib/task-summary.mjs';
 
+// a new chat on a paired machine (docs/dev/remote-machines.md): the folder is that machine's own path, and it must exist there
+async function createRemote(chat, b, res) {
+	const m = chat.remotes?.get(String(b.machine));
+	if (!m) throw new HttpError(404, 'no such machine');
+	const cwd = String(b.cwd ?? '').trim();
+	if (!cwd) throw new HttpError(400, 'a folder on that machine is needed');
+	try { await m.checkCwd(cwd); } catch (e) { throw new HttpError(e.status || 503, e.message); }
+	const v = await chat.create({ cwd, account: b.account || DEFAULT_ACCOUNT, machine: m.id });
+	return json(res, 201, { id: v.id, status: v.status(), machine: m.id });
+}
+
 // the names server.mjs hands over that are defined after the table is built (shares, suggestions, ctlWhen) arrive as functions
 export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watcher, records, bgReplies, UUID, defaults = null, moveRoots, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL, suggestions, suggestionList, suggestPing, shares, shareOf, ctlWhen }) {
 	const where = { id: UUID };
@@ -41,6 +52,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// no cwd: the profile's default folder for new chats, or Home when it has none or it is gone (lib/default-folder.mjs; 2026-12-03)
 			const b = await body(req);
 			if (!ACCOUNTS.some((a) => a.name === (b.account || DEFAULT_ACCOUNT))) throw new HttpError(400, 'unknown account');
+			if (b.machine && b.machine !== 'local') return createRemote(chat, b, res); // a paired machine's folder: checked there, never resolved here
 			if (!String(b.cwd ?? '').trim() && defaults) b.cwd = (await defaults.resolve(b.account || DEFAULT_ACCOUNT)).cwd;
 			const dest = await moveFolder(b.cwd, { ...moveRoots, create: b.create === true });
 			if (chat.mayRun && !chat.mayRun(dest.cwd)) throw new HttpError(403, 'This instance may only run sessions inside its scratch folder.');

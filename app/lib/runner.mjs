@@ -146,7 +146,7 @@ export function runnerProto(opts = {}) {
 
 // The SDK hands a spawner {command, args}: `command` is its own bundled claude (or node/bun + a cli.js for a
 // JS build). Only the arguments for claude itself go to the runner.
-function claudeArgs(command, args) {
+export function claudeArgs(command, args) {
 	if (!/^(node|bun|deno)(\.exe)?$/i.test(path.basename(String(command || '')))) return args;
 	const i = args.findIndex((a) => /\.(c|m)?js$/.test(a));
 	return i >= 0 ? args.slice(i + 1) : args;

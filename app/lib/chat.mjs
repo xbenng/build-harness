@@ -71,9 +71,9 @@ setAccountDir(acctDir);
 export function accountEnv(name) { const env = baseEnv(); delete env.CLAUDE_CONFIG_DIR; const d = acctDir(name); if (d) env.CLAUDE_CONFIG_DIR = d; return env; }
 const execFileP = promisify(execFile);
 let sdkChain = Promise.resolve();
-export function inAccount(name, fn) {
+export function inAccount(name, fn, dir) { // dir: another config folder instead of the profile's (a remote machine's transcript cache, lib/remote-machine.mjs)
 	const run = sdkChain.then(async () => {
-		const prev = process.env.CLAUDE_CONFIG_DIR; const d = acctDir(name);
+		const prev = process.env.CLAUDE_CONFIG_DIR; const d = dir ?? acctDir(name);
 		if (d) process.env.CLAUDE_CONFIG_DIR = d; else delete process.env.CLAUDE_CONFIG_DIR;
 		try { return await fn(); } finally { if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev; }
 	});
@@ -258,7 +258,7 @@ export class Live {
 			// control tools should be accessible from all chats"); the concierge differs only by its prompt. Same name as the personal
 			// profile's user-level entry, so a chat has one buildctl, this one, bound to build's socket and to this chat's id.
 			// … plus the question-card tools (lib/asktools.mjs: wait_for_answer, cancel_question), always on and auto-allowed
-			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
+			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(isRemote(view.machine) ? this.mgr.machineOf(view).buildctl(view, env, this) : onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
 			allowedTools: [...ASK_TOOLS, ...WAKE_TOOLS, ...DESK_TOOLS, ...VAULT_TOOLS, ...(this.local ? searchTools().length ? SEARCH_TOOLS : [] : [])], ...(this.local ? LOCAL_OPTIONS : { disallowedTools: BUILD_DISALLOWED }), // local: build's own MCP servers only (+ web_search: lib/searchtool.mjs), see lib/local-llm.mjs
 			canUseTool: (name, input, opts) => this.canUseTool(name, input, opts),
 			hooks: { PreToolUse: [{ hooks: [(input) => this.dangerHook(input)] }] },
@@ -1111,7 +1111,7 @@ export class ChatManager {
 	// still loads, but Claude Code loads no claude.ai connectors and no claude.ai-synced skills (anthropic-skills:*)
 	// the model a chat's next process runs: its pick (newer than a process being replaced), else the live one's, else the last it ran
 	chatModel(v) { const meta = this.store.session(v.id) || {}; return meta.model || v.live?.model || meta.ran || null; }
-	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model)) { v.pay = null; return; } // a local chat uses no login at all (lib/local-llm.mjs)
+	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model) || isRemote(v.machine)) { v.pay = null; return; } // a remote chat runs on that machine's own login: build never sends it a token // a local chat uses no login at all (lib/local-llm.mjs)
 		const own = v.account, model = this.chatModel(v), pick = this.spares.choose(own, v.tried || undefined, { model }), was = v.pay?.login || own;
 		v.pay = pick.login === own ? null : pick;
 		if (!v.switching && pick.login !== was) {
@@ -1143,12 +1143,12 @@ export class ChatManager {
 	async wake(v, { resumeAt } = {}) {
 		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
 		// the previous process on this transcript must be gone first (see Live.sleep)
-		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
+		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT && !isRemote(v.machine)) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
 		const fresh = v.freshNext; v.freshNext = false; // fresh: the transcript was missing, this process starts a new session under the same id (lib/fresh-start.mjs)
 		const found = !fresh && Boolean(await this.sdk(v, (o) => getSessionInfo(v.id, o)).catch(() => null));
 		resumeAt ??= this.store.session(v.id)?.resumeAt || undefined; // a rewind that has not been written yet
 		this.choosePayer(v);
-		const onDisk = await hostStart(v, this.store.session(v.id), found, { fresh, env: accountEnv(v.account), configDir: acctDir(v.account) || path.join(HOME, '.claude'), find: () => this.hostHistory.transcript(v.id, v.cwd), upsert: (p) => this.store.upsertSession(v.id, p) }); // host mode, per chat (lib/host-chat.mjs)
+		const onDisk = isRemote(v.machine) ? ((v.hostRun = false), found) : await hostStart(v, this.store.session(v.id), found, { fresh, env: accountEnv(v.account), configDir: acctDir(v.account) || path.join(HOME, '.claude'), find: () => this.hostHistory.transcript(v.id, v.cwd), upsert: (p) => this.store.upsertSession(v.id, p) }); // host mode, per chat (lib/host-chat.mjs)
 		v.live = new Live(v, { resume: onDisk, resumeAt }); if (onDisk && found && !v.hostCwd) checkOnStart(this, v, { resumeAt, read: () => this.sdk(v, (o) => getSessionMessages(v.id, o)) }); // open cards it will not have (lib/stale-cards.mjs); not a Windows host's chat, whose transcript lives there
 		this.store.upsertSession(v.id, { cwd: v.cwd, account: v.account, origin: this.store.session(v.id)?.origin || 'adopted' });
 		v.pushStatus();
@@ -1230,7 +1230,7 @@ export class ChatManager {
 		// pdfinfo makes saving a file async: take a place in line first, so a later text message cannot be delivered before this one
 		const prev = v.prepChain; let release; v.prepChain = new Promise((r) => { release = r; });
 		let storedFiles;
-		try { storedFiles = files.length ? await Promise.all(files.map((f, i) => this.saveFile(v.id, f, i))) : []; await prev; } finally { release(); }
+		try { storedFiles = files.length ? await Promise.all(files.map((f, i) => this.saveFile(v.id, f, i).then((s) => this.machineOf(v).place(v.id, s)))) : []; await prev; } finally { release(); }
 		const item = { id: randomUUID().slice(0, 8), text, images: stored, files: storedFiles, reason: null, at: Date.now(), ...(system ? { system: true } : {}), ...(!system && VIA.has(via) ? { via } : {}), ...injItem(src, srcChats), ...(qt?.lead ? { qt } : {}) };
 		const busy = v.live?.working || v.starting;
 		const hold = (reason) => { item.reason = reason; v.queued.push(item); v.saveQueue(); v.pushStatus(); return { queued: true }; };

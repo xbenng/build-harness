@@ -1,0 +1,41 @@
+// Remote machines, wired into the server (docs/dev/remote-machines.md). server.mjs calls wireMachines() once at boot; everything the
+// feature adds to the server is set up here, so server.mjs carries only the call, the route rows and one more door in its gate.
+//   - Machines (lib/machines.mjs): this server's identity, the paired machines, the relay connection. Off when MESH_RELAY is empty.
+//   - chat.remotes (lib/remote-machine.mjs): the paired machines as Machines, for chats whose view.machine names one.
+//   - a control door that listens on nothing: each `ctl` stream a machine's agent opens (a chat's build-mcp.mjs connecting to the
+//     agent's loopback port) is handed to it as a connection, and it runs the same handler as the Windows host door: Host check, then
+//     the chat's own token (lib/ctl-tokens.mjs), `ctl: 'never'` routes refused.
+import path from 'node:path';
+import { Duplex } from 'node:stream';
+import { machinesConfig } from './config.mjs';
+import { Machines } from './machines.mjs';
+import { RemoteMachines } from './remote-machine.mjs';
+import { openDoor } from './ctl-tokens.mjs';
+
+// A mux stream as the socket an http.Server expects
+export function streamSocket(s) {
+	const sock = new Duplex({
+		read() {},
+		write(chunk, _enc, cb) { s.write(chunk); cb(); },
+		final(cb) { s.end(); cb(); },
+		destroy(err, cb) { if (!s.closed) s.reset(err?.message || 'closed'); cb(err); }
+	});
+	Object.assign(sock, { remoteAddress: 'machine', remotePort: 0, encrypted: false, setTimeout() { return sock; }, setNoDelay() { return sock; }, setKeepAlive() { return sock; } });
+	s.on('data', (d) => sock.push(d));
+	s.on('end', () => sock.push(null));
+	s.on('close', () => sock.destroy());
+	return sock;
+}
+
+export function wireMachines({ DATA, chat, inAccount, handle, http, who, env }) { // env: tests only (unset = lib/config.mjs reads the real one)
+	const cfg = machinesConfig(env, DATA);
+	if (!cfg.relay) return { machines: null, door: { gate: () => null }, ready: Promise.resolve() };
+	const machines = new Machines({ relay: cfg.relay, dir: cfg.dir });
+	const door = openDoor(handle, { on: true }, { http, who });
+	door.who = { ...who, ip: 'machine' };
+	machines.onMux = (mux) => mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s)));
+	chat.remotes = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount });
+	machines.on('presence', () => chat.pingFeed?.());
+	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message));
+	return { machines, door, ready };
+}

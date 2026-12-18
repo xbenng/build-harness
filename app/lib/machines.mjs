@@ -186,6 +186,8 @@ export class Machines extends EventEmitter {
 				return { keyDer: c.keyDer, machine: c.machine, name: m.name };
 			}
 		});
-		return new Mux(ch, 'server');
+		const mux = new Mux(ch, 'server');
+		this.onMux?.(mux, id); // what build serves to the machine on this channel (lib/machines-wire.mjs: build's control tools)
+		return mux;
 	}
 }

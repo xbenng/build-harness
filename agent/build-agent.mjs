@@ -47,7 +47,7 @@ async function main(argv) {
 		return 0;
 	}
 	if (cmd === 'run') {
-		const loop = await AgentLoop.open(dir, { serve });
+		const loop = await AgentLoop.open(dir, { serve: (mux) => serve(mux, { dir, log: (l) => log(l) }) });
 		loop.on('online', () => log('connected to the relay'));
 		loop.on('offline', (why) => log(`relay connection lost: ${why}`));
 		loop.on('link', () => log('build server connected'));

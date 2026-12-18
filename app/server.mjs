@@ -9,7 +9,7 @@
 // not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted } from './lib/restart-wakes.mjs';
-import { sessionsRoutes } from './routes/sessions.mjs';
+import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs';
 import http from 'node:http';
 import { promises as fs, mkdirSync, existsSync, readdirSync, statSync, readFileSync, realpathSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -56,7 +56,7 @@ import { sharedPromptRoutes } from './routes/shared-prompt.mjs';
 import { accountsRoutes } from './routes/accounts.mjs';
 import { memoryRoutes } from './routes/memory.mjs'; import { recapRoutes } from './routes/recap.mjs'; import { releaseNotesRoutes } from './routes/release-notes.mjs'; import { wireReleaseNotes } from './lib/release-notes.mjs'; import { askModel } from './lib/autoname.mjs';
 import { Store } from './lib/store.mjs';
-import { ChatManager, projectName, setScratch, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, maxWorking, setMaxWorking } from './lib/chat.mjs';
+import { ChatManager, projectName, setScratch, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, inAccount, maxWorking, setMaxWorking } from './lib/chat.mjs';
 import { Auth } from './lib/auth.mjs';
 import { Push } from './lib/push.mjs';
 import { ClaudeLogin } from './lib/login.mjs'; import { startLoginExpiry } from './lib/login-expiry.mjs';
@@ -509,7 +509,7 @@ const ROUTES = new Routes([
 	...meRoutes({ auth }),
 	...usageRoutes({ chat, DEFAULT_ACCOUNT }),
 	...projectsRoutes({ projects, root: PROJECTS, home: HOME, defaults, nested: nestedProjects }),
-	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }),
+	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines }),
 	...restartRoutes({ chat, restartSelf }), ...updatesRoutes({ updates }),
 	...shareRoutes({ setShareEnabled: (on) => shares.setEnabled(on), shareInfo, chat }), ...shareItemRoutes({ items: () => SHI, chat, HOME, DATA, FILE_ROOTS, FILE_RULES, base: () => SHARE_BASE, isOn: () => shares.enabled }), ...shareUploadRoutes({ chat, board, defaults, DATA, HOME, PROJECTS, SCRATCH, ACCOUNTS, DEFAULT_ACCOUNT, UUID }), // phone share: lib/share-upload.mjs
 	...outboxRoutes({ DATA, chat, UUID }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)
@@ -622,12 +622,12 @@ appLinkInit(DATA);
 // Local control socket (tools/build-mcp.mjs): see docs/features/build-control-and-concierge.md "Driving build from a session". A unix socket in a 0700 runtime
 // dir, mode 0600, is the credential: only processes running as this user can open it, so it is treated like a local caller
 // that is allowed past the passkey lock (even with LOCK_LOCAL=1). It never carries Face ID approvals or passkey management.
-const CTL_WHO = { ip: 'ctl-socket', ok: true, local: true, ctl: true }; const door = openDoor((req, res) => handle(req, res), ctlTcp(), { http, who: CTL_WHO }); // the same handler and rules (`ctl: 'never'`, no /api/auth/, no browsers) on TCP with a per-chat token: Windows host mode only
+const CTL_WHO = { ip: 'ctl-socket', ok: true, local: true, ctl: true }; const door = openDoor((req, res) => handle(req, res), ctlTcp(), { http, who: CTL_WHO }); const mesh = wireMachines({ DATA, chat, inAccount, handle: (req, res) => handle(req, res), http, who: CTL_WHO }); // mesh: remote machines (lib/machines-wire.mjs) // the same handler and rules (`ctl: 'never'`, no /api/auth/, no browsers) on TCP with a per-chat token: Windows host mode only
 // the two Shortcut paths: a valid bearer is mandatory for every caller that is not a process on this box (architecture review, 2026-11-25)
 const handle = (req, res) => {
 	const deny = (status, msg) => { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...(req.socket.server === remoteServer ? { connection: 'close' } : {}) }); res.end(msg); }; // a refusal on the remote port ends its connection
 	try { if (req.socket.server === remoteServer && cfa.http(req, deny, () => handle(req, res))) return; // through the Cloudflare Tunnel: Access must have signed it, before anything else
-	const dg = door.gate(req); if (dg?.status) return deny(dg.status, dg.msg); const who = dg ? door.who : req.socket.server === ctlServer ? CTL_WHO : req.socket.server === remoteServer ? RA.caller(req, res) : caller(req); // dg: the TCP door (Windows host mode): Host check + the chat's token, else null (lib/ctl-tokens.mjs)
+	const dg = door.gate(req) || mesh.door.gate(req); if (dg?.status) return deny(dg.status, dg.msg); const who = dg ? (req.socket.server === door.server ? door.who : mesh.door.who) : req.socket.server === ctlServer ? CTL_WHO : req.socket.server === remoteServer ? RA.caller(req, res) : caller(req); // dg: the TCP door (Windows host mode): Host check + the chat's token, else null (lib/ctl-tokens.mjs)
 	// parsed once: `//` and the like make new URL throw, which used to escape the listener and exit the process
 	let url; try { url = new URL(req.url, 'http://x'); } catch { return deny(400, 'bad URL\n'); }
 	const u = url.pathname, badHost = hostRefused(req, who);
