@@ -1,0 +1,82 @@
+// App Settings → Machines (docs/dev/remote-machines.md): the computers build can run chats on through build-agent, each with its state
+// and New chat / Remove; Add a machine shows the one command to run on the new machine and waits for it to pair. settings.js imports
+// this module only when the server has MESH_RELAY set or paired machines, so an install without the feature loads none of it; nothing
+// here runs at load.
+import { h, api, ago, toast, fail, goHash } from '/js/core.js';
+import { askConfirm } from '/js/confirm.js';
+
+const PLATFORM = { linux: 'Linux', darwin: 'macOS', win32: 'Windows' };
+export const platformName = (p) => { const [os, arch] = String(p || '').split('-'); return [PLATFORM[os] || os, arch].filter(Boolean).join(' '); };
+// a state in words and a dot, never colour alone (design rules)
+const stateOf = (m) => h('span', { class: `mach-state ${m.online ? 'on' : 'off'}` }, h('span', { class: 'mach-dot', 'aria-hidden': 'true' }), m.online ? 'online' : 'offline');
+
+async function copy(text) {
+	try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Select the text and copy it.'); }
+}
+
+export function initMachines({ openSheet, closeSheet }) {
+	// the section in App Settings; st = GET /api/machines, again() repaints the whole sheet
+	function machinesBox(st, again) {
+		const remove = async (m) => {
+			if (!(await askConfirm({ title: `Remove “${m.name}”?`, body: 'build stops trusting it at once and the relay refuses it. Its chats stay on that computer; to use it again, pair it again.', ok: 'Remove', danger: true }))) return;
+			try { await api('DELETE', `/api/machines/${m.id}`); toast(`“${m.name}” removed.`); again(); } catch (e) { fail(e); }
+		};
+		const row = (m) => h('div', { class: 'kv' },
+			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
+				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · '))),
+			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
+			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
+		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),
+			h('div', { class: 'sub mb-3' }, 'Other computers build can run chats on, through build-agent and your relay. A chat there uses that computer’s files, tools and Claude login; build only shows it.'),
+			!st.connected ? h('div', { class: 'sub mb-3 mach-warn', role: 'status' }, `Not connected to the relay ${st.relay}${st.error ? ` (${st.error})` : ''}. If it is new, add this server to it: `,
+				h('code', { class: 'mach-cmd' }, st.addOwner), ' ', h('button', { class: 'btn sm', type: 'button', onclick: () => copy(st.addOwner) }, 'Copy')) : null,
+			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'),
+			h('div', { class: 'row mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine')),
+			h('div', { class: 'sub mt-2' }, `This server’s key: ${st.fingerprint}. A machine shows it when it pairs: they should match.`));
+	}
+
+	// New chat on a machine: its own folder path, checked there
+	function newChat(m) {
+		const inp = h('input', { class: 'field', type: 'text', placeholder: m.platform?.startsWith('win32') ? 'C:\\Users\\you\\project' : '/home/you/project', 'aria-label': `Folder on ${m.name}`, autocomplete: 'off', spellcheck: 'false' });
+		const go = async () => {
+			try { const r = await api('POST', '/api/sessions', { machine: m.id, cwd: inp.value.trim() }); closeSheet(); goHash('#/s/' + r.id); } catch (e) { fail(e); }
+		};
+		inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+		openSheet(h('div', null, h('h2', null, `New chat on ${m.name}`),
+			h('div', { class: 'sub mb-3' }, 'The folder on that computer the chat works in. It must exist there.'), inp,
+			h('div', { class: 'row mt-3 gap-2' }, h('button', { class: 'btn go', type: 'button', onclick: go }, 'Start'), h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Cancel'))));
+		inp.focus();
+	}
+
+	// Add a machine: the command with a one-time key, then the wait for the machine to pair
+	async function pairSheet(st, again) {
+		let p; try { p = await api('POST', '/api/machines/pair'); } catch (e) { fail(e); return; }
+		const known = new Set(st.machines.map((m) => m.id));
+		const left = h('span'), status = h('div', { class: 'sub mt-2', role: 'status', 'aria-live': 'polite' });
+		const until = Date.parse(p.expires);
+		const node = h('div', { id: 'mach-pair-sheet' }, h('h2', null, 'Add a machine'),
+			h('div', { class: 'sub mb-3' }, 'On the computer to add, install build-agent, then run this command there. It pairs that computer with this server; nothing else is needed here.'),
+			h('pre', { class: 'mach-cmd', 'aria-label': 'Command to run on the new machine' }, p.command),
+			h('div', { class: 'row gap-2' }, h('button', { class: 'btn sm', type: 'button', onclick: () => copy(p.command) }, 'Copy')),
+			h('div', { class: 'sub mt-2' }, 'Works once. ', left),
+			status,
+			h('div', { class: 'sub mt-3' }, `The machine prints this server’s key when it pairs: ${st.fingerprint}. If it shows another, stop: something between them is not your relay.`),
+			h('div', { class: 'row mt-3' }, h('button', { class: 'btn', type: 'button', onclick: () => { closeSheet(); again(); } }, 'Done')));
+		openSheet(node);
+		const open = () => node.isConnected && !node.closest('[hidden]');
+		const tick = async () => {
+			if (!open()) return;
+			const ms = until - Date.now();
+			left.textContent = ms > 0 ? `Runs out in ${Math.ceil(ms / 60000)} min.` : 'This key ran out: close this and add the machine again for a new one.';
+			if (ms > 0 && !document.hidden) {
+				try {
+					const r = await api('GET', '/api/machines'), m = r.machines.find((x) => !known.has(x.id));
+					if (m) { status.textContent = `Paired “${m.name}”. Start build-agent there (build-agent run, or install it as a service) and it shows as online.`; toast(`Paired “${m.name}”.`); return; }
+				} catch { /* the next tick tries again */ }
+			}
+			if (ms > -60_000) setTimeout(tick, 2000);
+		};
+		tick();
+	}
+	return { machinesBox };
+}

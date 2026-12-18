@@ -283,7 +283,7 @@ export class RemoteMachine {
 	async checkCwd(cwd) {
 		const [r, info] = await Promise.all([this.call('cwd.check', { path: cwd }), this.call('info', {})]);
 		this.info = info;
-		if (!r?.dir) throw fail(409, `This chat's folder ${cwd} does not exist on ${this.label}. Move the chat to another folder there (chat settings, Move), or make that folder again.`, 'NO_CWD');
+		if (!r?.dir) throw fail(409, `This chat's folder ${cwd} does not exist on ${this.label}. Make that folder there, or start a new chat on ${this.label} in another folder.`, 'NO_CWD');
 	}
 	// fn(opts) is an SDK transcript reader; id: the chat it is about (its transcript is fetched first). Profiles share the machine's
 	// own Claude login and folder for now: the account only orders the call with others (lib/chat.mjs inAccount).

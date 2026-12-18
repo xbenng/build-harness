@@ -608,7 +608,7 @@ function sessionRow(s, title = s.title) {
 		folderIdent(identicon(s.id, 'mark' in s ? s.mark : undefined), fc),
 		h('div', { class: 'l1' }, h('span', { class: 'dot ' + s.state }), h('span', { class: 'name' }, inlineMd((s.app ? '📱 ' : '') + title)), convoOn(s) ? convoMark() : null, s.meeting ? meetMark() : null, payerMark(s)),
 		previewLine(s),
-		h('div', { class: 'l3' }, s.archivedRow ? h('span', { class: 'tag archtag' }, 'archived') : null, s.job ? h('span', { class: 'tag jobtag', title: 'A scheduled job run: ' + s.job }, '⏱ job') : null, whereTag(s, fc),
+		h('div', { class: 'l3' }, s.archivedRow ? h('span', { class: 'tag archtag' }, 'archived') : null, s.job ? h('span', { class: 'tag jobtag', title: 'A scheduled job run: ' + s.job }, '⏱ job') : null, s.machine ? h('span', { class: 'tag machtag' + (s.offline ? ' off' : ''), title: `Runs on ${s.machineName || s.machine}${s.offline ? ' (offline now)' : ''}` }, s.machineName || s.machine, s.offline ? ' · offline' : '') : null, whereTag(s, fc),
 			[s.state === 'running' ? 'working' : null, apiBit(s), s.state === 'requires_action' || s.asks ? 'waiting for you' : null, s.bg ? `${s.bg} in background` : null, queuedWord(s), moveWord(s)].filter(Boolean).map((t) => h('span', { class: 'bit' + (t === 'waiting for you' || / not sent$/.test(t) ? ' attn' : '') }, t)), wakeBit(s.wakeList), timeSlot(s))); // wakeBit: the clock of a chat with wake-ups waiting, last and muted (js/wake-marks.js, 2026-12-11) // the time ends the chip line, at the row's bottom right (2026-12-04)
 	rowMarks(row, s); row.querySelector('.dot').setAttribute('role', 'img');
 	// Phone gestures: a swipe RIGHT arms the row, a second one archives it (Ben, 2026-11-16); a press and hold opens the row's

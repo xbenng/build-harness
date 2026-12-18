@@ -1814,7 +1814,7 @@ export class ChatManager {
 		if (this.listing) return this.listing; // (an invalidation drops it, so a scan that began before a rename is not shared after it)
 		const run = (async () => {
 			const list = [];
-			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.remotes?.rows) for (const s of await this.remotes.rows(DEFAULT_ACCOUNT).catch(() => [])) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); // paired machines' chats, `machine` on each (lib/remote-machine.mjs) // qtFlat: a Quick thought's title is his words, not its wrapper
+			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.remotes?.rows) { const here = new Set(list.map((x) => x.sessionId)); for (const s of await this.remotes.rows(DEFAULT_ACCOUNT).catch(() => [])) if (!here.has(s.sessionId)) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); } // paired machines' chats, `machine` on each (lib/remote-machine.mjs); a session this computer also has stays this computer's // qtFlat: a Quick thought's title is his words, not its wrapper
 			if (this.listing === run) this.listCache = { at: Date.now(), list };
 			return list;
 		})().finally(() => { if (this.listing === run) this.listing = null; });
@@ -1838,7 +1838,7 @@ export class ChatManager {
 			const waiting = v ? v.queued : meta?.queued || [], job = jobOf(info, this.store.data.sessions[id], cwd, storeHasChats);
 			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.createdAt || 0, ...waiting.map((q) => q.at || 0));
 			rows.push({
-				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((meta?.machine || info?.machine) ? { machine: meta?.machine || info?.machine, offline: !this.machineOf({ machine: meta?.machine || info?.machine }).online } : {}),
+				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((m) => (m ? { machine: m.id, machineName: m.label, offline: !m.online } : {}))(isRemote(meta?.machine || info?.machine) ? this.machineOf({ machine: meta?.machine || info?.machine }) : null), // a chat on a paired machine (docs/dev/remote-machines.md)
 				// App sessions keep their claude.ai title on claude.ai only; the SDK's summary then falls back to the LAST prompt,
 				// which changes every turn. The first prompt is stable and recognisable (Ben, 2026-11-06).
 				title: jobTitle(meta?.titleByUser ? null : job, info, (meta?.titleByUser && this.namedTitle(id, meta, info)) || info?.customTitle || (isAppSession(id) ? info?.firstPrompt || info?.summary : meta?.title || info?.summary || info?.firstPrompt) || 'New chat'),

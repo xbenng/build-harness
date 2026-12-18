@@ -262,6 +262,7 @@ function toolsSummary() {
 	tsMod().then((m) => m.toolsSummary(box), (e) => box.replaceChildren(h('div', { class: 'sub' }, `Could not load it (${e.message}).`)));
 	return box;
 }
+let MCP = null; const mcMod = () => (MCP ||= import('/js/machines.js').then((m) => m.initMachines({ openSheet, closeSheet }), (e) => { MCP = null; throw e; })); // Settings → Machines (remote machines): loaded on first use
 let DVP = null; const dvMod = () => (DVP ||= import('/js/devices.js').then((m) => m.initDevices({ openSheet, closeSheet }), (e) => { DVP = null; throw e; })); // Settings → Phones and other devices (remote access): loaded on first use
 /* Vault page (Ben, 2026-12-07; js/vault-page.js, routes/vault-page.mjs): loaded on first use, nothing at boot. */
 let UPP = null; const updMod = () => (UPP ||= import('/js/updates.js').then((m) => m.initUpdates({ openSheet }), (e) => { UPP = null; throw e; })); // js/updates.js: the Updates sheet (only where an updater sidecar exists)
@@ -531,9 +532,10 @@ async function appSettingsSheet(o) {
 	const { root, sec, group, none, fq, applyFilter } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; } });
 	// Phones and other devices (remote access, js/devices.js): the module loads only when the server has a remote port or paired devices; else the section goes
 	const devSec = sec('devices', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/devices').then((st) => (st.remote || st.devices.length ? dvMod().then((m) => devSec.replaceChildren(m.devicesBox(st, again))) : devSec.remove())).catch((e) => { if (e.message !== 'Locked') devSec.remove(); });
+	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => (st.enabled || st.machines.length ? mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again))) : machSec.remove())).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // only where MESH_RELAY is set (docs/dev/remote-machines.md)
 	root.append(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
 		group('chats', 'Chats', true,
-			sec('model', newModel), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
+			sec('model', newModel), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), machSec, sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
 			sec('chat-info', h('div', { class: 'sub' }, `A chat goes to sleep ${me.sleepAfterMin ?? 30} minutes after its last turn, never while something is running in the background. The next message wakes it in about two seconds.`),
 				h('div', { class: 'sub mt-2' }, 'Chats run without permission prompts.'))),
 		group('look', 'Look', true,

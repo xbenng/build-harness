@@ -1,0 +1,5 @@
+# TLS in front of build-relay (compose.relay.yaml). Caddy gets a certificate for RELAY_DOMAIN and passes WebSockets through.
+# It overwrites X-Forwarded-For with the real peer, which the relay's per-address pairing limit relies on (--trust-proxy).
+{$RELAY_DOMAIN} {
+	reverse_proxy relay:8101
+}
