@@ -230,7 +230,7 @@ export class Live {
 		// progress bars (Ben, 2026-11-16): every command this session starts inherits the file build watches (see ChatManager.pollProgress)
 		const env = accountEnv(view.account), pfile = view.mgr.progressFile(view.id);
 		// who pays (lib/spares.mjs): the profile's own login, or a spare's token over the same config folder (same tools)
-		chatEnv(env, view.pay); this.payer = view.pay?.login || view.account; // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
+		chatEnv(env, view.pay); this.payer = isRemote(view.machine) ? `machine:${view.machine}` : view.pay?.login || view.account; // a remote chat runs on its machine's own login: its limits are that machine's, never this profile's // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
 		this.local = isLocal(this.model) && startLocal(this, env, view); this.env = env; this.compact = startCompact(meta, this.mgr.compactPrefs, env); // compact: where this process compacts (lib/compaction.mjs, read once at start) // a local model: its own server, no Anthropic login (lib/local-llm.mjs). run_script's commands (lib/script.mjs) get the same env as Claude's own
 		try { mkdirSync(path.dirname(pfile), { recursive: true }); writeFileSync(pfile, ''); view.progOff = 0; view.bars = new Map(); env.BUILD_PROGRESS = pfile; env.PYTHONPATH = [path.join(HOME, '.local/lib/build'), env.PYTHONPATH].filter(Boolean).join(':'); if (!String(env.PATH || '').split(':').includes(path.join(HOME, '.local/bin'))) env.PATH = `${path.join(HOME, '.local/bin')}:${env.PATH || ''}`; } catch (e) { console.error('progress file', e.message); }
 		// the system prompt (lib/prompts.mjs): the segments of this kind of chat plus its own prompt, read now; promptStale() compares
@@ -1124,7 +1124,7 @@ export class ChatManager {
 	   per token; the next message goes to the own login, and a refusal there stops the chat with a note instead (2026-12-10). */
 	payerStale(v) {
 		const live = v.live;
-		if (!live || live.local || busyWhy(live, { deep: true }) || v.queued.length) return false;
+		if (!live || live.local || isRemote(v.machine) || busyWhy(live, { deep: true }) || v.queued.length) return false; // a remote chat has no spares to move to
 		const want = this.spares.choose(v.account, v.tried || undefined, { model: live.model || this.chatModel(v), quiet: true });
 		return want.login !== live.payer && (!want.none || this.spares.kindOf(live.payer) === 'api');
 	}

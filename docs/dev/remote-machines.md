@@ -143,6 +143,50 @@ Each lands as its own commits with tests; `scripts/check.sh` and the arch ratche
 | 7 | UI and packaging | Settings → Machines (pair, rename, revoke, status), machine picker, badges; `compose.relay.yaml`, agent install script, README section. |
 | 8 | End to end on real machines | A Linux box and a Windows machine through a relay, a full chat on each with a dropped network in the middle. **Done 2026-12-18**: Ubuntu 26.04 (WSL2) and Windows 11 installed from the bundle with the real installers; a 40 s command in each survived a 20–25 s outage and finished with every line once; existing terminal chats on both listed with their folders. |
 | 9 | Signing a machine in to Claude | From build (the machine's row, or a chat that failed for want of a login): the same steps as typing `/login` in Claude Code on that machine. build runs `claude auth login` there through the agent (as Settings → Claude account does for this server, lib/login.mjs) and shows its prompts and sign-in link in a sheet; the person signs in in their browser and pastes the code back if asked. The credential is written by claude on that machine and never passes through build or the relay. Also shows each machine's login state (`claude auth status`) and offers it when a remote chat is refused for authentication. **Done 2026-12-18**: Settings → Machines → Sign in, and the chat's "Claude was signed out" card; checked against the Windows machine (link fetched, cancelled, no process left). |
+| 10 | Spare logins on machines (planned) | "Usage limits and spare logins on machines" below: a remote chat that hits its machine's limit carries on with a spare kept on that machine; no token leaves it. |
+
+## Usage limits and spare logins on machines
+
+build's spare logins (lib/spares.mjs) let a chat whose login hits a usage limit carry on: build restarts its claude with another
+login's `claude setup-token` token (or, where allowed, an API key) and the same folder, tools and transcript. Those tokens live on the
+build server, and build sends no token to another machine, so they never pay for a remote chat.
+
+**What happens now** (2026-12-18, `lib/failover.mjs` machineLimit): a remote chat's process is paid by its machine's own login, named
+`machine:<id>` wherever build tracks limits, so a refusal there is recorded against that machine, never against the chat's profile
+on this server (before this, Lab PC running out would have marked this server's "personal" login out and moved local chats to spares).
+When only one model's weekly cap is used up, the chat moves to the fallback model on the same machine login (the profile's
+modelFallback, as locally). Otherwise it stops with a note naming the machine and its reset time, and build wakes it then. No spare
+or API key is offered, and an idle remote process is never restarted to change who pays.
+
+### Planned: spare logins kept on the machine
+
+The same failover for remote chats, with every token staying on the machine it pays for.
+
+- **Adding one.** Settings → Machines → the machine → Add a spare login. build runs `claude setup-token` *on the machine* through the
+  agent, the way milestone 9 runs `claude auth login`: the sheet shows the sign-in link, the person approves in their browser and pastes
+  the code back. setup-token is a terminal screen, so the agent runs it in a pseudo-terminal (`pty-helper.py` on Linux and macOS; on
+  Windows once the ConPTY helper exists, see "Windows agents"). The agent reads the token from the output itself, stores it in its own
+  folder (`spares.json`: mode 600 / user-only ACL, beside its identity key) and answers build with only a name and a fingerprint (the
+  first 12 hex digits of its SHA-256). The token never crosses the channel.
+- **API keys** are typed on the machine (`build-agent spare add-key <name>`, reading the key from stdin), not in build's page: a key
+  typed into build would pass through the server's memory. build lists them like any other spare.
+- **Using one.** A `claude` stream's header gains `pay: { spare: "<name>" }`. The agent sets that spare's `CLAUDE_CODE_OAUTH_TOKEN` (or
+  `ANTHROPIC_API_KEY`) for that one process, over the machine's own config folder, exactly as build does locally; an unknown name is
+  refused (F), never silently ignored. `spares.list` returns names, kinds and fingerprints; `spares.remove {name}` deletes one.
+- **Choosing who pays.** Spares gains machine scope: the own login is `machine:<id>`, its spares `machine:<id>/spare:<name>`, with
+  limits, `seen` usage and the per-profile policy (apiAll, apiModel, modelFallback) kept per machine. choosePayer and failover use that
+  machine's spares for its chats and never mix machines: a server spare never pays for a remote chat and a machine's spare never pays for
+  a local or another machine's chat. Everything else in failover (the hidden "carry on" message, background-work guard, limit wakes, the
+  return to the own login when it has room) is the existing code, scoped by machine.
+- **Usage meters.** The machine's own windows come from the rate-limit events of its chats (as for spares here); the agent can also
+  run the usage query on the machine for a fresh reading.
+- **What a compromised build server could do**: make the agent *use* a spare (spend its quota), which it can already do by running claude
+  there. It cannot read a token. Removing a machine in build does not delete its spares (build cannot reach a removed machine);
+  `build-agent spare remove` or deleting the agent's folder does, and the installers' uninstall will.
+
+Rough size: 3–4 days. 10a the agent's store, setup-token in a pty, `build-agent spare` commands; 10b machine-scoped Spares, choosePayer
+and failover; 10c the Settings → Machines spare list and Add sheet, and the chat notes; tests with a fake `claude setup-token`, as
+test/spares.test.mjs has.
 
 ## Windows agents
 

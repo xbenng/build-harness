@@ -238,3 +238,41 @@ test('review fixes: the stored pick outranks the process being replaced; a Fable
 	assert.equal(await s.recheck('work@fable'), true); assert.deepEqual(asked, ['work'], 'asked as work, not "work@fable"');
 	rmSync(d, { recursive: true, force: true });
 });
+
+/* ---------- a chat on another machine (docs/dev/remote-machines.md) ---------- */
+// The chat runs on its machine's own Claude login (payer "machine:<id>"): its limits are recorded there, never against this chat's
+// profile, and no spare login or API key ever pays for it (build sends no token to another machine).
+function remoteSetup(opts) {
+	const t = setup(opts);
+	t.v.machine = 'lab-pc-1a2b3c';
+	t.mgr.remotes = new Map([['lab-pc-1a2b3c', { id: 'lab-pc-1a2b3c', label: 'Lab PC', online: true }]]);
+	t.v.live = t.proc('machine:lab-pc-1a2b3c');
+	const wakes = []; t.mgr.wakes = { waiting: () => [], cancel() {}, create: async (_id, w) => { wakes.push(w); return w; } };
+	return { ...t, wakes };
+}
+
+test('remote chat, Fable cap on its machine: Opus on the machine\'s same login; the profile here is untouched', async () => {
+	const t = remoteSetup({ spares: ['max2'] });
+	const old = t.v.live;
+	t.mgr.spares.note(old.payer, fableCap(Date.now()), old.model);
+	await t.mgr.failover(t.v, old);
+	assert.equal(t.meta.model, 'opus');
+	assert.match(t.notes[0], /Fable's own weekly cap on the Claude login on Lab PC is used up .* now runs on Opus on the same login/);
+	assert.equal(t.mgr.spares.limitedFor('work', FABLE), 0, 'the work profile here is not marked out');
+	assert.equal(t.v.pay, null, 'no spare pays for a remote chat');
+	t.done();
+});
+
+test('remote chat, whole-login limit on its machine: no spare, no API key; a note and a wake at the reset', async () => {
+	const t = remoteSetup({ spares: ['max2'] });
+	const old = t.v.live, now = Date.now();
+	t.mgr.spares.note(old.payer, { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.round(now / 1000) + 3600 }, old.model);
+	await t.mgr.failover(t.v, old);
+	assert.equal(old.slept, false, 'the process is not replaced: nothing else could pay');
+	assert.equal(t.sent.length, 0); assert.equal(t.v.pay, undefined);
+	assert.match(t.notes[0], /The Claude login on Lab PC is out \(.*until .*\)\. Spare logins and API keys are not used on other machines\. build wakes this chat when it resets/);
+	assert.equal(t.wakes.length, 1); assert.match(t.wakes[0].message, /The Claude login on Lab PC's usage limit has reset/);
+	assert.equal(t.mgr.spares.limitedFor('work', FABLE), 0, 'the work profile here is not marked out');
+	assert.equal(t.mgr.payerStale(t.v), false, 'and its idle process is never "replaced" by a spare');
+	t.done();
+});
