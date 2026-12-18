@@ -13,6 +13,7 @@ FILES=(
 )
 for f in "${FILES[@]}"; do [[ -f $ROOT/$f ]] || { echo "agent-bundle: missing $f" >&2; exit 1; }; done
 mkdir -p "$OUT"
+export COPYFILE_DISABLE=1 # macOS: no AppleDouble/xattr entries for other tars to warn about
 tar -C "$ROOT" -czf "$OUT/build-agent.tar.gz" --transform 's,^,build-agent/,' "${FILES[@]}" 2>/dev/null \
-	|| tar -C "$ROOT" -czf "$OUT/build-agent.tar.gz" -s ',^,build-agent/,' "${FILES[@]}" # bsdtar (macOS)
+	|| tar -C "$ROOT" --no-xattrs -czf "$OUT/build-agent.tar.gz" -s ',^,build-agent/,' "${FILES[@]}" # bsdtar (macOS)
 echo "$OUT/build-agent.tar.gz"

@@ -37,7 +37,7 @@ async function main(argv) {
 			onWaiting: ({ fingerprint: fp }) => console.log(`Waiting for the build server to accept this machine (key ${fp})...`)
 		});
 		console.log(`Paired as "${st.name}" (${st.machine}) with the build server whose key is ${st.ownerFingerprint}.`);
-		console.log('Start it with: build-agent run   (or build-agent install to run it at login)');
+		console.log('Start it with: build-agent run (the installers set it up to start at login).');
 		return 0;
 	}
 	if (cmd === 'status') {

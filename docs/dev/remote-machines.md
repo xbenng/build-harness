@@ -141,7 +141,7 @@ Each lands as its own commits with tests; `scripts/check.sh` and the arch ratche
 | 5 | Surviving disconnects | Kill the relay mid-turn for 2 minutes: the turn completes, output is replayed, nothing is duplicated. |
 | 6 | Terminal, file viewer, memory, Move/fork/rewind, progress, unsafe tools gated | Each feature works on a remote chat or is visibly unavailable, never silently local. |
 | 7 | UI and packaging | Settings → Machines (pair, rename, revoke, status), machine picker, badges; `compose.relay.yaml`, agent install script, README section. |
-| 8 | End to end on real machines | A Linux box and a Windows machine through a relay, a full chat on each with a dropped network in the middle. |
+| 8 | End to end on real machines | A Linux box and a Windows machine through a relay, a full chat on each with a dropped network in the middle. **Done 2026-12-18**: Ubuntu 26.04 (WSL2) and Windows 11 installed from the bundle with the real installers; a 40 s command in each survived a 20–25 s outage and finished with every line once; existing terminal chats on both listed with their folders. |
 | 9 | Signing a machine in to Claude | From build (the machine's row, or a chat that failed for want of a login): the same steps as typing `/login` in Claude Code on that machine. build runs `claude auth login` there through the agent (as Settings → Claude account does for this server, lib/login.mjs) and shows its prompts and sign-in link in a sheet; the person signs in in their browser and pastes the code back if asked. The credential is written by claude on that machine and never passes through build or the relay. Also shows each machine's login state (`claude auth status`) and offers it when a remote chat is refused for authentication. |
 
 ## Windows agents

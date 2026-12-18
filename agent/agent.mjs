@@ -57,11 +57,11 @@ export async function pair({ dir, relay, pairingKey, name = os.hostname(), platf
 }
 
 /* Keeps this machine connected. Each link the relay announces gets a fresh end-to-end handshake and a Mux; serve(mux) registers
-   what this agent offers on it (handlers.mjs). Reconnects with backoff (1 s doubling to 60 s, jittered) after any failure, and
+   what this agent offers on it (handlers.mjs). Reconnects with backoff (1 s doubling to 30 s, jittered) after any failure, and
    stops only on stop() or when the relay says the machine was removed (event 'revoked'). Events: 'online', 'offline' (why),
    'link' (mux), 'unlink', 'revoked' (why), 'log' (line). */
 export class AgentLoop extends EventEmitter {
-	constructor({ dir, state, identity, serve, minBackoffMs = 1000, maxBackoffMs = 60_000 }) {
+	constructor({ dir, state, identity, serve, minBackoffMs = 1000, maxBackoffMs = 30_000 }) {
 		super();
 		this.dir = dir; this.state = state; this.identity = identity; this.serve = serve;
 		this.min = minBackoffMs; this.max = maxBackoffMs; this.backoff = minBackoffMs;

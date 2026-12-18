@@ -17,7 +17,7 @@ const fail = (status, message, code = 'EMACHINE') => Object.assign(new Error(mes
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'machine';
 
 export class Machines extends EventEmitter {
-	constructor({ relay, dir, minBackoffMs = 1000, maxBackoffMs = 60_000, now = Date.now }) {
+	constructor({ relay, dir, minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
 		super();
 		this.relay = relay || ''; this.dir = dir; this.now = now;
 		this.min = minBackoffMs; this.max = maxBackoffMs;
