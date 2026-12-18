@@ -17,7 +17,7 @@ build, and from then on the machine appears in build's machine picker whenever i
 | Piece | Where | What it is |
 |---|---|---|
 | **build-relay** | `relay/`, one small container on a publicly reachable host (`compose.relay.yaml`, behind Caddy for TLS) | Forwards **opaque, end-to-end encrypted** frames between the build server and each agent. Holds no secrets that let it read or forge traffic. Zero dependencies (Node). |
-| **build-agent** | `agent/build-agent.mjs` on each machine (Node 22+, zero dependencies), run as a systemd user service / launchd agent / foreground | Dials out to the relay and keeps reconnecting. Starts the pinned `claude`, keeps it running across disconnects, serves file operations and terminals, confined to roots the machine's owner chose. |
+| **build-agent** | `agent/build-agent.mjs` on each machine: **Linux, macOS and Windows**. Zero dependencies; runs on a pinned Node (24.7 or newer, for ML-KEM and ML-DSA) that its installer downloads and checks against nodejs.org's signed checksums, so the machine needs no Node of its own. Runs as a systemd user service, launchd agent, Windows scheduled task (at logon), or in the foreground | Dials out to the relay and keeps reconnecting. Starts the pinned `claude`, keeps it running across disconnects, serves file operations and terminals, confined to roots the machine's owner chose. Process handling on Windows reuses the Windows runner's (`runner/windows/build-runner.mjs`: stdin EOF as the gentle stop, `taskkill /T` for the tree). |
 | **server side** | `app/lib/machines.mjs` (registry), `app/lib/relay-link.mjs` (connection, secure channel, streams), `app/lib/machine.mjs` (the abstraction) | Everything in build that touches "the machine the chat runs on" goes through a `Machine` object. `local` is today's behaviour. |
 
 Both connections are outbound WebSockets on 443, so the agent works from anywhere that can browse the web, and the build server
@@ -27,7 +27,25 @@ needs no inbound port for this feature.
 
 build is a remote shell; this feature extends it to every paired machine, so the design assumes the relay can be compromised.
 
-- **Keys.** The build server and each agent have an Ed25519 identity key (generated on first run, mode 600, never leaves the box).
+**Post-quantum from the start.** The December 2026 NSA advisory drops EdDSA and curves other than P-384/P-521 from its approved
+list, and the reading of it (words.filippo.io/nsa-advisory) is that X25519/Ed25519 may be weaker than believed, while ML-KEM and
+ML-DSA are holding up. This protocol is new, so it uses no classical-only primitive for anything that matters:
+
+| Job | Primitive | Why |
+|---|---|---|
+| Identity and certificate signatures | **ML-DSA-65** (FIPS 204), pure | No elliptic curve to lean on; 1952-byte keys and 3309-byte signatures are fine for a handshake and a certificate. |
+| Key exchange | **X25519MLKEM768** hybrid: ML-KEM-768 (FIPS 203) encapsulation plus X25519, both shared secrets fed to the KDF | Secure if *either* holds; the hybrid the advisory now accepts (RFC 10024 style) and the one TLS stacks ship. |
+| KDF | HKDF-SHA-384 | |
+| Frames | AES-256-GCM (one key per direction, nonce = frame counter) | 256-bit symmetric keys are unaffected by Grover in practice. |
+| Fingerprints | SHA-384 of the ML-DSA public key, shown as 12 words or 24 hex digits | |
+
+All of it is in Node's `node:crypto` (OpenSSL 3.5) from Node 24.7: `generateKeyPair('ml-dsa-65')`, `('ml-kem-768')`,
+`crypto.encapsulate/decapsulate`. No third-party crypto. The `alg` field in every key file, certificate and handshake leaves room
+to move to ML-DSA-87 / ML-KEM-1024 without a flag day. TLS to the relay is whatever the relay's proxy offers (prefer
+X25519MLKEM768 in Caddy); it is defence in depth only, since the channel above does not rely on it.
+
+- **Keys.** The build server and each agent have an ML-DSA-65 identity key (generated on first run, mode 600 or the Windows
+  user-only ACL, never leaves the box).
 - **Pairing** (`build-agent pair https://relay.example.com`): the agent connects as *pending* and prints an 8-character code
   plus its key fingerprint. In build, Settings → Machines → Add a machine, the user types the code; build shows the fingerprint
   to compare, then signs a **machine certificate** (agent public key, machine id, name, expiry none, server key id) and sends it
@@ -37,9 +55,11 @@ build is a remote shell; this feature extends it to every paired machine, so the
   and an agent that presents a certificate signed by an owner key plus a signed challenge. Anyone else gets only the pending
   pairing queue. Revocation: build signs a revocation list the relay enforces; the server also forgets the key, so a revoked
   agent cannot complete the end-to-end handshake even on a relay that ignores the list.
-- **End-to-end channel**, independent of TLS to the relay: per connection, X25519 ephemeral keys, each side signs the handshake
-  transcript with its identity key, HKDF-SHA256 derives one ChaCha20-Poly1305 key per direction, nonces are frame counters
-  (replay or reorder = drop the connection). The relay sees connection metadata and sizes, never contents.
+- **End-to-end channel**, independent of TLS to the relay: per connection, the agent sends an ephemeral X25519 key and an
+  ephemeral ML-KEM-768 encapsulation key; the server answers with its X25519 share and an ML-KEM ciphertext; each side signs the
+  whole handshake transcript with its ML-DSA-65 identity key; HKDF-SHA-384 over both shared secrets and the transcript hash
+  derives one AES-256-GCM key per direction; nonces are frame counters (replay or reorder = drop the connection). Ephemeral keys
+  give forward secrecy. The relay sees connection metadata and sizes, never contents.
 - **What the agent will do.** Only: start the pinned `claude` (arguments, cwd, env from build, as the runner does today), the
   file operations below inside its configured roots (default: the user's home), a login shell for the in-app terminal
   (`--no-shell` turns it off), and the `buildctl` bridge. No arbitrary program execution beyond what `claude` itself and the shell
@@ -120,10 +140,24 @@ Each lands as its own commits with tests; `scripts/check.sh` and the arch ratche
 | 5 | Surviving disconnects | Kill the relay mid-turn for 2 minutes: the turn completes, output is replayed, nothing is duplicated. |
 | 6 | Terminal, file viewer, memory, Move/fork/rewind, progress, unsafe tools gated | Each feature works on a remote chat or is visibly unavailable, never silently local. |
 | 7 | UI and packaging | Settings → Machines (pair, rename, revoke, status), machine picker, badges; `compose.relay.yaml`, agent install script, README section. |
-| 8 | End to end on a real second machine | A Linux test box through a relay, a full chat with a dropped network in the middle. |
+| 8 | End to end on real machines | A Linux box and a Windows machine through a relay, a full chat on each with a dropped network in the middle. |
+
+## Windows agents
+
+In scope from milestone 1; the agent's tests run on all three platforms. What differs:
+
+- **Paths**: `C:\…` folders, case-insensitive comparison, `\\?\` long paths; the server never maps them to its own paths (no
+  `HOST_PATH_MAP` for remote machines): a remote chat's cwd is always that machine's own spelling, and `Machine` carries a
+  `platform` so the page and the file viewer show and join paths the machine's way. Claude Code's transcript folder key for a
+  Windows cwd (`C--Users-…`) is computed by the agent, never by the server.
+- **Processes**: the Windows runner's rules (above). Signals other than stop and kill are ignored.
+- **Terminal**: Node has no ConPTY binding without a native addon. Milestone 6 ships the terminal on Linux/macOS first; on Windows
+  the agent spawns `pwsh`/`powershell` through a small ConPTY helper (a vetted prebuilt, checksum-pinned like `claude`), or the
+  terminal shows as unavailable on that machine until it lands. Never a fake pipe-based shell that breaks interactive programs.
+- **Service**: a scheduled task at logon (`build-agent install`), so it runs in the user's session like Claude Code does.
+- **Secrets on disk**: the identity key and certificate are written with a user-only ACL (`icacls`), checked at start.
 
 ## Not in scope (for now)
 
 - Running the build **server** itself across machines, or several servers sharing a relay's machines.
-- Windows agents (the agent is POSIX-first; Windows needs its own pty and service handling, as the Windows runner did).
 - Syncing transcripts between machines, or moving a chat from one machine to another.
