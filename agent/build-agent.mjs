@@ -13,7 +13,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDir, pair, readState, AgentLoop, AGENT_VERSION } from './agent.mjs';
-import { serve } from './handlers.mjs';
+import { serve, resetProcs } from './handlers.mjs';
 import { fingerprint } from '../app/lib/mesh/keys.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -54,7 +54,7 @@ async function main(argv) {
 		loop.on('unlink', () => log('build server disconnected'));
 		loop.on('log', (l) => log(l));
 		const revoked = new Promise((r) => loop.once('revoked', (why) => { log(`stopping: ${why}`); r(3); }));
-		const stop = () => { log('stopping'); loop.stop(); setTimeout(() => process.exit(0), 300).unref(); };
+		const stop = () => { log('stopping'); loop.stop(); resetProcs(); setTimeout(() => process.exit(0), 300).unref(); };
 		process.on('SIGTERM', stop); process.on('SIGINT', stop);
 		log(`build-agent ${AGENT_VERSION} for ${loop.state.name} (${loop.state.machine}), relay ${loop.state.relay}`);
 		loop.start();

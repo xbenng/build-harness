@@ -10,7 +10,8 @@
 //   session.append {rel, data}      appends bytes to an existing transcript (a rename's custom-title line)
 //   session.create {rel, data}      a new transcript (a fork), never over an existing one
 //   upload.put {session, name, data}{ path }: an attachment, in this agent's uploads folder
-// Streams: claude (claude-proc.mjs); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
+//   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
+// Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
 // Transcript paths are always `<project folder>/<session id>.jsonl` under the Claude config folder's projects/: a server cannot name
 // any other file through these calls.
@@ -24,7 +25,7 @@ import zlib from 'node:zlib';
 const gzip = promisify(zlib.gzip);
 import { promises as fsp } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
-import { runClaude, findClaude, PROTO } from './claude-proc.mjs';
+import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
@@ -89,8 +90,11 @@ export async function findSession(cfg, id) {
 }
 
 // claudeDir: the Claude config folder transcripts live in (default: this agent's CLAUDE_CONFIG_DIR, else ~/.claude)
-export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () => {} } = {}) {
+let procs = null;
+export const resetProcs = () => { procs?.stopAll(); procs = null; }; // the agent is stopping (and tests: a fresh agent)
+export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () => {}, procOpts = {} } = {}) {
 	const claudeBin = bin === undefined ? findClaude() : Promise.resolve(bin);
+	procs ||= new ClaudeProcs({ bin: claudeBin, log, ...procOpts }); // one per agent process: chats outlive the channel they started on
 	bridge.mux = mux;
 	const port = ctlBridge(log);
 	mux.handle('info', async () => ({ ...info(), claude: Boolean(await claudeBin), ctlPort: await port, mcp: MCP_SCRIPT, execPath: process.execPath }));
@@ -154,7 +158,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		await fsp.writeFile(f, Buffer.from(String(data || ''), 'base64'), { mode: 0o600 });
 		return { path: f };
 	});
-	mux.onStream('claude', (stream, header) => {
-		void claudeBin.then((b) => runClaude(stream, header, { bin: b, log })).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); });
-	});
+	mux.onStream('claude', (stream, header) => { procs.start(stream, header).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); }); });
+	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
+	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
 }

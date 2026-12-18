@@ -16,7 +16,7 @@ import { inAccount } from '../lib/chat.mjs';
 import { ctlTokens } from '../lib/ctl-tokens.mjs';
 import { Relay } from '../../relay/build-relay.mjs';
 import { pair, AgentLoop } from '../../agent/agent.mjs';
-import { serve } from '../../agent/handlers.mjs';
+import { serve, resetProcs } from '../../agent/handlers.mjs';
 
 const WIN = process.platform === 'win32';
 const until = async (fn, ms = 10_000, what = 'condition') => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 20)); } };
@@ -28,12 +28,14 @@ const botLine = (uuid, parent, text, cwd) => line({ type: 'assistant', uuid, par
 // a stand-in for claude: reports how it was started, echoes stdin lines back as {echo}, exits 0 on EOF
 const FAKE = `#!/usr/bin/env node
 process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: { entry: process.env.CLAUDE_CODE_ENTRYPOINT || null, oauth: process.env.CLAUDE_CODE_OAUTH_TOKEN || null, home: process.env.HOME || process.env.USERPROFILE, path: process.env.PATH, ctl: process.env.BUILD_CTL_TOKEN || null } }) + '\\n');
-let buf = ''; process.stdin.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\\n')) >= 0) { process.stdout.write(JSON.stringify({ echo: buf.slice(0, i) }) + '\\n'); buf = buf.slice(i + 1); } });
+let buf = '', n = 0; const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+process.stdin.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1);
+	const m = /^burst (\\d+)$/.exec(l); if (m) { let k = 0; const t = setInterval(() => { say({ tick: ++k }); if (k >= Number(m[1])) clearInterval(t); }, 20); } else say({ echo: l }); } });
 process.stdin.on('end', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(143));
 `;
 
-async function world({ handle } = {}) {
+async function world({ handle, procOpts = {} } = {}) {
 	const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'remote-test-'));
 	const relay = await new Relay({ dataDir: path.join(root, 'relay') }).load();
 	const srv = relay.server(); srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
@@ -53,10 +55,11 @@ async function world({ handle } = {}) {
 	const st = await pair({ dir: agentDir, relay: url, pairingKey: p.key, name: 'Lab PC', platform: `${process.platform}-${process.arch}` });
 	const bin = path.join(root, 'fake-claude.mjs');
 	await fsp.writeFile(bin, FAKE, { mode: 0o755 });
-	const loop = (await AgentLoop.open(agentDir, { serve: (mux) => serve(mux, { dir: agentDir, bin, claudeDir }), minBackoffMs: 20, maxBackoffMs: 200 })).start();
+	resetProcs();
+	const loop = (await AgentLoop.open(agentDir, { serve: (mux) => serve(mux, { dir: agentDir, bin, claudeDir, procOpts }), minBackoffMs: 20, maxBackoffMs: 200 })).start();
 	await until(() => machines.online.has(st.machine), 5000, 'agent online');
 	const m = chat.remotes.get(st.machine);
-	const done = async () => { loop.stop(); machines.stop(); srv.closeAllConnections?.(); srv.close(); await fsp.rm(root, { recursive: true, force: true }); };
+	const done = async () => { loop.stop(); resetProcs(); machines.stop(); srv.closeAllConnections?.(); srv.close(); await fsp.rm(root, { recursive: true, force: true }); };
 	return { root, relay, machines, m, st, loop, claudeDir, work, chat, done };
 }
 
@@ -219,5 +222,67 @@ test('ChatManager lists a remote chat with its machine and opens its history fro
 		assert.equal(v.machine, w.st.machine);
 		const texts = v.events.filter((e) => e.t === 'user' || e.t === 'assistant').map((e) => JSON.stringify(e));
 		assert.ok(texts.some((t) => t.includes('from the lab')) && texts.some((t) => t.includes('hello from the lab')), 'history came from the machine');
+	} finally { await w.done(); }
+});
+
+/* ---------- milestone 5: surviving disconnects ---------- */
+function lines(p) {
+	const out = []; let buf = '';
+	p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { out.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); } });
+	return out;
+}
+const dropAgent = (w) => w.relay.agents.get(`${w.machines.identity.id}:${w.st.machine}`).ws.close('test: the network dropped');
+
+test('a dropped connection mid-output loses nothing and repeats nothing; input sent meanwhile arrives once', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const p = w.m.spawner('chat', {})({ command: 'claude', args: [], cwd: w.work, env: {} });
+		const out = lines(p);
+		await once(p, 'spawn');
+		p.stdin.write('burst 40\n');
+		await until(() => out.some((o) => o.tick >= 5), 5000, 'first ticks');
+		const resumed = once(p, 'resumed');
+		dropAgent(w);
+		p.stdin.write('while away\n'); // written while the link is down
+		await resumed;
+		await until(() => out.some((o) => o.tick === 40) && out.some((o) => o.echo === 'while away'), 10_000, 'everything after the resume');
+		const ticks = out.filter((o) => o.tick).map((o) => o.tick);
+		assert.deepEqual(ticks, Array.from({ length: 40 }, (_, i) => i + 1), 'every tick once, in order');
+		assert.equal(out.filter((o) => o.echo === 'while away').length, 1);
+		assert.ok(p.reconnects >= 1);
+		p.stdin.end();
+		const [code] = await once(p, 'exit'); assert.equal(code, 0);
+	} finally { await w.done(); }
+});
+
+test('a process build no longer knows (build restarted) is stopped when build connects again; a resume of it then fails cleanly', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const p = w.m.spawner('chat', {})({ command: 'claude', args: [], cwd: w.work, env: {} });
+		await once(p, 'spawn');
+		const key = p.key;
+		w.m.procs.delete(p); // as if build restarted: it no longer has this process
+		p._resume = async () => {}; // and nothing here resumes it
+		dropAgent(w);
+		await until(async () => { try { await (await w.machines.connect(w.st.machine)).call('ping', {}); return true; } catch { return false; } }, 8000, 'a new link');
+		await new Promise((r) => setTimeout(r, 200)); // claude.keep runs right after the link
+		const mux = await w.machines.connect(w.st.machine);
+		const s = mux.open('claude.resume', { key, out: 0 });
+		const [d] = await once(s, 'data');
+		assert.equal(String.fromCharCode(d[0]), 'F'); assert.match(JSON.parse(d.subarray(5)).error, /no longer on this machine/);
+	} finally { await w.done(); }
+});
+
+test('a machine that stays away past the resume window ends the process as a failure, not a hang', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const { RemoteProcess } = await import('../lib/remote-machine.mjs');
+		let first = true;
+		const p = new RemoteProcess(async () => { if (first) { first = false; return w.m.mux(); } throw new Error('offline'); }, { args: [], cwd: w.work, env: {} }, { resumeMs: 1500 });
+		let err = null; p.on('error', (e) => { err = e; });
+		await once(p, 'spawn');
+		dropAgent(w);
+		const code = await new Promise((r) => p.once('exit', r));
+		assert.equal(code, 1); assert.match(err.message, /stayed unreachable/);
 	} finally { await w.done(); }
 });

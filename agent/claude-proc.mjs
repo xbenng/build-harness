@@ -1,21 +1,33 @@
-// A chat's claude on this machine, driven over one `claude` stream (docs/dev/remote-machines.md, "Inside the channel: streams").
-// The stream's DATA frames carry the host runner's frame letters (runner/build-runner) as their first byte, so the build server's
-// side can mirror RunnerProcess:
-//   server → agent   I stdin bytes · E stdin EOF · K signal name · W {cols, rows} (ignored: chats have no terminal)
-//   agent → server   P {pid, proto} started · O stdout · R stderr · X {code, signal} exited · F {error} could not start
-// Processes are started the way the runners start them: only the configured claude binary, never through a shell, with this
-// machine's own environment and the server's variables laid over it except those that describe the server (DENY). On Linux and
-// macOS claude leads its own process group, so a stop reaches everything it started; on Windows a stop first closes stdin (claude
-// finishes its transcript line and exits on EOF) and ends the whole tree with taskkill after a grace period, as the Windows runner does.
+// Chats' claude processes on this machine (docs/dev/remote-machines.md, "Inside the channel: streams"), which outlive the connection
+// to the build server: a link that drops (a relay restart, a laptop changing networks) leaves the process running and its output kept,
+// and the server picks it up again where it left off.
+//
+// Frames on a `claude` or `claude.resume` stream are a letter, a u32 sequence number and a body. The letters are the host runner's
+// (runner/build-runner), so the server's side mirrors RunnerProcess:
+//   server → agent   I stdin · E stdin EOF · K signal name · A {out}: the server has everything up to `out` (the agent may drop it)
+//   agent → server   P {pid, proto} started · O stdout · R stderr · X {code, signal} exited · F {error} failed or lost
+//                    Z {in} (seq 0): every input up to `in` was taken; sent on resume and every ACK_IN inputs
+// Each side numbers its own frames from 1 and ignores a number it has already seen, so frames sent again after a reconnect are never
+// applied twice. Output is kept until acknowledged (at most bufferMax bytes: a process whose unacknowledged output outgrows that while
+// nobody is connected cannot be resumed faithfully and is stopped); a process nobody resumes within orphanMs is stopped; an exited
+// one is kept until its exit is acknowledged. keep(keys) stops every detached process the server no longer knows (it restarted), so
+// two processes never write one transcript.
+//
+// Processes start the way the runners start them: only the configured claude binary, never through a shell, with this machine's own
+// environment and the server's variables laid over it except those that describe the server (DENY). Linux/macOS: claude leads its own
+// process group, so a stop reaches everything it started. Windows: a stop first closes stdin (claude finishes its transcript line and
+// exits on EOF) and ends the whole tree with taskkill after a grace period, as the Windows runner does.
 import { spawn, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
 
 const WIN = process.platform === 'win32';
-export const PROTO = 3; // the runner protocol level this speaks (3: over a build-agent channel)
+export const PROTO = 3; // the runner protocol level this speaks (3: over a build-agent channel, resumable)
+export const ORPHAN_MS = 30 * 60_000, BUFFER_MAX = 16 << 20, ACK_IN = 64;
 const ENDS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT', 'SIGKILL']);
 const OTHER = new Set(['SIGUSR1', 'SIGUSR2', 'SIGCONT', 'SIGSTOP', 'SIGTSTP', 'SIGWINCH']);
+const KEY = /^[0-9a-f]{32}$/;
 
 // Variables the server may not set for a process here: they describe the server's computer, not this one (runner/build-runner's
 // list, plus the credentials and config locations build never forwards to another machine).
@@ -55,57 +67,120 @@ function endTree(pid, name = 'SIGKILL') {
 	try { process.kill(-pid, name); } catch { try { process.kill(pid, name); } catch {} }
 }
 
-const frame = (kind, payload = Buffer.alloc(0)) => Buffer.concat([Buffer.from(kind, 'latin1'), Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload))]);
+export function frame(letter, seq, body = Buffer.alloc(0)) {
+	const h = Buffer.alloc(5); h.write(letter, 0, 'latin1'); h.writeUInt32BE(seq >>> 0, 1);
+	return Buffer.concat([h, Buffer.isBuffer(body) ? body : Buffer.from(String(body))]);
+}
+export const parseFrame = (d) => (d.length >= 5 ? { letter: String.fromCharCode(d[0]), seq: d.readUInt32BE(1), body: d.subarray(5) } : null);
 const json = (v) => Buffer.from(JSON.stringify(v));
 
-/* Serves one `claude` stream: header { args, cwd, env }. bin: the claude binary. Resolves when the process is gone.
-   onProcess(child): a hook for the agent (tracking running chats). */
-export function runClaude(stream, header, { bin, killGraceMs = 5000, log = () => {}, onProcess } = {}) {
-	const fail = (error) => { stream.write(frame('F', json({ error }))); stream.end(); };
-	if (!bin) return fail('claude is not installed on this machine (or build-agent cannot find it: set BUILD_AGENT_CLAUDE)');
-	const args = Array.isArray(header.args) ? header.args.map(String) : [];
-	const cwd = header.cwd ? String(header.cwd) : os.homedir();
-	if (!path.isAbsolute(cwd)) return fail(`not an absolute folder: ${cwd}`);
-	let child;
-	try {
-		child = spawn(bin, args, { cwd, env: childEnv(header.env), stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true });
-	} catch (e) { return fail(`could not start claude: ${e.message}`); }
-	let started = false, done = false, stdinOpen = true, graceTimer = null, killedWith = null;
-	child.once('error', (e) => { if (!started) { done = true; fail(`could not start claude in ${cwd}: ${e.code === 'ENOENT' ? 'the folder or the claude binary is missing' : e.message}`); } });
-	child.once('spawn', () => {
-		started = true;
-		log(`started claude (pid ${child.pid}) in ${cwd}`);
-		onProcess?.(child);
-		stream.write(frame('P', json({ pid: child.pid, proto: PROTO })));
-	});
-	const stopStdin = () => { if (stdinOpen) { stdinOpen = false; try { child.stdin.end(); } catch {} } };
-	const kill = (name) => {
-		if (done || !started) return;
-		if (!ENDS.has(name)) { if (!WIN && OTHER.has(name)) try { process.kill(-child.pid, name); } catch {} return; }
-		killedWith ||= name;
-		if (name === 'SIGKILL') return endTree(child.pid);
-		if (WIN) { stopStdin(); if (!graceTimer) { graceTimer = setTimeout(() => endTree(child.pid), killGraceMs); graceTimer.unref?.(); } return; }
-		try { process.kill(-child.pid, name); } catch {}
-		if (!graceTimer) { graceTimer = setTimeout(() => endTree(child.pid), killGraceMs); graceTimer.unref?.(); }
-	};
-	child.stdout.on('data', (d) => stream.write(frame('O', d)));
-	child.stderr.on('data', (d) => stream.write(frame('R', d)));
-	child.stdin.on('error', () => {});
-	stream.on('data', (d) => {
-		if (!d.length) return;
-		const kind = String.fromCharCode(d[0]), body = d.subarray(1);
-		if (kind === 'I') { if (stdinOpen && !child.stdin.destroyed) child.stdin.write(body); }
-		else if (kind === 'E') stopStdin();
-		else if (kind === 'K') kill(body.toString());
-	});
-	// the server went away (milestone 5 lets a process outlive this): end it, gently first
-	stream.once('close', () => { if (!done) { stopStdin(); kill('SIGTERM'); } });
-	return new Promise((resolve) => {
+class Proc {
+	constructor(reg, key) {
+		this.reg = reg; this.key = key; this.child = null; this.started = false; this.done = false;
+		this.out = []; this.outBytes = 0; this.outSeq = 0; this.inSeq = 0; this.stream = null; this.orphan = null;
+		this.stdinOpen = true; this.graceTimer = null; this.killedWith = null; this.lost = false;
+	}
+	emit(letter, body) {
+		const f = frame(letter, ++this.outSeq, body);
+		this.out.push({ seq: this.outSeq, f }); this.outBytes += f.length;
+		if (this.outBytes > this.reg.bufferMax && !this.stream && !this.lost) { this.lost = true; this.reg.log(`claude ${this.key.slice(0, 8)}: output outgrew the buffer while disconnected; stopping it`); this.kill('SIGTERM'); }
+		if (this.stream && !this.stream.closed) this.stream.write(f);
+	}
+	ackOut(n) { while (this.out.length && this.out[0].seq <= n) this.outBytes -= this.out.shift().f.length; if (this.done && !this.out.length) this.reg.forget(this); }
+	attach(stream) {
+		this.stream = stream; clearTimeout(this.orphan); this.orphan = null;
+		stream.on('data', (d) => this.input(d));
+		stream.once('close', () => { if (this.stream === stream) this.detach(); });
+	}
+	detach() {
+		this.stream = null;
+		if (this.done && !this.out.length) return this.reg.forget(this);
+		this.orphan = setTimeout(() => { this.reg.log(`claude ${this.key.slice(0, 8)}: nobody came back for it; stopping it`); this.kill('SIGTERM'); this.reg.forget(this); }, this.reg.orphanMs);
+		this.orphan.unref?.();
+	}
+	input(d) {
+		const f = parseFrame(d); if (!f) return;
+		if (f.letter === 'A') return this.ackOut(JSON.parse(f.body).out | 0);
+		if (f.seq <= this.inSeq) return; // sent again after a reconnect: already applied
+		if (f.seq !== this.inSeq + 1) return this.stream?.reset(`input frame ${f.seq} after ${this.inSeq}`);
+		this.inSeq = f.seq;
+		if (f.letter === 'I') { if (this.stdinOpen && this.child && !this.child.stdin.destroyed) this.child.stdin.write(f.body); }
+		else if (f.letter === 'E') this.stopStdin();
+		else if (f.letter === 'K') this.kill(f.body.toString());
+		if (this.inSeq % ACK_IN === 0 && this.stream) this.stream.write(frame('Z', 0, json({ in: this.inSeq })));
+	}
+	stopStdin() { if (this.stdinOpen) { this.stdinOpen = false; try { this.child?.stdin.end(); } catch {} } }
+	kill(name) {
+		if (this.done || !this.started) return;
+		if (!ENDS.has(name)) { if (!WIN && OTHER.has(name)) try { process.kill(-this.child.pid, name); } catch {} return; }
+		this.killedWith ||= name;
+		if (name === 'SIGKILL') return endTree(this.child.pid);
+		if (WIN) this.stopStdin(); else try { process.kill(-this.child.pid, name); } catch {}
+		if (!this.graceTimer) { const pid = this.child.pid; this.graceTimer = setTimeout(() => endTree(pid), this.reg.killGraceMs); this.graceTimer.unref?.(); }
+	}
+}
+
+export class ClaudeProcs {
+	constructor({ bin, killGraceMs = 5000, orphanMs = ORPHAN_MS, bufferMax = BUFFER_MAX, log = () => {} } = {}) {
+		this.bin = bin; this.killGraceMs = killGraceMs; this.orphanMs = orphanMs; this.bufferMax = bufferMax; this.log = log;
+		this.byKey = new Map();
+	}
+	forget(p) { clearTimeout(p.orphan); if (this.byKey.get(p.key) === p) this.byKey.delete(p.key); }
+
+	// a new process: header { key, args, cwd, env }
+	async start(stream, header) {
+		const bin = await this.bin;
+		const fail = (error) => { stream.write(frame('F', 1, json({ error }))); stream.end(); };
+		if (!KEY.test(String(header.key))) return fail('bad process key');
+		if (this.byKey.has(header.key)) return fail('that process key is in use');
+		if (!bin) return fail('claude is not installed on this machine (or build-agent cannot find it: set BUILD_AGENT_CLAUDE)');
+		const args = Array.isArray(header.args) ? header.args.map(String) : [];
+		const cwd = header.cwd ? String(header.cwd) : os.homedir();
+		if (!path.isAbsolute(cwd)) return fail(`not an absolute folder: ${cwd}`);
+		const p = new Proc(this, header.key);
+		this.byKey.set(p.key, p);
+		p.attach(stream);
+		let child;
+		try { child = spawn(bin, args, { cwd, env: childEnv(header.env), stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true }); }
+		catch (e) { this.forget(p); return fail(`could not start claude: ${e.message}`); }
+		p.child = child;
+		child.once('error', (e) => { if (!p.started) { p.done = true; p.emit('F', json({ error: `could not start claude in ${cwd}: ${e.code === 'ENOENT' ? 'the folder or the claude binary is missing' : e.message}` })); p.stream?.end(); this.forget(p); } });
+		child.once('spawn', () => { p.started = true; this.log(`started claude (pid ${child.pid}) in ${cwd}`); p.emit('P', json({ pid: child.pid, proto: PROTO })); });
+		child.stdout.on('data', (d) => p.emit('O', d));
+		child.stderr.on('data', (d) => p.emit('R', d));
+		child.stdin.on('error', () => {});
 		child.once('close', (code, signal) => {
-			done = true; clearTimeout(graceTimer);
-			log(`claude (pid ${child.pid}) exited ${signal || code}`);
-			if (!stream.closed) { stream.write(frame('X', json({ code: code ?? null, signal: signal || (code == null ? killedWith : null) }))); stream.end(); }
-			resolve();
+			if (!p.started) return;
+			p.done = true; clearTimeout(p.graceTimer);
+			this.log(`claude (pid ${child.pid}) exited ${signal || code}`);
+			p.emit(p.lost ? 'F' : 'X', json(p.lost ? { error: 'its output outgrew what the agent keeps while build was away' } : { code: code ?? null, signal: signal || (code == null ? p.killedWith : null) }));
+			if (!p.stream) p.detach();
 		});
-	});
+	}
+
+	// picks up a process after a reconnect: header { key, out } (the last output frame the server has)
+	resume(stream, header) {
+		const p = this.byKey.get(String(header.key));
+		const fail = (error) => { stream.write(frame('F', 0, json({ error, gone: true }))); stream.end(); };
+		if (!p) return fail('that claude process is no longer on this machine');
+		const have = Number(header.out) | 0;
+		if (p.out.length && p.out[0].seq > have + 1) return fail('output was lost while build was away');
+		p.stream?.reset('resumed elsewhere');
+		p.ackOut(have);
+		p.attach(stream);
+		stream.write(frame('Z', 0, json({ in: p.inSeq })));
+		for (const o of p.out) stream.write(o.f);
+	}
+
+	// the server's processes after it (re)connects: any detached one it does not name is stopped
+	keep(keys) {
+		const want = new Set((Array.isArray(keys) ? keys : []).map(String));
+		let stopped = 0;
+		for (const p of [...this.byKey.values()]) if (!want.has(p.key) && !p.stream) { stopped++; p.kill('SIGTERM'); this.forget(p); }
+		if (stopped) this.log(`stopped ${stopped} claude process(es) the build server no longer knows`);
+		return { stopped };
+	}
+	// the agent is stopping: every claude it runs goes too (gently first), as when the host runner stops
+	stopAll() { for (const p of [...this.byKey.values()]) { if (!p.done) p.kill('SIGTERM'); this.forget(p); } }
+	get running() { return [...this.byKey.values()].filter((p) => !p.done).length; }
 }

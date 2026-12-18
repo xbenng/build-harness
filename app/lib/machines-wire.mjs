@@ -33,8 +33,8 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env }) 
 	const machines = new Machines({ relay: cfg.relay, dir: cfg.dir });
 	const door = openDoor(handle, { on: true }, { http, who });
 	door.who = { ...who, ip: 'machine' };
-	machines.onMux = (mux) => mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s)));
-	chat.remotes = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount });
+	const remotes = chat.remotes = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount });
+	machines.onMux = (mux, id) => { mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s))); remotes.get(id)?.onLink(mux); };
 	machines.on('presence', () => chat.pingFeed?.());
 	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message));
 	return { machines, door, ready };

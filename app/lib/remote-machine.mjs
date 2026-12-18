@@ -9,6 +9,7 @@
 //              time, and anything the reader wrote (a rename's title line, a fork's new file) is sent back to the machine. Nothing is
 //              synced in the background; an offline machine makes these calls fail with status 503, never serve a stale copy as current.
 //   put()      an attachment, saved on the machine; resolves the path there
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { Readable, Writable } from 'node:stream';
@@ -47,45 +48,95 @@ const PASS = /^(CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_AGENT_|MCP_|DISABLE_|ENABLE_
 export const remoteEnv = (env) => Object.fromEntries(Object.entries(env || {}).filter(([k, v]) => typeof v === 'string' && PASS.test(k)));
 
 /* ---------- a claude process on another machine ---------- */
+// Frames: a letter, a u32 sequence number, a body (agent/claude-proc.mjs has the protocol). The connection to the machine may drop
+// while claude works: the process keeps running there, and this reconnects (backoff 1 s doubling to 15 s, for up to resumeMs) and
+// resumes the stream from the last output frame it has, sending again any input the agent had not confirmed. Only when that fails
+// (the agent restarted, the output it kept was lost, or the machine stayed away) does the process end here, as a failure.
+export const RESUME_MS = 10 * 60_000;
+const ACK_BYTES = 256 << 10;
+function rframe(letter, seq, body = Buffer.alloc(0)) {
+	const h = Buffer.alloc(5); h.write(letter, 0, 'latin1'); h.writeUInt32BE(seq >>> 0, 1);
+	return Buffer.concat([h, Buffer.isBuffer(body) ? body : Buffer.from(String(body))]);
+}
+
 export class RemoteProcess extends EventEmitter {
-	constructor(muxP, header) {
+	// connect(): resolves the machine's Mux (a new one after a drop); onEnd(): the process is over (RemoteMachine forgets it)
+	constructor(connect, header, { resumeMs = RESUME_MS, onEnd = () => {} } = {}) {
 		super();
 		this.pid = undefined; this.exitCode = null; this.signalCode = null; this.killed = false; this.proto = 0;
 		this.spawnfile = 'claude'; this.spawnargs = ['claude', ...header.args];
-		this._done = false; this._started = false; this._stream = null; this._queue = []; this._signals = [];
+		this.key = crypto.randomBytes(16).toString('hex');
+		this._connect = connect; this._resumeMs = resumeMs; this._onEnd = onEnd;
+		this._done = false; this._started = false; this._stream = null; this._signals = [];
+		this._inSeq = 0; this._inBuf = []; this._outSeq = 0; this._unacked = 0; this.reconnects = 0;
 		this.stdout = new Readable({ read: () => {} });
 		this.stderr = new Readable({ read: () => {} });
 		this.stdin = new Writable({
-			write: (chunk, _enc, cb) => { this._send(Buffer.concat([Buffer.from('I'), chunk])); cb(); },
-			final: (cb) => { this._send(Buffer.from('E')); cb(); },
+			write: (chunk, _enc, cb) => { this._input('I', chunk); cb(); },
+			final: (cb) => { this._input('E'); cb(); },
 			destroy: (err, cb) => cb(err)
 		});
-		muxP.then((mux) => {
-			if (this._done) return;
-			const s = mux.open('claude', header);
-			this._stream = s;
-			for (const b of this._queue.splice(0)) s.write(b);
-			s.on('data', (d) => this._frame(d));
-			s.on('close', (err) => { if (!this._done) this._fail(new Error(`the machine's connection ended before claude exited${err ? ` (${err})` : ''}`)); });
-		}, (e) => this._fail(e));
+		connect().then((mux) => this._attach(mux.open('claude', { ...header, key: this.key })), (e) => this._fail(e));
 	}
-	_send(buf) { if (this._done) return; if (this._stream) this._stream.write(buf); else this._queue.push(buf); }
+	_input(letter, body) {
+		if (this._done) return;
+		const f = rframe(letter, ++this._inSeq, body);
+		this._inBuf.push({ seq: this._inSeq, f });
+		if (this._stream && !this._stream.closed) this._stream.write(f);
+	}
+	_attach(s) {
+		if (this._done) return s.reset('already over');
+		this._stream = s;
+		s.on('data', (d) => this._frame(d));
+		s.once('close', (err) => { if (this._stream === s) { this._stream = null; if (!this._done) void this._resume(err); } });
+		if (!this.reconnects) for (const b of this._inBuf) s.write(b.f); // input written before the stream opened
+	}
+	async _resume(why) {
+		const until = Date.now() + this._resumeMs;
+		let wait = 1000;
+		this.emit('detached', why);
+		while (!this._done) {
+			try {
+				const mux = await this._connect();
+				this.reconnects++;
+				const s = mux.open('claude.resume', { key: this.key, out: this._outSeq });
+				this._attach(s);
+				this.emit('resumed');
+				return;
+			} catch (e) {
+				if (Date.now() + wait > until) return this._fail(new Error(`the machine stayed unreachable while claude was running (${e.message})`));
+				await new Promise((r) => setTimeout(r, wait).unref?.());
+				wait = Math.min(15_000, wait * 2);
+			}
+		}
+	}
 	_frame(d) {
-		if (!d.length) return;
-		const kind = String.fromCharCode(d[0]), body = d.subarray(1);
-		if (kind === 'O') this.stdout.push(Buffer.from(body));
-		else if (kind === 'R') this.stderr.push(Buffer.from(body));
-		else if (kind === 'P') {
+		if (d.length < 5) return;
+		const letter = String.fromCharCode(d[0]), seq = d.readUInt32BE(1), body = d.subarray(5);
+		if (letter === 'Z') { // the agent has every input up to `in`: send the rest again (after a resume), forget the confirmed ones
+			const have = JSON.parse(body).in | 0;
+			this._inBuf = this._inBuf.filter((b) => b.seq > have);
+			if (this.reconnects) for (const b of this._inBuf) this._stream?.write(b.f);
+			return;
+		}
+		if (letter === 'F' && seq === 0) return this._fail(new Error(JSON.parse(body).error || 'the machine lost this claude process'));
+		if (seq <= this._outSeq) return; // replayed after a resume: already handled
+		this._outSeq = seq; this._unacked += d.length;
+		if (letter === 'O') this.stdout.push(Buffer.from(body));
+		else if (letter === 'R') this.stderr.push(Buffer.from(body));
+		else if (letter === 'P') {
 			const st = JSON.parse(body); this.pid = st.pid; this.proto = Number(st.proto) || 0; this._started = true; this.emit('spawn');
-			for (const s of this._signals.splice(0)) this._send(Buffer.from('K' + s));
-		} else if (kind === 'X') { const x = JSON.parse(body); this._finish(x.code ?? null, x.signal ?? null); }
-		else if (kind === 'F') this._fail(new Error(JSON.parse(body).error || 'the machine could not start claude'));
+			for (const s of this._signals.splice(0)) this._input('K', s);
+		} else if (letter === 'X') { const x = JSON.parse(body); this._ack(); this._finish(x.code ?? null, x.signal ?? null); return; }
+		else if (letter === 'F') { this._ack(); return this._fail(new Error(JSON.parse(body).error || 'the machine could not start claude')); }
+		if (this._unacked >= ACK_BYTES) this._ack();
 	}
+	_ack() { this._unacked = 0; this._stream?.write(rframe('A', 0, JSON.stringify({ out: this._outSeq }))); }
 	_finish(code, signal) {
 		if (this._done) return;
 		this._done = true; this.exitCode = code; this.signalCode = signal;
 		this.stdout.push(null); this.stderr.push(null);
-		this._stream?.end();
+		this._stream?.end(); this._onEnd(this);
 		this.emit('exit', code, signal); this.emit('close', code, signal);
 	}
 	_fail(err) {
@@ -93,6 +144,7 @@ export class RemoteProcess extends EventEmitter {
 		this._done = true;
 		this.stdout.push(null); this.stderr.push(null);
 		try { this._stream?.reset(err.message); } catch {}
+		this._onEnd(this);
 		if (this.listenerCount('error')) this.emit('error', err); else console.error('[remote]', err.message);
 		this.exitCode = 1;
 		this.emit('exit', 1, null); this.emit('close', 1, null);
@@ -101,7 +153,7 @@ export class RemoteProcess extends EventEmitter {
 		if (this._done) return false;
 		const name = typeof signal === 'number' ? ({ 2: 'SIGINT', 9: 'SIGKILL', 15: 'SIGTERM' }[signal] || 'SIGTERM') : String(signal);
 		this.killed = true;
-		if (this._started) this._send(Buffer.from('K' + name)); else this._signals.push(name);
+		if (this._started) this._input('K', name); else this._signals.push(name);
 		return true;
 	}
 }
@@ -181,6 +233,7 @@ export class RemoteMachine {
 		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
+		this.procs = new Set(); // claude processes running there for this server (RemoteProcess), named to the agent at every new link
 		this.index = new SessionIndex({
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
 			list: async () => (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
@@ -211,10 +264,14 @@ export class RemoteMachine {
 		catch (e) { throw fail(e.status === 404 ? 409 : 503, `${this.label} is not reachable right now (${e.message}). Start build-agent there, or check its network.`, 'EMACHINEOFFLINE'); }
 	}
 	async call(method, params, opts) { return (await this.mux()).call(method, params, opts); }
+	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
+	// woken again never has two processes writing its transcript
+	onLink(mux) { mux.call('claude.keep', { keys: [...this.procs].map((p) => p.key) }).catch(() => {}); }
 
 	spawner() {
 		return ({ command, args, cwd, env, signal }) => {
-			const p = new RemoteProcess(this.mux(), { args: claudeArgs(command, args), ...(cwd ? { cwd } : {}), env: remoteEnv(env) });
+			const p = new RemoteProcess(() => this.mux(), { args: claudeArgs(command, args), ...(cwd ? { cwd } : {}), env: remoteEnv(env) }, { onEnd: (x) => this.procs.delete(x) });
+			this.procs.add(p);
 			if (signal) {
 				const onAbort = () => p.kill('SIGTERM');
 				if (signal.aborted) queueMicrotask(onAbort); else { signal.addEventListener('abort', onAbort, { once: true }); p.once('exit', () => signal.removeEventListener('abort', onAbort)); }
