@@ -21,10 +21,12 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkDanger } from './danger.mjs';
+import { isRemote } from './machine.mjs';
 import { scopeArgv } from './scope.mjs';
 import { requestSecret, secretToolOn, DESCRIPTION as SECRET_DESCRIPTION } from './secrets.mjs';
 
 export const SCRIPT_TOOL = 'mcp__build__run_script';
+const REMOTE_OFF = new Set(['run_script', 'request_secret', 'vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']); // see scriptServer
 export const scriptToolOn = () => process.env.SCRIPT_TOOL !== '0';
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'script-child.mjs');
 const HOME = os.homedir();
@@ -222,6 +224,9 @@ export function scriptServer(live, more = []) {
 		ttl_min: z.number().optional().describe('With ephemeral: minutes before the files are shredded (default 30, max 240)'),
 		wait_s: z.number().optional().describe(`Wait up to this many seconds for ${USER_NAME} (max 1800). Default 0 (return at once) in the main chat, 900 in a subagent`)
 	}, (args, extra) => requestSecret(live, args, extra), { alwaysLoad: true }));
+	// a chat on another machine (docs/dev/remote-machines.md): run_script, request_secret and the vault act on THIS server's disk and
+	// processes, so they are not offered there at all rather than quietly doing their work on the wrong computer
+	if (isRemote(live?.view?.machine)) return createSdkMcpServer({ name: 'build', version: '1.0.0', tools: more.filter((t) => !REMOTE_OFF.has(t.name)) });
 	return createSdkMcpServer({ name: 'build', version: '1.0.0', tools: [...tools, ...more] });
 }
 

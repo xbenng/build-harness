@@ -20,6 +20,7 @@ import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import { SessionIndex } from './session-index.mjs';
 import { claudeArgs } from './runner.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
+import { remoteTermCommand } from './remote-term.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
@@ -309,6 +310,28 @@ export class RemoteMachine {
 		if (!saved?.path) return saved;
 		return { ...saved, path: await this.put(sessionId, path.basename(saved.path), await fsp.readFile(saved.path)) };
 	}
+	// a rewind to the first message: the transcript is set aside on the machine (its agent keeps it under rewound/), so the next message
+	// starts the same session id over there; the cached copy goes too
+	async shelve(id) { const r = await this.call('session.shelve', { id }); await this.cache._drop(id); return r?.path || null; }
+	// the file viewer (routes/files.mjs serveRemote): the same shape lib/remote.mjs fetchInfo gives for an ssh host. Paths are this
+	// machine's; a relative one is taken in the chat's folder.
+	async fileInfo(p, { len = 0, cwd = '' } = {}) {
+		const abs = /^([A-Za-z]:[\\/]|\/)/.test(p) || !cwd ? p : `${cwd.replace(/[\\/]+$/, '')}${/^[A-Za-z]:/.test(cwd) ? '\\' : '/'}${p}`;
+		const r = await this.call('file.info', { path: abs, len }).catch((e) => { throw fail(e.code === 'ENOENT' || /not found/.test(e.message) ? 404 : e.status || (e.code === 'EACCES' ? 403 : 502), e.message, e.code); });
+		return { host: this.label, win: Boolean(r.win), type: r.type, size: r.size, mtime: r.mtime, lex: r.lex, real: r.real, entries: r.entries || null, data: Buffer.from(r.data || '', 'base64') };
+	}
+	// bytes [start, stop] (inclusive) into res, a few MB at a time, waiting for the browser between them
+	async pipeBytes(p, start, stop, res) {
+		for (let at = start; at <= stop;) {
+			const r = await this.call('file.read', { path: p, start: at, end: Math.min(stop + 1, at + READ_MAX) });
+			const b = Buffer.from(r.data, 'base64'); if (!b.length) break;
+			at += b.length;
+			if (!res.write(b)) await new Promise((resolve) => res.once('drain', resolve));
+		}
+		res.end();
+	}
+	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
+	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
 	async put(sessionId, name, buf) { return (await this.call('upload.put', { session: sessionId, name, data: Buffer.from(buf).toString('base64') }, { timeoutMs: 120_000 })).path; }
 }
 

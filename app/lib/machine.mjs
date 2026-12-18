@@ -37,5 +37,6 @@ export class MissingMachine {
 	checkCwd() { return Promise.reject(this._fail()); }
 	sdk() { return Promise.reject(this._fail()); }
 	place() { return Promise.reject(this._fail()); }
+	shelve() { return Promise.reject(this._fail()); }
 	buildctl() { return {}; }
 }

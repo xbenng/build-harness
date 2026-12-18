@@ -1544,7 +1544,7 @@ export class ChatManager {
 	   "cwd" rewritten when the folder changes (Claude Code goes back to the recorded directory on resume), and build's record
 	   updated. Claude is told with the next message (meta.movedNote, like CONVO_BRIEF). Never while Claude is busy. */
 	async move(v, { cwd, account, by = 'user', queued = false, prepare = null } = {}) {
-		this.guard(v);
+		this.guard(v); if (isRemote(v.machine)) throw Object.assign(new Error('A chat on another machine cannot be moved yet. Start a new chat in the other folder on that machine instead.'), { status: 409 }); // docs/dev/remote-machines.md
 		const to = this.moveTarget(v, { cwd, account });
 		if (to.cwd === v.cwd && to.account === v.account) return { id: v.id, ...to, moved: false };
 		if (!this.movable(v)) throw Object.assign(new Error('Claude is still busy in this session. Stop it first, then move it.'), { status: 409 });
@@ -1732,7 +1732,7 @@ export class ChatManager {
 	// file, and the next message starts the same session id over. Same URL, same name if Sean gave it one.
 	async shelveTranscript(v) {
 		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } // a live process would recreate the file
-		const src = transcriptPath(v.id, v.cwd, v.account);
+		if (isRemote(v.machine)) return this.machineOf(v).shelve(v.id); const src = transcriptPath(v.id, v.cwd, v.account); // a remote chat's transcript is set aside on its machine
 		if (!src) return null;
 		const dir = path.join(this.dataDir, 'rewound'); mkdirSync(dir, { recursive: true });
 		const dest = path.join(dir, `${v.id}.${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);

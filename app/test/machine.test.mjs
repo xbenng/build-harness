@@ -44,3 +44,12 @@ test('ChatManager: views pick their machine from the store; unknown machines are
 	assert.equal(await mgr.sdk(far, () => 'local answer'), 'remote answer');
 	await fsp.rm(d, { recursive: true, force: true });
 });
+
+test('a chat on another machine is not offered build\'s tools that act on this server (run_script, request_secret, the vault)', async () => {
+	const { scriptServer } = await import('../lib/script.mjs');
+	const { vaultTools } = await import('../lib/vaulttools.mjs');
+	const names = (machine) => { const live = { view: { machine, id: 'x', cwd: os.tmpdir() }, mgr: {} }; return Object.keys(scriptServer(live, [...vaultTools(live)]).instance._registeredTools || {}); };
+	const local = names('local'), far = names('lab-pc-123456');
+	assert.ok(local.includes('run_script') && local.includes('vault_run'), 'a local chat keeps them');
+	for (const t of ['run_script', 'request_secret', 'vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']) assert.ok(!far.includes(t), `${t} is not offered remotely`);
+});

@@ -286,3 +286,73 @@ test('a machine that stays away past the resume window ends the process as a fai
 		assert.equal(code, 1); assert.match(err.message, /stayed unreachable/);
 	} finally { await w.done(); }
 });
+
+/* ---------- milestone 6: actions that move transcripts ---------- */
+test('a rewind to the first message sets the transcript aside on the machine; Move is refused for a remote chat', async () => {
+	const w = await world();
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const { Store } = await import('../lib/store.mjs');
+	try {
+		const cwd = '/home/lab/proj', folder = path.join(w.claudeDir, 'projects', '-home-lab-proj');
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'q', cwd) + botLine('a1', 'u1', 'a', cwd));
+		const store = new Store(path.join(w.root, 'meta.json'));
+		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
+		mgr.remotes = w.chat.remotes;
+		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
+		const v = await mgr.view(SID);
+		await assert.rejects(mgr.move(v, { cwd: '/home/lab/other' }), (e) => e.status === 409 && /another machine cannot be moved/.test(e.message));
+		const shelved = await mgr.shelveTranscript(v);
+		assert.ok(shelved && shelved.includes(`${path.sep}rewound${path.sep}`));
+		assert.equal(await fsp.stat(path.join(folder, `${SID}.jsonl`)).then(() => true, () => false), false, 'gone from projects/ on the machine');
+		assert.equal(await fsp.readFile(shelved, 'utf8').then((t) => t.includes('"q"'), () => false), true, 'kept under rewound/');
+	} finally { await w.done(); }
+});
+
+test('a remote chat\'s terminal is a shell on the machine, in the chat\'s folder', { skip: WIN && 'no pty on Windows agents yet' }, async () => {
+	const { spawn } = await import('node:child_process');
+	const w = await world();
+	try {
+		const cmd = await w.m.termCommand(w.work, { cols: 80, rows: 24 });
+		assert.match(cmd[1], /machine-pty\.mjs$/); assert.equal(cmd[3], 'Lab PC');
+		const pane = spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
+		let out = '';
+		pane.stdout.on('data', (d) => { out += d; });
+		await until(() => out.length > 0 || pane.exitCode != null, 8000, 'a prompt');
+		pane.stdin.write('echo "here:$(pwd):$((40+2))"\n');
+		const real = await fsp.realpath(w.work);
+		await until(() => out.includes(`here:${real}:42`) || out.includes(`here:${w.work}:42`), 8000, 'the command\'s output');
+		pane.stdin.write('exit\n');
+		await until(() => pane.exitCode != null, 8000, 'the pane to end');
+		assert.match(out, /the shell on Lab PC ended/);
+	} finally { await w.done(); }
+});
+
+test('the file viewer reads a remote chat\'s files on its machine, only inside the folders it shares, never the agent\'s key', async () => {
+	const prev = process.env.BUILD_AGENT_ROOTS;
+	const w0 = await fsp.mkdtemp(path.join(os.tmpdir(), 'remote-roots-'));
+	process.env.BUILD_AGENT_ROOTS = os.tmpdir(); // the test's folders live in the temp folder, not in home
+	const w = await world();
+	try {
+		await fsp.writeFile(path.join(w.work, 'notes.md'), '# from the lab\n');
+		const f = await w.m.fileInfo(path.join(w.work, 'notes.md'), { len: 1000 });
+		assert.equal(f.type, 'f'); assert.equal(f.data.toString(), '# from the lab\n'); assert.equal(f.host, 'Lab PC');
+		const rel = await w.m.fileInfo('notes.md', { len: 1000, cwd: w.work });
+		assert.equal(rel.data.toString(), '# from the lab\n', 'a relative path is taken in the chat folder');
+		const d = await w.m.fileInfo(w.work, {});
+		assert.equal(d.type, 'd'); assert.ok(d.entries.some((e) => e.name === 'notes.md'));
+		await assert.rejects(w.m.fileInfo(path.join(w.work, 'missing.txt'), {}), (e) => e.status === 404);
+		await assert.rejects(w.m.fileInfo(path.join(w.root, 'agent', 'identity.json'), { len: 100 }), (e) => e.status === 403, 'the agent\'s key is never served');
+		const chunks = []; const res = { write: (b) => { chunks.push(b); return true; }, end: () => {}, once: () => {} };
+		await w.m.pipeBytes(path.join(w.work, 'notes.md'), 2, 5, res);
+		assert.equal(Buffer.concat(chunks).toString(), 'from');
+		if (process.platform !== 'win32') {
+			process.env.BUILD_AGENT_ROOTS = w.work; // a world whose only shared folder is the work folder
+			const w2 = await world();
+			try {
+				await fsp.writeFile(path.join(w2.work, 'ok.txt'), 'ok');
+				await assert.rejects(w2.m.fileInfo('/etc/hosts', { len: 10 }), (e) => e.status === 403);
+			} finally { await w2.done(); }
+		}
+	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); await fsp.rm(w0, { recursive: true, force: true }); }
+});

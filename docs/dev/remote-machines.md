@@ -65,7 +65,8 @@ X25519MLKEM768 in Caddy); it is defence in depth only, since the channel above d
   (`--no-shell` turns it off), and the `buildctl` bridge. No arbitrary program execution beyond what `claude` itself and the shell
   already imply. Each start is logged on the machine.
 - **Logins stay on the machine.** A remote chat uses that machine's own Claude login (its `~/.claude`); build never sends an OAuth
-  token or API key to an agent. A profile maps to a config dir per machine (default: the machine's default).
+  token or API key to an agent. A profile maps to a config dir per machine (default: the machine's default). Signing a machine in
+  (or again, when its login expires) is guided from build (milestone 9) but happens on the machine, like `/login`.
 
 ## Inside the channel: streams
 
@@ -141,6 +142,7 @@ Each lands as its own commits with tests; `scripts/check.sh` and the arch ratche
 | 6 | Terminal, file viewer, memory, Move/fork/rewind, progress, unsafe tools gated | Each feature works on a remote chat or is visibly unavailable, never silently local. |
 | 7 | UI and packaging | Settings → Machines (pair, rename, revoke, status), machine picker, badges; `compose.relay.yaml`, agent install script, README section. |
 | 8 | End to end on real machines | A Linux box and a Windows machine through a relay, a full chat on each with a dropped network in the middle. |
+| 9 | Signing a machine in to Claude | From build (the machine's row, or a chat that failed for want of a login): the same steps as typing `/login` in Claude Code on that machine. build runs `claude auth login` there through the agent (as Settings → Claude account does for this server, lib/login.mjs) and shows its prompts and sign-in link in a sheet; the person signs in in their browser and pastes the code back if asked. The credential is written by claude on that machine and never passes through build or the relay. Also shows each machine's login state (`claude auth status`) and offers it when a remote chat is refused for authentication. |
 
 ## Windows agents
 

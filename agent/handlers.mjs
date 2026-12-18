@@ -10,8 +10,14 @@
 //   session.append {rel, data}      appends bytes to an existing transcript (a rename's custom-title line)
 //   session.create {rel, data}      a new transcript (a fork), never over an existing one
 //   upload.put {session, name, data}{ path }: an attachment, in this agent's uploads folder
+//   file.info {path, len}           the file viewer (read-only): { type 'f'|'d', size, mtime, lex, real, entries?, data? (first len bytes) }
+//   file.read {path, start, end}    { data }: at most READ_MAX bytes of a file
+//                                   Both only inside this machine's file roots (fileRoots: home, plus BUILD_AGENT_ROOTS), never the agent's
+//                                   own folder (its key); symlinks are judged by where they lead.
+//   session.shelve {id}             { path }: a rewind to the first message sets the transcript (and its subagents folder) aside, under
+//                                   this agent's rewound/ folder, so the session id can start over
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
-// Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
+// Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
 // Transcript paths are always `<project folder>/<session id>.jsonl` under the Claude config folder's projects/: a server cannot name
 // any other file through these calls.
@@ -26,12 +32,30 @@ const gzip = promisify(zlib.gzip);
 import { promises as fsp } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
 import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
+import { servePty } from './pty.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REL = /^([^/\\\0]{1,255})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 const fail = (message, code = 'EAGENT') => Object.assign(new Error(message), { code });
+
+// Where the file viewer may look: the user's home and BUILD_AGENT_ROOTS (path-list separated), never the agent's own folder.
+export function fileRoots(env = process.env) { return [os.homedir(), ...String(env.BUILD_AGENT_ROOTS || '').split(path.delimiter).filter((p) => path.isAbsolute(p))].map((p) => path.resolve(p)); }
+const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const inside = (p, root) => { const a = norm(p), r = norm(root); return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep); };
+// the roots as they really are (a symlinked home or temp folder: /var -> /private/var on macOS), compared with real paths
+const realRoots = (roots) => Promise.all(roots.map((r) => fsp.realpath(r).catch(() => r)));
+async function viewable(p, { roots, agentDir }) {
+	roots = await roots;
+	if (!path.isAbsolute(String(p || ''))) throw fail('not an absolute path', 'EBADPATH');
+	const lex = path.resolve(String(p));
+	const real = await fsp.realpath(lex).catch((e) => { throw Object.assign(fail(e.code === 'ENOENT' ? 'not found' : e.message, e.code), { status: e.code === 'ENOENT' ? 404 : 403 }); });
+	const own = agentDir ? [path.resolve(agentDir), await fsp.realpath(agentDir).catch(() => path.resolve(agentDir))] : [];
+	if (own.some((a) => inside(real, a) || inside(lex, a))) throw Object.assign(fail('that is build-agent\'s own folder', 'EACCES'), { status: 403 });
+	if (!roots.some((r) => inside(real, r))) throw Object.assign(fail('outside the folders this machine shares with build', 'EACCES'), { status: 403 });
+	return { lex, real };
+}
 
 export const claudeConfigDir = (env = process.env) => env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 export const uploadsDir = (dir) => path.join(dir, 'uploads');
@@ -149,6 +173,43 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		await fsp.writeFile(f, Buffer.from(String(data || ''), 'base64'), { flag: 'wx', mode: 0o600 });
 		return { size: (await fsp.stat(f)).size };
 	});
+	const roots = realRoots(fileRoots());
+	mux.handle('file.info', async ({ path: p, len = 0 }) => {
+		const { lex, real } = await viewable(p, { roots, agentDir: dir });
+		const st = await fsp.stat(real);
+		const out = { lex, real, size: st.size, mtime: st.mtimeMs, win: process.platform === 'win32' };
+		if (st.isDirectory()) {
+			const entries = [];
+			for (const d of (await fsp.readdir(real, { withFileTypes: true })).slice(0, 5000)) {
+				const s2 = await fsp.stat(path.join(real, d.name)).catch(() => null);
+				entries.push({ name: d.name, ...(s2?.isDirectory() ? { dir: true } : {}), size: s2?.size || 0, mtime: s2?.mtimeMs || 0 });
+			}
+			return { ...out, type: 'd', entries };
+		}
+		if (!st.isFile()) return { ...out, type: 'o' };
+		const n = Math.min(Math.max(0, Number(len) || 0), READ_MAX, st.size), buf = Buffer.alloc(n);
+		if (n) { const fh = await fsp.open(real, 'r'); try { await fh.read(buf, 0, n, 0); } finally { await fh.close(); } }
+		return { ...out, type: 'f', data: buf.toString('base64') };
+	});
+	mux.handle('file.read', async ({ path: p, start = 0, end }) => {
+		const { real } = await viewable(p, { roots, agentDir: dir });
+		const fh = await fsp.open(real, 'r');
+		try {
+			const size = (await fh.stat()).size, s = Math.max(0, Math.min(Number(start) || 0, size)), e = Math.min(size, end == null ? size : Number(end), s + READ_MAX);
+			const buf = Buffer.alloc(Math.max(0, e - s)); if (buf.length) await fh.read(buf, 0, buf.length, s);
+			return { data: buf.toString('base64'), size };
+		} finally { await fh.close(); }
+	});
+	mux.handle('session.shelve', async ({ id }) => {
+		const f = await findSession(claudeDir, id);
+		if (!f) return { path: null };
+		const src = path.join(claudeDir, 'projects', ...f.rel.split('/')), d = path.join(dir || os.tmpdir(), 'rewound');
+		await fsp.mkdir(d, { recursive: true, mode: 0o700 });
+		const dest = path.join(d, `${id}.${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
+		await fsp.rename(src, dest);
+		await fsp.rename(src.slice(0, -'.jsonl'.length), dest.slice(0, -'.jsonl'.length)).catch(() => {}); // its subagents folder, when it has one
+		return { path: dest };
+	});
 	mux.handle('upload.put', async ({ session, name, data }) => {
 		if (!UUID.test(String(session))) throw fail('not a session id', 'EBADID');
 		const base = String(name || 'file').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
@@ -160,5 +221,6 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	});
 	mux.onStream('claude', (stream, header) => { procs.start(stream, header).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); }); });
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
+	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
 }
