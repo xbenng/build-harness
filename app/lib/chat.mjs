@@ -158,7 +158,7 @@ export class View {
 		const meta = this.mgr.store.session(this.id) || {};
 		const live = this.live;
 		return {
-			id: this.id, cwd: this.cwd, account: this.account, epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
+			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
 			state: live ? live.state() : 'asleep',
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)

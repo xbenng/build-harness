@@ -27,6 +27,14 @@ const botLine = (uuid, parent, text, cwd) => line({ type: 'assistant', uuid, par
 
 // a stand-in for claude: reports how it was started, echoes stdin lines back as {echo}, exits 0 on EOF
 const FAKE = `#!/usr/bin/env node
+// \`claude auth status|login\`: signed in once a login was given the code "good" (a marker file beside this script)
+if (process.argv[2] === 'auth') {
+	const fs = require('node:fs'), mark = __filename + '.in';
+	if (process.argv[3] === 'status') { const on = fs.existsSync(mark); process.stdout.write(JSON.stringify({ loggedIn: on, email: on ? 'lab@example.com' : null })); process.exit(0); }
+	process.stdout.write('Open https://claude.com/oauth/authorize?code=true&state=abc in your browser\\nPaste code here: ');
+	let b = ''; process.stdin.on('data', (d) => { b += d; if (b.includes('\\n')) { if (b.trim() === 'good') { fs.writeFileSync(mark, '1'); process.stdout.write('Login successful\\n'); process.exit(0); } process.stderr.write('Login failed: the code wasn\\'t accepted\\n'); process.exit(1); } });
+	return;
+}
 process.stdout.write(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), env: { entry: process.env.CLAUDE_CODE_ENTRYPOINT || null, oauth: process.env.CLAUDE_CODE_OAUTH_TOKEN || null, home: process.env.HOME || process.env.USERPROFILE, path: process.env.PATH, ctl: process.env.BUILD_CTL_TOKEN || null } }) + '\\n');
 let buf = '', n = 0; const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 process.stdin.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1);
@@ -53,7 +61,7 @@ async function world({ handle, procOpts = {} } = {}) {
 	const agentDir = path.join(root, 'agent'), claudeDir = path.join(root, 'agent-claude'), work = path.join(root, 'work dir');
 	await fsp.mkdir(work, { recursive: true });
 	const st = await pair({ dir: agentDir, relay: url, pairingKey: p.key, name: 'Lab PC', platform: `${process.platform}-${process.arch}` });
-	const bin = path.join(root, 'fake-claude.mjs');
+	const bin = path.join(root, 'fake-claude.cjs'); // CommonJS: it uses require and a top-level return
 	await fsp.writeFile(bin, FAKE, { mode: 0o755 });
 	resetProcs();
 	const loop = (await AgentLoop.open(agentDir, { serve: (mux) => serve(mux, { dir: agentDir, bin, claudeDir, procOpts }), minBackoffMs: 20, maxBackoffMs: 200 })).start();
@@ -355,4 +363,19 @@ test('the file viewer reads a remote chat\'s files on its machine, only inside t
 			} finally { await w2.done(); }
 		}
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); await fsp.rm(w0, { recursive: true, force: true }); }
+});
+
+/* ---------- milestone 9: signing a machine in ---------- */
+test('a machine is signed in to Claude from build: the link comes from claude on the machine, the code goes back to it', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const login = w.m.login();
+		assert.deepEqual(await login.status().then((s) => [s.known, s.loggedIn]), [true, false]);
+		const { url } = await login.start();
+		assert.match(url, /^https:\/\/claude\.com\/oauth\/authorize\?/);
+		await assert.rejects(login.finish('wrong'), (e) => e.restart === true && /did not accept that code/.test(e.message));
+		await login.start();
+		const st = await login.finish('good');
+		assert.equal(st.loggedIn, true); assert.equal(st.email, 'lab@example.com');
+	} finally { await w.done(); }
 });

@@ -1,5 +1,6 @@
-// App Settings → Machines (docs/dev/remote-machines.md): the computers build can run chats on through build-agent, each with its state
-// and New chat / Remove; Add a machine shows the one command to run on the new machine and waits for it to pair. settings.js imports
+// App Settings → Machines (docs/dev/remote-machines.md): the computers build can run chats on through build-agent, each with its state,
+// its Claude sign-in and New chat / Sign in / Remove; Add a machine shows the one command to run on the new machine and waits for it to
+// pair. signIn(m) is also what a remote chat's "Claude was signed out" card opens (js/signin.js). settings.js imports
 // this module only when the server has MESH_RELAY set or paired machines, so an install without the feature loads none of it; nothing
 // here runs at load.
 import { h, api, ago, toast, fail, goHash } from '/js/core.js';
@@ -21,9 +22,16 @@ export function initMachines({ openSheet, closeSheet }) {
 			if (!(await askConfirm({ title: `Remove “${m.name}”?`, body: 'build stops trusting it at once and the relay refuses it. Its chats stay on that computer; to use it again, pair it again.', ok: 'Remove', danger: true }))) return;
 			try { await api('DELETE', `/api/machines/${m.id}`); toast(`“${m.name}” removed.`); again(); } catch (e) { fail(e); }
 		};
+		// its Claude sign-in, asked of the machine after the row is drawn (a `claude auth status` there)
+		const loginLine = (m) => {
+			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : '');
+			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = !st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out'; if (st.known && !st.loggedIn) el.classList.add('bad'); }, () => { el.textContent = ''; });
+			return el;
+		};
 		const row = (m) => h('div', { class: 'kv' },
 			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
-				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · '))),
+				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m)),
+			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign ${m.name} in to Claude`, title: m.online ? `Sign Claude Code in on ${m.name}` : `${m.name} is offline`, onclick: () => signIn(m) }, 'Sign in'),
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
 		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),
@@ -33,6 +41,36 @@ export function initMachines({ openSheet, closeSheet }) {
 			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'),
 			h('div', { class: 'row mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine')),
 			h('div', { class: 'sub mt-2' }, `This server’s key: ${st.fingerprint}. A machine shows it when it pairs: they should match.`));
+	}
+
+	// Sign a machine in to Claude: the same two steps as signing this server in (js/signin.js), with `claude auth login` running on the
+	// machine (lib/remote-machine.mjs login()). m: { id, name }
+	function signIn(m) {
+		const box = h('div', { id: 'mach-signin' });
+		openSheet(h('div', null, h('h2', null, `Sign in to Claude on ${m.name}`), box));
+		const open = () => box.isConnected && !box.closest('[hidden]');
+		const show = (...kids) => box.replaceChildren(h('div', null, kids));
+		const bad = (text) => (text ? h('div', { class: 'note bad ta-l' }, text) : null);
+		const begin = async (problem) => {
+			show(bad(problem), h('div', { class: 'sub' }, `Getting a sign-in link from ${m.name}\u2026`));
+			let url; try { url = (await api('POST', `/api/machines/${m.id}/login/start`, {})).url; } catch (e) { if (open()) show(bad(e.message), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => begin() }, 'Try again'))); return; }
+			if (!open()) { api('POST', `/api/machines/${m.id}/login/cancel`, {}).catch(() => {}); return; }
+			const code = h('input', { class: 'field', type: 'text', placeholder: 'Paste the code here', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Code from the sign-in page' });
+			const go = h('button', { class: 'btn go', type: 'button', disabled: true }, 'Finish signing in');
+			code.addEventListener('input', () => { go.disabled = !code.value.trim(); });
+			go.addEventListener('click', async () => {
+				go.disabled = true; code.disabled = true; go.textContent = 'Signing in\u2026';
+				try { const st = await api('POST', `/api/machines/${m.id}/login/code`, { code: code.value }); if (open()) closeSheet(); toast(`${m.name} is signed in${st.email ? ` as ${st.email}` : ''}. Send your message again.`); }
+				catch (e) { if (open()) begin(e.message); else fail(e); } // a refused code ends that attempt: start over with a new link
+			});
+			show(bad(problem),
+				h('div', { class: 'sub signin-step' }, h('b', null, '1. '), 'Open Claude\'s sign-in page and approve. It ends on a code.'),
+				h('div', { class: 'row' }, h('a', { class: 'btn go', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the sign-in page'), h('button', { class: 'btn', type: 'button', onclick: () => copy(url) }, 'Copy link')),
+				h('div', { class: 'sub signin-step' }, h('b', null, '2. '), 'Copy the code, come back here and paste it.'),
+				code, h('div', { class: 'row' }, go),
+				h('div', { class: 'sub mt-3' }, `This signs in Claude Code on ${m.name}, for every chat there and in its terminal. The login is stored on ${m.name}; build only passes the link and the code. The link works for 10 minutes.`));
+		};
+		begin();
 	}
 
 	// New chat on a machine: its own folder path, checked there
@@ -78,5 +116,5 @@ export function initMachines({ openSheet, closeSheet }) {
 		};
 		tick();
 	}
-	return { machinesBox };
+	return { machinesBox, signIn };
 }

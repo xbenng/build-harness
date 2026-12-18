@@ -29,7 +29,10 @@ const { app, S, $app, append, closeLive, closeGroup, openSheet, closeSheet } = c
    code, and the code comes back through here. */
 function loginCard() {
 	closeLive(); closeGroup();
-	append(h('div', { class: 'card needs-login' }, h('div', { class: 'ct' }, 'Claude was signed out'), h('div', { class: 'why' }, 'No reply to this message: the Claude login on the server had expired.'), h('div', { class: 'row' }, h('button', { class: 'btn go', type: 'button', onclick: signInSheet }, 'Sign in'))));
+	// a chat on another machine (docs/dev/remote-machines.md): it is that machine's login, signed in through its agent (js/machines.js)
+	const far = S.status?.machine ? { id: S.status.machine, name: S.status.machineName || S.status.machine } : null;
+	const go = far ? () => import('/js/machines.js').then((m) => m.initMachines({ openSheet, closeSheet }).signIn(far), fail) : signInSheet;
+	append(h('div', { class: 'card needs-login' }, h('div', { class: 'ct' }, 'Claude was signed out'), h('div', { class: 'why' }, far ? `No reply to this message: the Claude login on ${far.name} had expired.` : 'No reply to this message: the Claude login on the server had expired.'), h('div', { class: 'row' }, h('button', { class: 'btn go', type: 'button', onclick: go }, 'Sign in'))));
 }
 // Adding an API key as the last spare (Ben, 2026-11-18): a name and the key; the server checks it with a free call
 function apiKeySheet(after) {

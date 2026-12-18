@@ -21,6 +21,7 @@ import { SessionIndex } from './session-index.mjs';
 import { claudeArgs } from './runner.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
 import { remoteTermCommand } from './remote-term.mjs';
+import { ClaudeLogin } from './login.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
@@ -329,6 +330,20 @@ export class RemoteMachine {
 			if (!res.write(b)) await new Promise((resolve) => res.once('drain', resolve));
 		}
 		res.end();
+	}
+	// Signing this machine in to Claude (docs/dev/remote-machines.md, milestone 9): build's own sign-in helper (lib/login.mjs: the link,
+	// then the code from claude.com), with `claude auth login` run on the machine through its agent. The credential is written there by
+	// claude; build only carries the link out and the code back.
+	claudeRun(args) { const p = new RemoteProcess(() => this.mux(), { args, env: {} }, { onEnd: (x) => this.procs.delete(x) }); this.procs.add(p); p.on('error', () => {}); return p; }
+	login() {
+		return (this._login ||= new ClaudeLogin({
+			spawn: (args) => this.claudeRun(args),
+			exec: (args) => new Promise((resolve, reject) => {
+				const p = this.claudeRun(args); let out = '';
+				const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('timed out')); }, 20_000); t.unref?.();
+				p.stdout.on('data', (d) => { out += d; }); p.once('exit', (code) => { clearTimeout(t); resolve({ stdout: out, code }); });
+			})
+		}));
 	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
 	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
