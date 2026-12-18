@@ -1,0 +1,191 @@
+// Remote machines, the build server's side (docs/dev/remote-machines.md): this server's identity, the list of paired machines,
+// pairing, presence and the end-to-end channel to each machine through build-relay (MESH_RELAY). Owner of MESH_DIR/identity.json
+// and MESH_DIR/machines.json (one writer: this module, writes chained, temp file renamed into place).
+//
+// Events: 'presence' ({ id, online }), 'paired' (machine), 'removed' (id), 'relay' ({ connected, error }).
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { promises as fsp } from 'node:fs';
+import { ensureIdentity, newPairing, checkPairMac, issueCert, checkCert, publicKeyOf, fingerprint } from './mesh/keys.mjs';
+import { login, nextText } from './mesh/relay-client.mjs';
+import { initiate } from './mesh/channel.mjs';
+import { Mux } from './mesh/mux.mjs';
+
+export const PAIRING_MS = 15 * 60_000;
+const fail = (status, message, code = 'EMACHINE') => Object.assign(new Error(message), { status, code });
+const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'machine';
+
+export class Machines extends EventEmitter {
+	constructor({ relay, dir, minBackoffMs = 1000, maxBackoffMs = 60_000, now = Date.now }) {
+		super();
+		this.relay = relay || ''; this.dir = dir; this.now = now;
+		this.min = minBackoffMs; this.max = maxBackoffMs;
+		this.identity = null; this.machines = new Map(); this.revoked = new Set(); this.unsent = new Set();
+		this.online = new Set(); this.pairings = new Map(); this.links = new Map();
+		this.control = null; this.calls = new Map(); this.stopped = false; this.relayError = '';
+		this._write = Promise.resolve();
+	}
+	get enabled() { return Boolean(this.relay); }
+
+	async start() {
+		this.identity = await ensureIdentity(path.join(this.dir, 'identity.json'));
+		try {
+			const d = JSON.parse(await fsp.readFile(path.join(this.dir, 'machines.json'), 'utf8'));
+			for (const m of d.machines || []) this.machines.set(m.id, m);
+			for (const id of d.revoked || []) this.revoked.add(id);
+			for (const id of d.unsent || []) this.unsent.add(id);
+		} catch (e) { if (e.code !== 'ENOENT') throw e; }
+		if (this.enabled) void this._controlLoop();
+		return this;
+	}
+	stop() { this.stopped = true; this.control?.close('stopping'); for (const l of this.links.values()) l.then((m) => m.close('stopping'), () => {}); clearTimeout(this._sleep); this._wake?.(); }
+
+	_save() {
+		const body = JSON.stringify({ v: 1, machines: [...this.machines.values()], revoked: [...this.revoked], unsent: [...this.unsent] }, null, '\t') + '\n';
+		this._write = this._write.then(async () => {
+			await fsp.mkdir(this.dir, { recursive: true, mode: 0o700 });
+			const f = path.join(this.dir, 'machines.json'), tmp = `${f}.${process.pid}.tmp`;
+			await fsp.writeFile(tmp, body, { mode: 0o600 });
+			await fsp.rename(tmp, f);
+		}).catch((e) => console.error('[machines] could not save:', e.message));
+		return this._write;
+	}
+
+	/* ---------- what the page shows ---------- */
+	info() {
+		const pub = this.identity?.pub.toString('base64') || '';
+		return { enabled: this.enabled, relay: this.relay, connected: Boolean(this.control), error: this.relayError || null, key: pub, fingerprint: this.identity?.fingerprint || '', addOwner: pub ? `build-relay add-owner ${pub}` : '' };
+	}
+	list() {
+		return [...this.machines.values()].map((m) => ({ id: m.id, name: m.name, platform: m.platform, paired: m.paired, fingerprint: fingerprint(Buffer.from(m.key, 'base64')), online: this.online.has(m.id) }));
+	}
+	get(id) { return this.machines.get(id) || null; }
+
+	/* ---------- pairing ---------- */
+	// A one-time pairing key for one machine. The person runs the returned command on that machine; the rest is automatic.
+	async startPairing({ ttlMs = PAIRING_MS } = {}) {
+		if (!this.enabled) throw fail(409, 'remote machines are off (set MESH_RELAY)');
+		const p = newPairing(this.identity);
+		const until = this.now() + ttlMs;
+		this.pairings.set(p.tag, { token: p.token, until });
+		for (const [tag, x] of this.pairings) if (x.until < this.now()) this.pairings.delete(tag);
+		await this._call({ t: 'expect', tag: p.tag, ttlMs });
+		return { key: p.key, tag: p.tag, expires: new Date(until).toISOString(), command: `build-agent pair --relay ${this.relay} --key ${p.key}` };
+	}
+	cancelPairing(tag) { this.pairings.delete(tag); }
+
+	async _onPair({ pair, tag, req }) {
+		const p = this.pairings.get(tag);
+		const refuse = (error) => this._send({ t: 'reject', pair, error });
+		if (!p || p.until < this.now()) return refuse('this pairing key expired; make a new one in build');
+		if (!checkPairMac(p.token, req)) return refuse('the machine could not prove it holds the pairing key');
+		this.pairings.delete(tag);
+		let key;
+		try { key = publicKeyOf(req.key); } catch { return refuse('bad machine key'); }
+		const name = String(req.name || '').trim().slice(0, 64) || 'machine';
+		let id;
+		do id = `${slug(name)}-${crypto.randomBytes(3).toString('hex')}`; while (this.machines.has(id) || this.revoked.has(id));
+		const m = { id, name, platform: String(req.platform || ''), key: key.der.toString('base64'), paired: new Date(this.now()).toISOString() };
+		const cert = issueCert(this.identity, { machine: id, name, platform: m.platform, key: key.der });
+		this.machines.set(id, m);
+		await this._save();
+		this._send({ t: 'approve', pair, cert });
+		this.emit('paired', { id, name, platform: m.platform });
+	}
+
+	// Forgets a machine: its certificate is refused here at once, and the relay is told to refuse it too (now, or when it is back).
+	async remove(id) {
+		if (!this.machines.has(id)) throw fail(404, 'no such machine');
+		this.machines.delete(id); this.revoked.add(id); this.unsent.add(id); this.online.delete(id);
+		const l = this.links.get(id); this.links.delete(id); l?.then((m) => m.close('machine removed'), () => {});
+		await this._save();
+		await this._flushRevokes();
+		this.emit('removed', id);
+	}
+	async _flushRevokes() {
+		if (!this.control) return;
+		for (const id of [...this.unsent]) {
+			try { await this._call({ t: 'revoke', machine: id }); this.unsent.delete(id); } catch { return; }
+		}
+		await this._save();
+	}
+
+	/* ---------- the relay control connection ---------- */
+	_send(m) { try { this.control?.send(JSON.stringify(m)); } catch {} }
+	_call(m, timeoutMs = 15_000) {
+		if (!this.control) return Promise.reject(fail(503, `not connected to the relay${this.relayError ? ` (${this.relayError})` : ''}`, 'ERELAYDOWN'));
+		const id = crypto.randomBytes(6).toString('hex');
+		return new Promise((resolve, reject) => {
+			const t = setTimeout(() => { this.calls.delete(id); reject(fail(504, 'the relay did not answer', 'ETIMEDOUT')); }, timeoutMs); t.unref?.();
+			this.calls.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+			this._send({ ...m, id });
+		});
+	}
+	async _controlLoop() {
+		let backoff = this.min;
+		while (!this.stopped) {
+			try {
+				const { ws, reply } = await login(this.relay, 'control', this.identity, 'server', { t: 'auth', key: this.identity.pub.toString('base64') }, { ok: ['ready'] });
+				backoff = this.min; this.control = ws; this.relayError = '';
+				this.online = new Set((reply.online || []).filter((id) => this.machines.has(id)));
+				this.emit('relay', { connected: true });
+				for (const id of this.machines.keys()) this.emit('presence', { id, online: this.online.has(id) });
+				void this._flushRevokes();
+				await new Promise((resolve) => {
+					ws.on('message', (buf, text) => {
+						if (!text) return;
+						let m; try { m = JSON.parse(buf.toString('utf8')); } catch { return; }
+						if (m.id && this.calls.has(m.id)) { const c = this.calls.get(m.id); this.calls.delete(m.id); return m.t === 'error' ? c.reject(fail(502, m.error || 'relay error')) : c.resolve(m); }
+						if (m.t === 'presence' && this.machines.has(m.machine)) {
+							if (m.online) this.online.add(m.machine); else this.online.delete(m.machine);
+							this.emit('presence', { id: m.machine, online: Boolean(m.online) });
+						} else if (m.t === 'pair') void this._onPair(m).catch((e) => console.error('[machines] pairing failed:', e.message));
+					});
+					ws.once('close', (why) => { this.relayError = String(why || ''); resolve(); });
+				});
+			} catch (e) { this.relayError = e.message; }
+			this.control = null;
+			for (const c of this.calls.values()) c.reject(fail(503, 'the relay connection closed', 'ERELAYDOWN'));
+			this.calls.clear();
+			const was = this.online; this.online = new Set();
+			for (const id of was) this.emit('presence', { id, online: false });
+			this.emit('relay', { connected: false, error: this.relayError });
+			if (this.stopped) return;
+			const wait = Math.round(backoff * (0.75 + Math.random() * 0.5)); backoff = Math.min(this.max, backoff * 2);
+			await new Promise((r) => { this._wake = r; this._sleep = setTimeout(r, wait); this._sleep.unref?.(); });
+		}
+	}
+
+	/* ---------- the channel to one machine ---------- */
+	// Resolves a Mux to machine `id` (shared by every caller until it closes; the next call makes a new one).
+	connect(id) {
+		if (!this.machines.has(id)) return Promise.reject(fail(404, 'no such machine'));
+		let p = this.links.get(id);
+		if (!p) {
+			p = this._link(id);
+			this.links.set(id, p);
+			p.then((mux) => mux.once('close', () => { if (this.links.get(id) === p) this.links.delete(id); }), () => { if (this.links.get(id) === p) this.links.delete(id); });
+		}
+		return p;
+	}
+	async _link(id) {
+		if (!this.enabled) throw fail(409, 'remote machines are off (set MESH_RELAY)');
+		const { ws } = await login(this.relay, 'link', this.identity, 'server', { t: 'auth', key: this.identity.pub.toString('base64'), machine: id }).catch((e) => { throw fail(503, e.message, 'EMACHINEOFFLINE'); });
+		try { await nextText(ws, 15_000, { want: ['linked'] }); } catch (e) { ws.close('no link'); throw fail(503, e.message, 'EMACHINEOFFLINE'); }
+		const link = Object.assign(new EventEmitter(), { send: (b) => ws.send(b), close: (why) => ws.close(why) });
+		ws.on('message', (buf, text) => { if (!text) link.emit('message', buf); });
+		ws.once('close', (why) => link.emit('close', why));
+		const ch = await initiate(link, {
+			identity: this.identity,
+			accept: async (cert) => {
+				const c = checkCert(cert, this.identity.pub);
+				const m = this.machines.get(c.machine);
+				if (c.machine !== id || !m || this.revoked.has(c.machine)) throw fail(403, 'this machine is not (or no longer) paired');
+				if (publicKeyOf(m.key).id !== c.keyId) throw fail(403, 'the machine key does not match the one paired');
+				return { keyDer: c.keyDer, machine: c.machine, name: m.name };
+			}
+		});
+		return new Mux(ch, 'server');
+	}
+}

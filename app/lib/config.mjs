@@ -143,6 +143,13 @@ export const tunnelConfig = (env = process.env, home = env.HOME || '') => ({
 	syncMs: Math.max(1000, Number(env.TUNNEL_SYNC_MS) || 15_000),
 	publicUrl: (env.TUNNEL_PUBLIC_URL || '').replace(/\/+$/, ''), // the relay's public install page (Add a machine shows its one-liners); empty = none
 });
+// Remote machines (lib/machines.mjs, docs/dev/remote-machines.md): chats whose claude runs on other computers through build-agent.
+// MESH_RELAY = the build-relay this server meets its machines through (https://relay.example.com); empty = the feature is off and
+// hidden. MESH_DIR = where this server's identity key and machine list live (default DATA_DIR/machines; the key is mode 600).
+export const machinesConfig = (env = process.env, dataDir = env.DATA_DIR || '') => ({
+	relay: (env.MESH_RELAY || '').trim().replace(/\/+$/, ''),
+	dir: env.MESH_DIR || path.join(dataDir || '.', 'machines'),
+});
 // RDP/VNC sessions on build's desktops (lib/remoteconnect.mjs; Ben, 2026-12-02). REMOTE_HOSTS = the saved hosts file (no secrets),
 // REMOTE_CRED_DIR = where new login files go (<dir>/rdp|vnc/<name>.cred), FREERDP_BIN / VNCVIEWER_BIN the clients, REMOTE_CONNECT=0 off.
 // FREERDP_OPENSSL_CONF = an OpenSSL config given to FreeRDP only (as its OPENSSL_CONF): the image sets one that turns on OpenSSL 3's legacy
