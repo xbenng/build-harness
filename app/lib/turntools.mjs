@@ -2,6 +2,7 @@
 //   update_plan   a live checklist the page shows as a card at the top of the turn (js/turn-cards.js), updated in place
 //   wrap_up       the turn's recap as a card of its own, apart from the working text, with an optional question and reply buttons
 //   hand_off      a new chat that carries on this one's work from a written summary (lib/handoff.mjs)
+//   suggest_task  a separate piece of work Claude noticed, as a card with Start and Dismiss (lib/sidetasks.mjs); dismiss_task withdraws it
 //   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note here when its state or checks
 //                 change, until it is merged or closed (lib/pr-watch.mjs)
 // Borrowed from the Claude desktop app's update_plan / wrap_up / PR linking (Thomas, 2026-12-19). Always allowed (TURN_TOOLS): they
@@ -9,8 +10,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { handOff, handResult } from './handoff.mjs';
+import { suggest, close } from './sidetasks.mjs';
 
-export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr', 'mcp__build__hand_off'];
+export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr', 'mcp__build__hand_off', 'mcp__build__suggest_task', 'mcp__build__dismiss_task'];
 const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
 const STATUS = ['pending', 'in_progress', 'completed'];
 const ITEMS_MAX = 30, ITEM_MAX = 300;
@@ -63,6 +65,17 @@ export function turnTools(live) {
 			account: z.string().optional().describe("Another profile (default: this chat's)"),
 			model: z.string().optional().describe('A model for the new chat, or "default" (default: the one picked for this chat)')
 		}, async (a) => { try { return text(handResult(await handOff(live, a))); } catch (e) { return text(`Not handed off: ${e.message || e}`, true); } }, { alwaysLoad: true }),
+		tool('suggest_task', `Suggest separate work you noticed but should NOT do inside the current task (a bug in another repo, a stray file, a gap in the checks). The user gets a card with your reason and two buttons, Start and Dismiss; nothing runs until they tap Start, which gives it a chat of its own. Returns at once: carry on with your current task, and do not wait for or ask about the answer. Only for genuinely separate work, at most a few per turn, never for part of the task at hand or a question to the user.`, {
+			title: z.string().describe('What to do, in a few words'),
+			why: z.string().describe('One short paragraph for the user: what you noticed and why it is worth doing'),
+			prompt: z.string().describe('The complete first message for the new chat, which knows nothing of this one: the repo and paths, what is wrong, what to change, how to check it (under 3600 characters)'),
+			project: z.string().optional().describe('The project it belongs to, as in the picker, when it is not obvious from the prompt'),
+			machine: z.string().optional().describe('The computer it must run on, by name, only when it matters'),
+			account: z.string().optional().describe('The profile it must run under, only when it matters')
+		}, async (a) => { try { const t = suggest(live.mgr, v, a); return text(`<sidetask>${t.id}</sidetask>\nSuggested "${t.title}" (id ${t.id}). Carry on with your current task.`); } catch (e) { return text(String(e.message || e), true); } }, { alwaysLoad: true }),
+		tool('dismiss_task', 'Withdraw a side task you suggested with suggest_task that no longer applies (you found it already fixed, or it turned out to be part of this task). Only one the user has not started or dismissed.', {
+			id: z.string().describe('The id suggest_task returned')
+		}, async ({ id }) => { try { return text(`Withdrew "${close(live.mgr, v, String(id || ''), 'withdrawn').title}".`); } catch (e) { return text(String(e.message || e), true); } }, { alwaysLoad: true }),
 		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and puts a note in this chat. One pull request per chat; stop: true unlinks it.`, {
 			url: z.string().optional().describe('The pull request URL, e.g. https://github.com/owner/repo/pull/12'),
 			stop: z.boolean().optional().describe('Stop watching and remove the chip')

@@ -236,7 +236,7 @@ const loginFor = (name) => {
 };
 // the task board (lib/board.mjs): cards follow their chats, so every status change pokes it; its own changes go out on the feed
 const defaults = new DefaultFolders({ prefs: () => PREFS?.newFolders, home: HOME, projects: PROJECTS, scratch: SCRATCH, accounts: () => ACCOUNTS.map((a) => a.name) }); // a default folder per profile for new chats (lib/default-folder.mjs)
-const board = new Board({ chat, dataDir: DATA, root: PROJECTS, projects: () => projects(), defaults, origin: PUBLIC_ORIGIN, onChange: () => chat.feed.send({ t: 'board' }), finder, toConcierge: THOUGHT_CONCIERGE ? (o) => sendThought(chat, { cwd: SCRATCH, ...o }) : null }); voice.board = board; // + the router's search stage and its "concierge" outcome (lib/board-route.mjs) // spoken "quick thought" (lib/voice-commands.mjs)
+const board = new Board({ chat, dataDir: DATA, root: PROJECTS, projects: () => projects(), defaults, origin: PUBLIC_ORIGIN, onChange: () => chat.feed.send({ t: 'board' }), finder, toConcierge: THOUGHT_CONCIERGE ? (o) => sendThought(chat, { cwd: SCRATCH, ...o }) : null }); voice.board = chat.board = board; // + the router's search stage and its "concierge" outcome (lib/board-route.mjs) // spoken "quick thought" (lib/voice-commands.mjs)
 // concierge status notes (lib/concierge-notes.mjs): a chat the concierge dispatched (board card) or tracked (send with track: true) or follows (send, follow_chat) finishes,
 // fails or starts asking: one batched "[Status update from build" note starts a concierge turn (CONCIERGE_PUSH=0 turns this off)
 const CPUSH = process.env.CONCIERGE_PUSH !== '0', conciergeOn = (id) => CPUSH && Boolean(id) && id === findConcierge(store);

@@ -2,7 +2,7 @@
 // the jump anchor, suggestions, openSession, branches, seen and stop. Moved verbatim out of app.js (wave 3): `R` and `stuck` are reached
 // as `app.R` and `app.stuck`; what a later init returns comes in as a wrapper (so do checkVersion and lockedOut, from js/shell.js).
 import { $, h, api, ago, toast, fail, userRe, fitHeight } from '/js/core.js';
-import { headPill, onApi, usd } from '/js/apicost.js'; import { prChip, handChip } from '/js/turn-cards.js';
+import { headPill, onApi, usd } from '/js/apicost.js'; import { prChip, handChip, paintSideTasks } from '/js/turn-cards.js';
 import { noteMark, headIdent, headFolder, folderColor } from '/js/marks.js';
 import { tagPair, foreignTag } from '/js/row-parts.js'; import { ctxGauge, ctxTok, ctxFor } from '/js/activity.js';
 import { bareModel, shortModel as shortModelOf, headLabel } from '/js/model-label.js'; import { icon } from '/js/icons.js'; import { headWake } from '/js/wake-marks.js';
@@ -218,7 +218,7 @@ function sides() {
 if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(sides); ro.observe($('top')); ro.observe($('menu')); ro.observe($('top').querySelector('.hacts')); }
 function setStatus(st) {
 	const fresh = st !== S.status; // a repaint of the same status must not put back a mark the list has since changed
-	S.status = st;
+	S.status = st; paintSideTasks(st); // the suggested side tasks' cards (js/turn-cards.js)
 	if (fresh) { S.statusAt = performance.now(); if (app.R && !app.R.catching) qReconcile(st); }
 	if (app.R) { app.R.activity = st.activity || null; app.R.turnSince = st.since || null; } // the server's word on the phase and the turn's start
 	const row = S.sessions.find((s) => s.id === st.id);
