@@ -149,7 +149,6 @@ export const tunnelConfig = (env = process.env, home = env.HOME || '') => ({
 export const machinesConfig = (env = process.env, dataDir = env.DATA_DIR || '') => ({
 	relay: (env.MESH_RELAY || '').trim().replace(/\/+$/, ''),
 	dir: env.MESH_DIR || path.join(dataDir || '.', 'machines'),
-	agentUrl: (env.MESH_AGENT_URL || '').trim(), // where machines download build-agent.tar.gz; empty = Add a machine shows only the pair command
 	autoUpdate: env.MESH_AGENT_UPDATE !== '0', // keep paired agents on this server's agent code (lib/agent-update.mjs)
 });
 // RDP/VNC sessions on build's desktops (lib/remoteconnect.mjs; Ben, 2026-12-02). REMOTE_HOSTS = the saved hosts file (no secrets),

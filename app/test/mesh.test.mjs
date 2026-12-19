@@ -214,11 +214,16 @@ test('pairing: the name chosen in build wins, goes into every command, and must 
 		await assert.rejects(w.machines.startPairing({ name: "Bob's PC" }), /machine name/);
 		await assert.rejects(w.machines.startPairing({ name: 'x; rm -rf ~' }), /machine name/);
 		await assert.rejects(w.machines.startPairing({ name: 'a'.repeat(65) }), /machine name/);
-		w.machines.agentUrl = 'https://example.com/build-agent.tar.gz';
-		const p = await w.machines.startPairing({ name: 'Lab PC (WSL)' });
+		const { agentDownload } = await import('../lib/agent-update.mjs'); w.machines.download = () => agentDownload();
+		const p = await w.machines.startPairing({ name: 'Lab PC (WSL)' }), dl = await agentDownload();
+		// the download: from this server through the relay, only for a valid pairing key, byte for byte the checksum in the commands
+		const got = await fetch(`${w.url}/v1/agent.tar.gz?t=${p.tag}`);
+		assert.equal(got.status, 200); assert.ok(Buffer.from(await got.arrayBuffer()).equals(dl.gz));
+		assert.equal((await fetch(`${w.url}/v1/agent.tar.gz?t=${'0'.repeat(32)}`)).status, 404);
 		assert.equal(p.name, 'Lab PC (WSL)');
 		for (const c of [p.commands.pair, p.commands.unix, p.commands.windows]) assert.ok(c.includes(`'${p.key}'`) && c.includes("'Lab PC (WSL)'") && c.includes(`'${w.url}'`), c);
-		assert.match(p.commands.unix, /^\(cd "\$\(mktemp -d\)" && curl -fsSL 'https:\/\/example\.com\/build-agent\.tar\.gz' .* && \.\/build-agent\/agent\/install\.sh --relay /);
+		assert.ok(p.commands.unix.startsWith(`(cd "$(mktemp -d)" && curl -fsSL '${w.url}/v1/agent.tar.gz?t=${p.tag}' -o build-agent.tar.gz && `) && p.commands.unix.includes(`= '${dl.sha}' ]`) && /&& \.\/build-agent\/agent\/install\.sh --relay /.test(p.commands.unix), p.commands.unix);
+		assert.ok(p.commands.windows.includes(`-ne '${dl.sha.toUpperCase()}'`), 'Windows checks it too');
 		assert.match(p.commands.windows, /winget install --id OpenJS\.NodeJS\.LTS .*install\.ps1" -Relay '.*' -Key '.*' -Name 'Lab PC \(WSL\)'; Remove-Item/);
 		const st = await pair({ dir: w.agentDir, relay: w.url, pairingKey: p.key, name: 'some-hostname', platform: 'linux-x64' });
 		assert.equal(st.name, 'Lab PC (WSL)', 'the agent keeps the name build gave it');
@@ -235,7 +240,9 @@ test('pairing: the name chosen in build wins, goes into every command, and must 
 
 test('pairCommands: refuses to quote a value with a quote or newline', () => {
 	assert.throws(() => pairCommands({ relay: "https://x/'y", key: 'k' }), /cannot quote/);
-	assert.throws(() => pairCommands({ relay: 'https://x', key: 'k', agentUrl: 'https://a\nb' }), /cannot quote/);
+	assert.throws(() => pairCommands({ relay: 'https://x', key: 'k\nb', tag: '0'.repeat(32), sha: '0'.repeat(64) }), /cannot quote/);
+	assert.throws(() => pairCommands({ relay: 'https://x', key: 'k', tag: '0'.repeat(32), sha: 'not-a-sha' }), /checksum/);
+	assert.equal(pairCommands({ relay: 'https://x', key: 'k' }).unix, '', 'no agent files here: only the pair command');
 });
 
 test('end to end: pairing refuses a changed key and a forged proof of the token', async () => {

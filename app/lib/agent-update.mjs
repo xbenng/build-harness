@@ -4,6 +4,11 @@
 // already run anything on a paired machine, so sending code adds no power. A machine running a chat answers busy: asked again later.
 // An agent too old to say its bundle id is left alone (it needs one manual update). MESH_AGENT_UPDATE=0 turns this off.
 import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+const gzip = promisify(zlib.gzip);
+import { promises as fsp } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RETRY_MS = 5 * 60_000, FIRST_RETRY_MS = 30_000; // the first busy is often build's own `claude auth status` check right after the link
@@ -36,4 +41,34 @@ export class AgentUpdater {
 		const t = setTimeout(() => void this.onLink(id), n === 1 && r?.busy ? Math.min(FIRST_RETRY_MS, this.retryMs) : this.retryMs); t.unref?.(); this.timers.set(id, t);
 	}
 	stop() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
+}
+
+/* The install download (Add a machine's one-line command fetches it through the relay: GET /v1/agent.tar.gz): the same files an update
+   sends, plus LICENSE, under build-agent/, as a .tar.gz made here. Byte-for-byte the same every time (fixed times and owners), so the
+   command can carry its SHA-256 and check it before unpacking: the relay is not trusted with what runs on a new machine. */
+function tarHeader(name, size, mode) {
+	const b = Buffer.alloc(512), put = (s, at, len) => b.write(s, at, len, 'utf8'), oct = (n, len) => n.toString(8).padStart(len - 1, '0') + '\0';
+	if (Buffer.byteLength(name) > 100) throw new Error(`path too long for tar: ${name}`);
+	put(name, 0, 100); put(oct(mode, 8), 100, 8); put(oct(0, 8), 108, 8); put(oct(0, 8), 116, 8); put(oct(size, 12), 124, 12); put(oct(0, 12), 136, 12);
+	put('        ', 148, 8); put('0', 156, 1); put('ustar\0', 257, 6); put('00', 263, 2);
+	let sum = 0; for (const x of b) sum += x; put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
+	return b;
+}
+export async function tarGz(files) {
+	const parts = [];
+	for (const f of files) { parts.push(tarHeader(f.path, f.data.length, f.path.endsWith('.sh') ? 0o755 : 0o644), f.data, Buffer.alloc((512 - (f.data.length % 512)) % 512)); }
+	parts.push(Buffer.alloc(1024));
+	return gzip(Buffer.concat(parts), { level: 9 }); // gzip from zlib: no name, mtime 0
+}
+let dl = null;
+// { gz, sha } for the agent of this server's code, or null when its files are not here (an image without agent/)
+export async function agentDownload(root = ROOT) {
+	if (!dl) dl = (async () => {
+		const { readBundle } = await import('../../agent/bundle-id.mjs');
+		const b = await readBundle(root); if (!b) return null;
+		const license = await fsp.readFile(path.join(root, 'LICENSE')).catch(() => null);
+		const gz = await tarGz([...b.files, ...(license ? [{ path: 'LICENSE', data: license }] : [])].map((f) => ({ path: `build-agent/${f.path}`, data: f.data })));
+		return { gz, sha: crypto.createHash('sha256').update(gz).digest('hex') };
+	})().catch(() => null);
+	return dl;
 }

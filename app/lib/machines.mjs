@@ -19,16 +19,21 @@ const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 // A name chosen in build: safe inside single quotes in both bash and PowerShell, so the commands need no escaping.
 export const MACHINE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,63}$/;
 const q = (v) => { if (/['\r\n]/.test(v)) throw fail(500, `cannot quote ${JSON.stringify(v)} for a shell`); return `'${v}'`; };
-// The commands Add a machine shows: pair (an agent already installed), and with agentUrl a one-line download + install + start for
-// Linux/macOS and for Windows (installs Node LTS with winget first if no Node is found). Each unpacks in a fresh temp folder.
-export function pairCommands({ relay, key, name = '', agentUrl = '' }) {
+// The commands Add a machine shows: pair (an agent already installed), and with the agent's SHA-256 a one-line download + check +
+// install + start for Linux/macOS and for Windows (Node LTS through winget first if none is found). The download comes from this
+// server through the relay (GET <relay>/v1/agent.tar.gz?t=<tag>, valid while the pairing key is), the same code agents update to;
+// each command checks its SHA-256 before unpacking, in a fresh temp folder.
+export function pairCommands({ relay, key, name = '', tag = '', sha = '' }) {
 	const pair = `build-agent pair --relay ${q(relay)} --key ${q(key)}${name ? ` --name ${q(name)}` : ''}`;
-	if (!agentUrl) return { pair, unix: '', windows: '' };
-	const unix = `(cd "$(mktemp -d)" && curl -fsSL ${q(agentUrl)} -o build-agent.tar.gz && tar -xzf build-agent.tar.gz && ./build-agent/agent/install.sh --relay ${q(relay)} --key ${q(key)}${name ? ` --name ${q(name)}` : ''})`;
+	if (!sha || !tag) return { pair, unix: '', windows: '' };
+	if (!/^[0-9a-f]{64}$/.test(sha) || !/^[0-9a-f]{32}$/.test(tag)) throw fail(500, 'bad agent checksum or pairing tag');
+	const url = `${relay}/v1/agent.tar.gz?t=${tag}`;
+	const unix = `(cd "$(mktemp -d)" && curl -fsSL ${q(url)} -o build-agent.tar.gz && { [ "$( (sha256sum build-agent.tar.gz 2>/dev/null || shasum -a 256 build-agent.tar.gz) | cut -d' ' -f1)" = ${q(sha)} ] || { echo 'build-agent: the download does not match its checksum; not installing' >&2; false; }; } && tar -xzf build-agent.tar.gz && ./build-agent/agent/install.sh --relay ${q(relay)} --key ${q(key)}${name ? ` --name ${q(name)}` : ''})`;
 	const windows = [
 		`if (-not ((Get-Command node -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\\nodejs\\node.exe"))) { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements }`,
 		`$d = Join-Path $env:TEMP ('build-agent-' + [guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null`,
-		`$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest ${q(agentUrl)} -OutFile "$d\\build-agent.tar.gz"`,
+		`$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest ${q(url)} -OutFile "$d\\build-agent.tar.gz"`,
+		`if ((Get-FileHash "$d\\build-agent.tar.gz" -Algorithm SHA256).Hash -ne ${q(sha.toUpperCase())}) { Remove-Item -Recurse -Force $d; throw 'build-agent: the download does not match its checksum; not installing' }`,
 		`tar -xzf "$d\\build-agent.tar.gz" -C $d`,
 		`powershell -NoProfile -ExecutionPolicy Bypass -File "$d\\build-agent\\agent\\install.ps1" -Relay ${q(relay)} -Key ${q(key)}${name ? ` -Name ${q(name)}` : ''}`,
 		`Remove-Item -Recurse -Force $d`,
@@ -37,9 +42,9 @@ export function pairCommands({ relay, key, name = '', agentUrl = '' }) {
 }
 
 export class Machines extends EventEmitter {
-	constructor({ relay, dir, agentUrl = '', minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
+	constructor({ relay, dir, download = async () => null, minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
 		super();
-		this.relay = relay || ''; this.agentUrl = agentUrl || ''; this.dir = dir; this.now = now;
+		this.relay = relay || ''; this.download = download; this.dir = dir; this.now = now; // download(): { gz, sha } of the agent (lib/agent-update.mjs)
 		this.min = minBackoffMs; this.max = maxBackoffMs;
 		this.identity = null; this.machines = new Map(); this.revoked = new Set(); this.unsent = new Set();
 		this.online = new Set(); this.pairings = new Map(); this.links = new Map();
@@ -94,7 +99,8 @@ export class Machines extends EventEmitter {
 		this.pairings.set(p.tag, { token: p.token, until, name });
 		for (const [tag, x] of this.pairings) if (x.until < this.now()) this.pairings.delete(tag);
 		await this._call({ t: 'expect', tag: p.tag, ttlMs });
-		const commands = pairCommands({ relay: this.relay, key: p.key, name, agentUrl: this.agentUrl });
+		const dl = await this.download().catch(() => null); // the install commands fetch it through the relay and check this SHA-256
+		const commands = pairCommands({ relay: this.relay, key: p.key, name, tag: p.tag, sha: dl?.sha || '' });
 		return { key: p.key, tag: p.tag, name, expires: new Date(until).toISOString(), command: commands.pair, commands };
 	}
 	cancelPairing(tag) { this.pairings.delete(tag); }
@@ -165,6 +171,7 @@ export class Machines extends EventEmitter {
 							if (m.online) this.online.add(m.machine); else this.online.delete(m.machine);
 							this.emit('presence', { id: m.machine, online: Boolean(m.online) });
 						} else if (m.t === 'pair') void this._onPair(m).catch((e) => console.error('[machines] pairing failed:', e.message));
+						else if (m.t === 'bundle') void this.download().then((d) => this._send(d ? { t: 'bundle', req: m.req, data: d.gz.toString('base64') } : { t: 'bundle', req: m.req, error: 'this build server does not have the agent\'s files' }), (e) => this._send({ t: 'bundle', req: m.req, error: e.message })); // a machine being added downloads the agent through the relay
 					});
 					ws.once('close', (why) => { this.relayError = String(why || ''); resolve(); });
 				});

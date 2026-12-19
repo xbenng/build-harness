@@ -7,6 +7,8 @@
      owners    build servers' ML-DSA-65 public keys, added by hand (`build-relay add-owner <key>`; build prints it in Settings).
      servers   /v1/control (presence, pairing, revocation) and /v1/link (one machine's channel) after signing a challenge with an
                owner key.
+     download  GET /v1/agent.tar.gz?t=<pairing tag>: the agent for a machine being added, fetched from its build server over
+               /v1/control while that pairing key is valid (the command checks the SHA-256 build gave it: this relay is not trusted with it)
      agents    /v1/agent with a certificate an owner signed, plus a signed challenge proving the agent holds the certified key.
                A machine an owner revoked is refused.
      pairing   /v1/pair: an unpaired agent that signs a challenge and names a pairing tag its owner announced (from the one-time
@@ -48,6 +50,8 @@ export class Relay {
 		this.expects = new Map();   // pairing tag -> { owner, until }
 		this.pending = new Map();   // pair id -> { ws, owner }
 		this.pairTries = new Map(); // address -> [times]
+		this.dlTries = new Map();   // address -> [times] (agent downloads)
+		this.dlWaits = new Map();   // request id -> { owner, done }
 		this._save = Promise.resolve();
 	}
 
@@ -78,6 +82,8 @@ export class Relay {
 	server() {
 		const srv = http.createServer((req, res) => {
 			if (req.url === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok\n'); }
+			const u = new URL(req.url, 'http://x');
+			if (req.method === 'GET' && u.pathname === '/v1/agent.tar.gz') return void this.download(req, res, u.searchParams.get('t')).catch(() => { if (!res.headersSent) { res.writeHead(500); res.end(); } });
 			res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('build-relay: nothing here\n');
 		});
 		srv.on('upgrade', (req, socket, head) => this.upgrade(req, socket, head));
@@ -119,6 +125,7 @@ export class Relay {
 		ws.on('message', (buf, text) => {
 			const m = text ? parse(buf) : null;
 			if (!m) return;
+			if (m.t === 'bundle') { const w = this.dlWaits.get(String(m.req)); if (w && w.owner === owner) { this.dlWaits.delete(String(m.req)); w.done(m); } return; } // an agent download (download())
 			if (m.t === 'expect') {
 				const mine = [...this.expects.values()].filter((e) => e.owner === owner && e.until > Date.now()).length;
 				if (mine >= this.L.expectsPerOwner || !/^[0-9a-f]{32}$/.test(String(m.tag))) return say(ws, { t: 'error', id: m.id, error: 'too many pairings waiting, or a bad tag' });
@@ -194,6 +201,27 @@ export class Relay {
 			from._paused = true; from.socket.pause();
 			to.socket?.once('drain', () => { from._paused = false; from.socket.resume(); });
 		}
+	}
+
+	// the agent for a machine being added: only while its pairing key is valid, asked of that key's build server, rate-limited per address
+	async download(req, res, tag) {
+		const now = Date.now(), addr = this.addr(req), no = (code, text) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); res.end(`build-relay: ${text}\n`); };
+		const tries = (this.dlTries.get(addr) || []).filter((t) => t > now - this.L.pairWindowMs); tries.push(now); this.dlTries.set(addr, tries);
+		if (tries.length > this.L.pairPerAddr) return no(429, 'too many downloads from this address; wait a few minutes');
+		const e = this.expects.get(String(tag || ''));
+		if (!e || e.until < now) return no(404, 'this pairing key is unknown or expired: make a new one in build (Settings, Machines)');
+		const c = [...(this.controls.get(e.owner) || [])][0];
+		if (!c) return no(503, 'the build server is not connected to this relay right now');
+		const id = crypto.randomBytes(8).toString('hex');
+		const got = await new Promise((resolve) => {
+			const t = setTimeout(() => { this.dlWaits.delete(id); resolve(null); }, 30_000); t.unref?.();
+			this.dlWaits.set(id, { owner: e.owner, done: (m) => { clearTimeout(t); resolve(m); } });
+			say(c, { t: 'bundle', req: id });
+		});
+		if (!got?.data) return no(502, got?.error || 'the build server did not send the agent');
+		const buf = Buffer.from(String(got.data), 'base64');
+		res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': buf.length, 'Content-Disposition': 'attachment; filename="build-agent.tar.gz"', 'Cache-Control': 'no-store' });
+		res.end(buf);
 	}
 
 	pair(ws, msg, n, addr) {

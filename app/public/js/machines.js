@@ -139,7 +139,7 @@ export function initMachines({ openSheet, closeSheet }) {
 				...block('Linux or macOS', 'In a terminal. Needs Node 24.7 or newer.', c.unix),
 				...block('Windows', 'In PowerShell (not as administrator). Installs Node with winget first if it is missing.', c.windows),
 				h('details', { class: 'mt-3' }, h('summary', null, 'build-agent already installed there'), ...block('Pair only', null, c.pair))]
-			: [h('div', { class: 'sub' }, 'On the computer to add, install build-agent, then run this there. (Set MESH_AGENT_URL to get a one-line install command instead.)'),
+			: [h('div', { class: 'sub' }, 'On the computer to add, install build-agent, then run this there. (This server does not have the agent\u2019s files for a one-line install: its image or checkout lacks agent/.)'),
 				...block('Pair', null, c.pair)];
 		const node = h('div', { id: 'mach-pair-sheet' }, h('h2', null, `Add “${p.name || 'a machine'}”`), ...blocks,
 			h('div', { class: 'sub mt-3' }, 'The key works once. ', left),

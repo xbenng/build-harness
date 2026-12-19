@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Duplex } from 'node:stream';
 import { machinesConfig } from './config.mjs';
 import { MachineProjects, newMachineFor } from './machine-projects.mjs';
-import { AgentUpdater } from './agent-update.mjs';
+import { AgentUpdater, agentDownload } from './agent-update.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
 import { openDoor } from './ctl-tokens.mjs';
@@ -32,7 +32,7 @@ export function streamSocket(s) {
 export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, profiles, prefs = async () => ({}) }) { // env: tests only (unset = lib/config.mjs reads the real one)
 	const cfg = machinesConfig(env, DATA);
 	if (!cfg.relay) return { machines: null, door: { gate: () => null }, ready: Promise.resolve() };
-	const machines = new Machines({ relay: cfg.relay, dir: cfg.dir, agentUrl: cfg.agentUrl });
+	const machines = new Machines({ relay: cfg.relay, dir: cfg.dir, download: () => agentDownload() });
 	const door = openDoor(handle, { on: true }, { http, who });
 	door.who = { ...who, ip: 'machine' };
 	const remotes = chat.paired = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount, profiles }); // profiles(): [{ name, email }], to match machines' accounts

@@ -47,8 +47,10 @@ X25519MLKEM768 in Caddy); it is defence in depth only, since the channel above d
 - **Keys.** The build server and each agent have an ML-DSA-65 identity key (generated on first run, mode 600 or the Windows
   user-only ACL, never leaves the box).
 - **Pairing.** In build, Settings → Machines → Add a machine asks for the machine's name, then makes a one-time **pairing key**
-  (the server key id + a 16-byte token; 10 minutes) and shows it inside ready-to-paste commands: with `MESH_AGENT_URL` set, a
-  one-liner for Linux/macOS and one for Windows PowerShell that download the bundle into a temp folder and run the installer
+  (the server key id + a 16-byte token; 10 minutes) and shows it inside ready-to-paste commands: a
+  one-liner for Linux/macOS and one for Windows PowerShell that download the agent from this server through the relay
+  (`GET /v1/agent.tar.gz?t=<tag>`, only while the key is valid; the same files agents update to, made into a .tar.gz by build) into
+  a temp folder, check the SHA-256 the command carries (the relay is not trusted with it), and run the installer
   (which pairs and sets up the login service; the Windows one installs Node LTS with winget first if none is found), plus the bare
   `build-agent pair --relay … --key … --name …`. The name is limited to letters, digits, space and `._()-` so it sits inside
   single quotes in both shells. The agent sends the relay only the token's tag and an HMAC proving it holds the token; build
