@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { guessRel, mentions, tailStats } from '../lib/fileguess.mjs';
+import { guessRel, mentions, tailStats, guessOnMachine, relName, under } from '../lib/fileguess.mjs';
 
 const R = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fguess-')));
 const w = (p, t = 'x') => { const f = path.join(R, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return f; };
@@ -60,4 +60,29 @@ test('the transcript tail is read once for concurrent and repeated calls, and ag
 	fs.appendFileSync(tr, '{"x":1}\n');
 	await guessRel('nope/7.mjs', opts({ transcript: tr }));
 	assert.equal(tailStats.reads - before, 2);
+});
+
+// a chat on a paired machine: candidates only, from build's copy of its transcript
+const tool = (file_path, more = {}) => JSON.stringify({ ...more, message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path } }] } }), said = (text, more = {}) => JSON.stringify({ ...more, message: { content: [{ type: 'text', text }] } });
+test('on a Windows machine: what its tools touched, with spaces and either slash, in any case; then its text; then folders it worked in', () => {
+	const cwd = 'C:\\Users\\Lab User\\Van', t = [tool('C:\\Users\\Lab User\\Van\\old\\wet-area.md', { cwd }), tool('c:/users/lab user/van/docs/Wet-Area.md', { cwd }), tool('C:\\Users\\Lab User\\Van\\docs\\not-wet-area.md'),
+		said('saved to C:\\Other Place\\x\\wet-area.md, and notes/wet-area.md too'), said('hi', { cwd: 'C:\\Users\\Lab User\\Van\\plans' }), 'not json wet-area.md'].join('\n');
+	assert.deepEqual(guessOnMachine(t, 'wet-area.md', cwd), ['c:/users/lab user/van/docs/Wet-Area.md', 'C:\\Users\\Lab User\\Van\\old\\wet-area.md', 'C:\\Other Place\\x\\wet-area.md', 'C:\\Users\\Lab User\\Van\\plans\\wet-area.md', 'C:\\Users\\Lab User\\Van\\notes\\wet-area.md']);
+	assert.equal(guessOnMachine(t, 'docs/wet-area.md', 'D:\\else')[0], 'c:/users/lab user/van/docs/Wet-Area.md', 'a relative path too');
+});
+test('on a Linux or macOS machine: the same, where case counts', () => {
+	const cwd = '/Users/lab/My Van', t = [tool('/Users/lab/My Van/docs/a.md', { cwd }), tool('/Users/lab/My Van/docs/A.md'), said('see /srv/x/a.md and /srv/x/a.md.bak', { cwd: '/srv/y' })].join('\n');
+	assert.deepEqual(guessOnMachine(t, 'a.md', cwd), ['/Users/lab/My Van/docs/a.md', '/srv/x/a.md', '/srv/y/a.md']);
+});
+test('nothing for an absolute path, one with .., or a file only in the chat\'s own folder; names join in the machine\'s way', () => {
+	for (const p of ['/etc/a.md', 'C:\\a.md', '~/a.md', '../a.md', 'x/../../a.md', '']) assert.equal(relName(p), null, p);
+	assert.deepEqual(guessOnMachine(tool('C:\\v\\a.md'), 'a.md', 'C:\\v'), []); assert.deepEqual(guessOnMachine('', 'a.md', '/v'), []);
+	assert.deepEqual([under('C:\\v\\', 'x/a.md'), under('/v/', 'x/a.md'), relName('.\\x\\a.md')], ['C:\\v\\x\\a.md', '/v/x/a.md', 'x/a.md']);
+});
+test('the page joins a name to a Windows chat\'s folder, and knows a Windows path is absolute (the files pane\'s rows)', async () => {
+	const src = fs.readFileSync(new URL('../public/js/viewer.js', import.meta.url), 'utf8'), from = src.indexOf('const REMOTE_HEAD'), to = src.indexOf('const isRootPath');
+	assert.ok(from > 0 && to > from); const { joinPath, dirOf } = await import('data:text/javascript,' + encodeURIComponent(src.slice(from, to) + '\nexport { joinPath, dirOf };'));
+	assert.equal(joinPath('C:\\Users\\Lab User\\Van', 'docs/a.md'), 'C:\\Users\\Lab User\\Van\\docs\\a.md'); assert.equal(joinPath('C:\\v\\x', '../a.md'), 'C:\\v\\a.md');
+	assert.equal(joinPath('/v/x', '../a.md'), '/v/a.md'); assert.equal(joinPath('m1:C:\\v', 'a.md'), 'm1:C:\\v\\a.md'); assert.equal(dirOf('C:\\v\\a.md'), 'C:\\v'); assert.equal(dirOf('C:\\a.md'), 'C:\\');
+	assert.equal(src.match(/WIN_PATH\.test\(p\) && !splitRemote\(p\) && cwd\) p = joinPath/g)?.length, 2, 'both lists of the files pane');
 });
