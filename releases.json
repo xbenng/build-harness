@@ -1,9 +1,42 @@
 {
   "channels": {
-    "edge": "2026.12.19-5",
+    "edge": "2026.12.19-6",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-6",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-6",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:7c055c0c442751faeef2682536ed39506438cf7e94b7bf64f9be32e51dcdc759",
+          "sizeBytes": 4034244828
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-6",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:8fc77c80931a83d8990886ce7da73c6efca3642b2a2009606ac7946ae81d48c4",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": []
+    },
     {
       "version": "2026.12.19-5",
       "date": "2026-12-19",
