@@ -5,7 +5,8 @@
 // header with the count, previous/next, Open in file pane, pop-out and download; ← → step through the chat's media (four in one reply,
 // wrapping), a trackpad swipe steps too; Tab stays inside; Esc and the scrim close it and focus goes back to the preview; Open in file pane
 // keeps a picture's zoom and a 300-page PDF's page; a big picture fits the window; Markdown still opens in the pane; ⌘-click still opens a
-// window; Settings "File pane" turns it off. Phone: the full-screen viewer as before.
+// window; Settings "File pane" turns it off. Phone: the full-screen viewer as before; there and in the pane a swipe, ← → and the side buttons
+// step through the chat's pictures (js/picture-steps.js).
 // Scripted backend like e2e-md-inline.mjs. VENDOR_MODULES=~/.local/opt/build/app/node_modules when the checkout has none.
 import http from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
@@ -81,8 +82,8 @@ function script() {
 }
 
 const errors = [];
-async function open(browser, label, viewport, init = '') {
-	const context = await browser.newContext({ viewport });
+async function open(browser, label, viewport, init = '', more = {}) {
+	const context = await browser.newContext({ viewport, ...more });
 	if (init) await context.addInitScript(init);
 	const page = await context.newPage();
 	page.on('pageerror', (e) => errors.push(`${label} pageerror: ${e.message}`));
@@ -227,6 +228,31 @@ async function phone(browser) {
 	await page.locator('#log .inl-image img').first().click(); await picReady(page, 'wide.png'); const s = await ov(page);
 	check('phone: the full-screen viewer as before, no overlay', s.open && s.viewing && !s.overlay && !s.scrim, JSON.stringify(s));
 	await context.close();
+	// from one picture to the next (js/picture-steps.js): a finger, the keys, the buttons; pictures only (three here), no wrapping
+	const t = await open(browser, 'touch', { width: 393, height: 852 }, '', { isMobile: true, hasTouch: true }), pg = t.page, cdp = await t.context.newCDPSession(pg);
+	const swipe = async (dx, dy = 0) => { const pt = (k) => [{ x: 196 + dx * k, y: 420 + dy * k }]; await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(0) }); for (let k = 1; k <= 8; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(k / 8) }); await sleep(16); } await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(450); };
+	const at = () => pg.evaluate(() => { const v = document.getElementById('viewer'), z = v.querySelector('.zpic'); return { open: !v.hidden, n: v.querySelector('.pcount')?.textContent || null, name: v.querySelector('.vpath b')?.textContent, moved: z?.style.translate || '', s: z?._state?.().s, back: !v.querySelector('.vback')?.disabled }; });
+	await pg.locator('#log .inl-image img').first().click(); await picReady(pg, 'wide.png'); await sleep(250);
+	let a = await at(); check('touch: the header counts the chat\'s pictures', a.n === '1 of 3' && a.name === 'wide.png', JSON.stringify(a));
+	await swipe(140); a = await at(); check('touch: a swipe right on the first picture stays there, springs back, and does not close the viewer', a.open && a.n === '1 of 3' && !a.moved, JSON.stringify(a));
+	await swipe(-140); a = await at(); check('touch: a swipe left goes to the next picture', a.n === '2 of 3' && a.name === 'tall.png' && a.back, JSON.stringify(a));
+	await pg.evaluate(() => { const b = document.querySelector('#viewer .view-body'); b.focus(); }); await pg.keyboard.press('+'); await sleep(300); const z = (await at()).s;
+	await swipe(-140); a = await at(); check('touch: zoomed in, a drag pans and does not step', z > 1.2 && a.n === '2 of 3', JSON.stringify([z, a]));
+	await pg.keyboard.press('0'); await sleep(300); await swipe(-140); a = await at(); check('touch: the next picture is at fit size', a.n === '3 of 3' && a.name === 'big.png' && a.s === 1, JSON.stringify(a));
+	await swipe(-140); a = await at(); check('touch: no wrapping after the last picture', a.n === '3 of 3' && !a.moved, JSON.stringify(a));
+	await swipe(140); a = await at(); check('touch: a swipe right goes back one', a.n === '2 of 3', JSON.stringify(a));
+	await pg.locator('#viewer .vback').click(); await picReady(pg, 'big.png'); await sleep(250); a = await at(); check('touch: Back opens the picture seen before', a.n === '3 of 3' && a.name === 'big.png', JSON.stringify(a));
+	await swipe(0, 260); a = await at(); check('touch: a swipe down still closes the viewer', !a.open, JSON.stringify(a));
+	await t.context.close();
+	// the file pane on a desktop (Settings: File pane): keys and the side buttons
+	const d = await open(browser, 'pane', { width: 1300, height: 900 }, "localStorage.setItem('media-open', 'pane')"), dp = d.page, n = () => dp.evaluate(() => document.querySelector('#viewer .pcount')?.textContent);
+	await dp.locator('#log .inl-image img').first().click(); await picReady(dp, 'wide.png'); await sleep(250);
+	await dp.keyboard.press('ArrowRight'); await picReady(dp, 'tall.png'); const k1 = await n(); await dp.keyboard.press('ArrowLeft'); await picReady(dp, 'wide.png'); const k2 = await n(); await dp.keyboard.press('ArrowLeft'); await sleep(300); const k3 = await n();
+	check('pane: → and ← step, and stop at the first', k1 === '2 of 3' && k2 === '1 of 3' && k3 === '1 of 3', JSON.stringify([k1, k2, k3]));
+	await dp.hover('#viewer .zpic'); await sleep(250); const vis = await dp.evaluate(() => ['.pprev', '.pnext'].map((c) => { const b = document.querySelector('#viewer ' + c); return b.hidden ? 'hidden' : Number(getComputedStyle(b).opacity) > 0.5; }));
+	await dp.locator('#viewer .pnext').click(); await picReady(dp, 'tall.png'); check('pane: the buttons show on hover, only where there is a picture that way, and step', vis[0] === 'hidden' && vis[1] === true && (await n()) === '2 of 3', JSON.stringify([vis, await n()]));
+	if (process.env.SHOT) { await dp.hover('#viewer .zpic'); await sleep(250); console.log('IMG pane ' + (await dp.screenshot({ type: 'jpeg', quality: 70 })).toString('base64')); }
+	await d.context.close();
 }
 
 // a one-page PDF whose page just fits the overlay's height, with classic scrollbars (Ben, 2026-12-18: "this preview jitters"): the scrollbar
