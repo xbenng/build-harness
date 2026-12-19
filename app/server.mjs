@@ -85,7 +85,7 @@ import { Follows } from './lib/follows.mjs';
 import { makeJobs, NAME_RE as JOB_NAME } from './lib/jobs-backend.mjs';
 import { Terminals, NAME_RE as TERM_NAME } from './lib/term.mjs';
 import { Desktops, ID_RE as DESK_ID } from './lib/desktop.mjs'; import { TunnelDesk } from './lib/tunnel-desk.mjs'; import { Remotes } from './lib/remoteconnect.mjs';
-import { bridge as wsBridge, refuse as wsRefuse } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
+import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
 import { Shares, Suggestions, shareHandler, shareFiles } from './lib/share.mjs'; import { ShareItems, Audit } from './lib/share-items.mjs'; import { shareItemRoutes } from './routes/share-items.mjs'; // links to one reply or one file (Ben, 2026-12-10)
 import { ShareDesks } from './lib/share-desk.mjs';
 import { Tools, makeProbe } from './lib/tools.mjs';
@@ -663,7 +663,7 @@ server.requestTimeout = 3 * 3600_000;
    box), the Origin (a browser always sends one on a WebSocket; only local callers may leave it out), the passkey lock, and a
    one-time 30 s ticket from POST /api/desktop/<id>/ticket. Then frames ↔ the desktop's 0600 unix socket (lib/wsbridge.mjs). */
 const onUpgrade = async (req, socket, head) => {
-	socket.on('error', () => {});
+	socket.on('error', () => {}); const wsRefuse = (sock, status, why) => { console.warn(`[desktop] refused WS ${String(req.url).split('?')[0].slice(0, 80)} from ${req.headers['x-forwarded-for'] || req.socket.remoteAddress}: ${status} ${String(why).slice(0, 120)}`); return refuseWs(sock, status, why); }; // every refusal says why in the log (a viewer stuck on "Connection lost", 2026-12-19)
 	let gone = false; socket.once('close', () => { gone = true; }); // it may leave while ensure() waits (an attach display's server starting)
 	try { const cfNo = req.socket.server === remoteServer ? await cfa.ws(req) : null; if (cfNo) return wsRefuse(socket, cfNo.status, cfNo.why); // the Cloudflare Tunnel first, while X-Forwarded-For is still there (lib/cf-access.mjs)
 		const who = req.socket.server === remoteServer ? RA.caller(req) : caller(req), badHost = hostRefused(req, who);

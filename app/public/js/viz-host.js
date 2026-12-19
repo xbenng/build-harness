@@ -18,6 +18,15 @@ function vbPrefs() { let v = null; try { v = JSON.parse(localStorage.getItem('vi
 const VB = { ...vbPrefs(), frame: null, drop: 0, ready: false }; // ready: after the first route(), so loading straight into #/board or #/viz starts no background
 const vizPost = (fr, a) => fr?.contentWindow?.postMessage({ t: 'viz', a }, location.origin);
 function vbSet(k, v) { VB[k] = v; try { localStorage.setItem('vizBg', JSON.stringify({ on: VB.on, shade: VB.shade })); } catch {} vbSync(); }
+// The frame's size in pixels, set from its box: with only width/height 100%, Safari (Thomas, 2026-12-18) kept the frame at the pane's
+// earlier size after the pane grew while the background was hidden, so the map ended in a hard edge partway across the chat.
+let vbRO = null;
+const vbSize = (r) => { const f = VB.frame; if (!f || !r?.width || !r?.height) return; f.style.width = `${Math.round(r.width)}px`; f.style.height = `${Math.round(r.height)}px`; };
+function vbFit(bg) {
+	if (typeof ResizeObserver !== 'function') return;
+	if (!vbRO) { vbRO = new ResizeObserver(([e]) => vbSize(e?.contentRect)); vbRO.observe(bg); }
+	vbSize(bg.getBoundingClientRect()); // a new frame: the box's size now (the observer only reports changes)
+}
 function vbSync() {
 	if (!VB.ready) return;
 	const chat = $('chat'), bg = $('chatbg');
@@ -26,7 +35,7 @@ function vbSync() {
 	chat.classList.toggle('vizbg', seen);
 	if (seen) {
 		clearTimeout(VB.drop); VB.drop = 0;
-		if (!VB.frame) { VB.frame = h('iframe', { src: '/viz/?bg=1', title: 'Agents', tabindex: '-1', 'aria-hidden': 'true' }); VB.frame.addEventListener('load', () => vbSync()); /* a pause sent before its script ran is lost: say it again */ bg.prepend(VB.frame); }
+		if (!VB.frame) { VB.frame = h('iframe', { src: '/viz/?bg=1', title: 'Agents', tabindex: '-1', 'aria-hidden': 'true' }); VB.frame.addEventListener('load', () => vbSync()); /* a pause sent before its script ran is lost: say it again */ bg.prepend(VB.frame); vbFit(bg); }
 		else vizPost(VB.frame, 'resume');
 		bg.hidden = false;
 	} else {
