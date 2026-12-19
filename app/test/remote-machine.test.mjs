@@ -454,7 +454,7 @@ function tinyPdf() {
 // them, so those parts are skipped there rather than failing (as picsize.test does)
 const onPath = (cmd, arg) => spawnSync(cmd, [arg], { stdio: 'ignore' }).error?.code !== 'ENOENT';
 const hasPoppler = onPath('pdfinfo', '-v') && onPath('pdftoppm', '-v'), hasVips = onPath('vipsthumbnail', '--version');
-test('a bare or relative name in a chat on a machine opens the file the chat worked on, or one a folder down; the machine still decides what may be read', async () => {
+test('a bare or relative name in a chat on a machine opens the file the chat worked on; its folder is never searched, and the machine still decides what may be read', async () => {
 	const prev = process.env.BUILD_AGENT_ROOTS;
 	process.env.BUILD_AGENT_ROOTS = path.join(os.tmpdir(), 'nothing-shared'); // os.tmpdir() itself is always shared
 	const w = await world();
@@ -468,14 +468,16 @@ test('a bare or relative name in a chat on a machine opens the file the chat wor
 		const routes = filesRoutes({ chat, DATA: path.join(w.root, 'data'), HOME: home, PROJECTS: w.root, DEFAULT_ACCOUNT: 'personal', UUID: /^[0-9a-f-]{36}$/, REAL: (p) => p, FILE_ROOTS: roots, FILE_RULES: { home, roots }, HIDDEN: () => null });
 		const run = (p) => routes.find((r) => r[1] === p)[2], res = () => { const r = { writeHead(c) { r.code = c; }, setHeader() {}, end(b) { r.body = b; } }; return r; };
 		const open = async (p) => { const r = res(); try { await run('/api/file')({ req: { method: 'GET', headers: {} }, res: r, url: new URL(`http://x/api/file?session=${SID}&path=${encodeURIComponent(p)}`) }); } catch (e) { return { status: e.status }; } return JSON.parse(r.body); };
+		const asked = [], info = w.m.fileInfo.bind(w.m); w.m.fileInfo = (p, o) => { asked.push(p); return info(p, o); };
 		const wet = await open('wet-area.md'); assert.equal(wet.text, '# wet\n', 'the file its tools edited'); assert.equal(wet.path, `${w.st.machine}:${deep}`); assert.equal(wet.guessed, true);
 		assert.equal((await open('docs/wet-area.md')).text, '# wet\n'); assert.equal((await open('wet-area.md:1')).line, 1);
-		assert.equal((await open('roof.md')).text, '# roof\n', 'never named in the chat: one folder down');
+		asked.length = 0; assert.equal((await open('roof.md')).status, 404, 'never named in the chat: not found');
+		assert.deepEqual(asked, ['roof.md'], 'and no folder was opened to look for it (on a Mac, Desktop or Documents would hang the agent on a permission prompt)');
 		const here = await open('here.md'); assert.equal(here.text, '# here\n', 'the chat\'s own folder first'); assert.ok(!here.guessed);
 		assert.equal((await open('gone.md')).status, 404); assert.equal((await open('identity.json')).status, 404, 'the agent\'s key stays unreadable, however the chat named it');
 		const q = Readable.from([Buffer.from(JSON.stringify({ session: SID, paths: ['wet-area.md', 'roof.md', 'gone.md'] }))]); Object.assign(q, { method: 'POST', headers: { 'content-type': 'application/json' } });
 		const r = res(); await run('/api/files/check')({ req: q, res: r }); const st = JSON.parse(r.body).states;
-		assert.deepEqual([st['wet-area.md'].ok, st['roof.md'].ok, st['gone.md'].ok], [true, true, false], 'the page\'s link check agrees with the viewer');
+		assert.deepEqual([st['wet-area.md'].ok, st['roof.md'].ok, st['gone.md'].ok], [true, false, false], 'the page\'s link check agrees with the viewer');
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); }
 });
 

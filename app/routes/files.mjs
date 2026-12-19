@@ -9,7 +9,7 @@ import path from 'node:path';
 import { json, body, file, HttpError } from '../lib/http.mjs';
 import * as FV from '../lib/files.mjs';
 import * as RF from '../lib/remote.mjs';
-import { guessRel, guessOnMachine, relName, under, tail } from '../lib/fileguess.mjs';
+import { guessRel, guessOnMachine, relName, tail } from '../lib/fileguess.mjs';
 import { createOffice } from '../lib/office.mjs';
 import { createPdfOutline } from '../lib/pdf-outline.mjs';
 import { createPdfText } from '../lib/pdf-text.mjs';
@@ -66,17 +66,17 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		return found;
 	}
 	/* A relative name that is not in the folder of a chat on a paired machine (Thomas, 2026-12-19: a link "not found" that the files pane
-	   opened): looked for where the chat has been working, then one folder down, as resolveLocal does here. fileInfo asks the machine's
-	   agent, whose own rules decide what may be read. -> its fileInfo, or null. The transcript copy and the folder's list are kept 10 s. */
+	   opened): looked for where the chat has been working, as resolveLocal does here. fileInfo asks the machine's agent, whose own rules decide
+	   what may be read. -> its fileInfo, or null. The transcript copy is kept 10 s.
+	   Only paths the chat itself names, never a search through its folder: for a chat in a Mac's home that opened Desktop, Documents and
+	   Downloads, and macOS holds each of those reads until someone answers its permission prompt. Four held reads are all of Node's file
+	   threads, so the agent then answered nothing that touches a file (2026-12-19). */
 	const held = new Map(), hold = (k, make) => { const now = Date.now(); for (const [x, e] of held) if (now - e.at > 10_000) held.delete(x); if (!held.has(k)) held.set(k, { at: now, p: make().catch(() => null) }); return held.get(k).p; };
 	async function onMachine(m, v, raw, len) {
 		const rel = relName(raw); if (!rel || !v?.cwd) return null;
-		const t = await hold(`t ${v.id}`, () => m.cache.pull(v.id)), look = (p, n = len) => m.fileInfo(p, { len: n }).catch(() => null);
+		const t = await hold(`t ${v.id}`, () => m.cache.pull(v.id)), look = (p) => m.fileInfo(p, { len }).catch(() => null);
 		for (const p of guessOnMachine(t?.file ? await tail(t.file) : '', rel, v.cwd)) { const i = await look(p); if (i) return i; }
-		// one folder down: each subfolder is listed once, however many names are asked about
-		const win = /^[A-Za-z]:/.test(v.cwd), same = (x) => (win ? x.toLowerCase() : x), head = same(rel.split('/')[0]);
-		const subs = await hold(`d ${m.id} ${v.cwd}`, async () => { const top = (await m.fileInfo(v.cwd, { len: 0 })).entries || []; return Promise.all(top.filter((e) => e.dir && e.name !== 'node_modules' && e.name !== '.git').slice(0, 40).map(async (e) => { const d = under(v.cwd, e.name); return { d, has: new Set(((await look(d, 0))?.entries || []).map((x) => same(x.name))) }; })); });
-		return (await Promise.all((subs || []).filter((x) => x.has.has(head)).map((x) => look(under(x.d, rel))))).filter(Boolean).sort((x, y) => y.mtime - x.mtime)[0] || null;
+		return null;
 	}
 	/* Files pane (2026-11-17): POST /api/files/check {paths, session} -> { states: { <path>: {ok:true, dir?, size, mtime} | {ok:false, why, status} } }.
 	   Open previews poll it too (2026-11-24): a size or mtime other than the one they were drawn from means the file changed on disk.
