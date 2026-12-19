@@ -16,7 +16,9 @@ import { inAccount } from '../lib/chat.mjs';
 import { ctlTokens } from '../lib/ctl-tokens.mjs';
 import { Relay } from '../../relay/build-relay.mjs';
 import { pair, AgentLoop } from '../../agent/agent.mjs';
-import { serve, resetProcs } from '../../agent/handlers.mjs';
+import { serve, resetProcs, inChatFolder } from '../../agent/handlers.mjs';
+import { filesRoutes } from '../routes/files.mjs';
+import * as FV from '../lib/files.mjs';
 
 const WIN = process.platform === 'win32';
 const until = async (fn, ms = 10_000, what = 'condition') => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 20)); } };
@@ -399,6 +401,78 @@ test('the file viewer reads a remote chat\'s files on its machine, only inside t
 			} finally { await w2.done(); }
 		}
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); await fsp.rm(w0, { recursive: true, force: true }); }
+});
+
+// a one-page PDF poppler reads (hand-written, offsets computed), for the page pictures a remote PDF now gets
+function tinyPdf() {
+	const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>'];
+	const stream = 'BT /F1 12 Tf 20 50 Td (lab) Tj ET'; objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+	let out = '%PDF-1.4\n'; const at = [];
+	objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+	const x = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+	return Buffer.from(out, 'latin1');
+}
+test('the viewer names a machine\'s files "<machine id>:<path>" so they open from any chat or none, and previews PDFs and pictures from a local copy', async () => {
+	const prev = process.env.BUILD_AGENT_ROOTS; process.env.BUILD_AGENT_ROOTS = os.tmpdir();
+	const w = await world();
+	const data = path.join(w.root, 'data'), home = os.homedir();
+	const roots = FV.roots({ home, projects: w.root, tmp: '' });
+	const chat = Object.assign(w.chat, { view: async () => null, pathFor: () => null });
+	const routes = filesRoutes({ chat, DATA: data, HOME: home, PROJECTS: w.root, DEFAULT_ACCOUNT: 'personal', UUID: /^[0-9a-f-]{36}$/, REAL: (p) => p, FILE_ROOTS: roots, FILE_RULES: { home, roots }, HIDDEN: () => null });
+	const fileRoute = routes.find((r) => r[1] === '/api/file')[2];
+	const srv = http.createServer(async (req, res) => { const url = new URL(req.url, 'http://x'); try { await fileRoute({ req, res, url }); } catch (e) { if (!res.headersSent) { res.writeHead(e.status || 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); } else res.destroy(); } });
+	srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
+	const base = `http://127.0.0.1:${srv.address().port}/api/file?path=`, id = w.st.machine;
+	const get = (p, q = '') => fetch(base + encodeURIComponent(p) + q);
+	try {
+		await fsp.writeFile(path.join(w.work, 'notes.md'), '# from the lab\n');
+		await fsp.writeFile(path.join(w.work, 'paper.pdf'), tinyPdf());
+		// no session at all: the machine is in the path
+		const md = await (await get(`${id}:${path.join(w.work, 'notes.md')}`)).json();
+		assert.equal(md.kind, 'markdown'); assert.equal(md.text, '# from the lab\n'); assert.equal(md.machine, id); assert.equal(md.host, 'Lab PC');
+		assert.equal(md.path, `${id}:${path.join(w.work, 'notes.md')}`, 'the answer names the file with its machine, for the back stack, pins and new tabs');
+		const dir = await (await get(`${id}:${w.work}`)).json();
+		assert.equal(dir.kind, 'dir'); assert.ok(dir.entries.some((e) => e.name === 'paper.pdf'));
+		const lined = await (await get(`${id}:${path.join(w.work, 'notes.md')}:1`)).json();
+		assert.equal(lined.line, 1, ':LINE still works after the machine part');
+		// a PDF: page count from a local copy, page pictures, the outline
+		const pdf = await (await get(`${id}:${path.join(w.work, 'paper.pdf')}`)).json();
+		assert.equal(pdf.kind, 'pdf'); assert.equal(pdf.pages, 1, 'a remote PDF gets pages, so the viewer zooms pages instead of a browser frame');
+		const page = await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&page=1&w=400');
+		assert.equal(page.status, 200); assert.match(page.headers.get('content-type'), /png/);
+		const png = Buffer.from(await page.arrayBuffer());
+		assert.equal((await (await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&outline=1')).json()).pages, 1);
+		assert.equal((await fsp.readdir(path.join(data, 'cache', 'remote'))).length, 1, 'one local copy for all three');
+		// a picture asked for at a box comes back shrunk; raw without a box is the file itself, streamed with ranges
+		await fsp.writeFile(path.join(w.work, 'shot.png'), png);
+		const small = await get(`${id}:${path.join(w.work, 'shot.png')}`, '&raw=1&w=100&h=100');
+		assert.equal(small.status, 200); const sb = Buffer.from(await small.arrayBuffer());
+		assert.ok(sb.length > 0 && sb.length < png.length, `shrunk (${sb.length} < ${png.length})`);
+		const whole = await get(`${id}:${path.join(w.work, 'shot.png')}`, '&raw=1');
+		assert.equal(Buffer.compare(Buffer.from(await whole.arrayBuffer()), png), 0);
+		const part = await fetch(base + encodeURIComponent(`${id}:${path.join(w.work, 'notes.md')}`) + '&raw=1', { headers: { range: 'bytes=2-5' } });
+		assert.equal(part.status, 206); assert.equal(await part.text(), 'from');
+		// a browser that goes away mid-stream ends the read loop instead of waiting for a 'drain' that never comes
+		await fsp.writeFile(path.join(w.work, 'big.bin'), Buffer.alloc(10 << 20, 7));
+		let writes = 0; const res = { destroyed: false, writableEnded: false, write() { writes++; this.destroyed = true; return false; }, end() { this.writableEnded = true; }, once() {}, off() {} };
+		await Promise.race([w.m.pipeBytes(path.join(w.work, 'big.bin'), 0, (10 << 20) - 1, res), new Promise((_, rej) => setTimeout(() => rej(new Error('pipeBytes kept waiting on a closed response')), 5000))]);
+		assert.equal(writes, 1, 'one chunk, then it stopped');
+	} finally { srv.close(); if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); }
+});
+
+test('a machine shares the folders its chats ran in, wherever they are, but never a whole disk', async () => {
+	const claude = await fsp.mkdtemp(path.join(os.tmpdir(), 'agent-claude-'));
+	try {
+		const key = (p) => p.replace(/[^a-zA-Z0-9]/g, '-');
+		const chatDir = path.join(path.parse(claude).root, 'srv', 'app');
+		await fsp.mkdir(path.join(claude, 'projects', key(chatDir)), { recursive: true });
+		assert.equal(await inChatFolder(path.join(chatDir, 'src', 'main.js'), claude), true);
+		assert.equal(await inChatFolder(chatDir, claude), true);
+		assert.equal(await inChatFolder(path.join(path.parse(claude).root, 'srv', 'other.txt'), claude), false);
+		await fsp.mkdir(path.join(claude, 'projects', key(path.parse(claude).root)), { recursive: true }); // a chat once run in / (or C:\)
+		assert.equal(await inChatFolder(path.join(path.parse(claude).root, 'etc', 'hosts'), claude), false);
+		assert.equal(await inChatFolder('/anything', ''), false);
+	} finally { await fsp.rm(claude, { recursive: true, force: true }); }
 });
 
 /* ---------- milestone 9: signing a machine in ---------- */

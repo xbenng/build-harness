@@ -15,7 +15,7 @@
 //   upload.put {session, name, data}{ path }: an attachment, in this agent's uploads folder
 //   file.info {path, len}           the file viewer (read-only): { type 'f'|'d', size, mtime, lex, real, entries?, data? (first len bytes) }
 //   file.read {path, start, end}    { data }: at most READ_MAX bytes of a file
-//                                   Both only inside this machine's file roots (fileRoots: home, plus BUILD_AGENT_ROOTS), never the agent's
+//                                   Both only inside this machine's file roots (fileRoots: home, temp, BUILD_AGENT_ROOTS; the projects folders; a folder a chat ran in), never the agent's
 //                                   own folder (its key); symlinks are judged by where they lead.
 //   session.move {id, from, to}     { rel }: Move: the transcript (and its subagents folder) to the projects folder of `to`, each "cwd"
 //                                   that is exactly `from` rewritten to `to`, line by line; refused when one is already there
@@ -58,14 +58,24 @@ const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const inside = (p, root) => { const a = norm(p), r = norm(root); return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep); };
 // the roots as they really are (a symlinked home or temp folder: /var -> /private/var on macOS), compared with real paths
 const realRoots = (roots) => Promise.all(roots.map((r) => fsp.realpath(r).catch(() => r)));
-async function viewable(p, { roots, agentDir }) {
+// a folder a chat ran in on this machine (Claude Code keeps its transcripts under projects/<folder, non-alphanumerics as ->), or one
+// inside such a folder: the viewer may open a chat's own files wherever its folder is (/srv/app, D:\code\x), not only in home.
+// A drive or filesystem root never counts, so a chat once started in / or C:\ does not share the whole disk.
+export async function inChatFolder(p, claudeDir) {
+	if (!claudeDir) return false;
+	for (let d = path.dirname(p) === p ? null : p; d && path.dirname(d) !== d; d = path.dirname(d)) {
+		if (await fsp.stat(path.join(claudeDir, 'projects', d.replace(/[^a-zA-Z0-9]/g, '-'))).then((s) => s.isDirectory(), () => false)) return true;
+	}
+	return false;
+}
+async function viewable(p, { roots, agentDir, claudeDir }) {
 	roots = await roots;
 	if (!path.isAbsolute(String(p || ''))) throw fail('not an absolute path', 'EBADPATH');
 	const lex = path.resolve(String(p));
 	const real = await fsp.realpath(lex).catch((e) => { throw Object.assign(fail(e.code === 'ENOENT' ? 'not found' : e.message, e.code), { status: e.code === 'ENOENT' ? 404 : 403 }); });
 	const own = agentDir ? [path.resolve(agentDir), await fsp.realpath(agentDir).catch(() => path.resolve(agentDir))] : [];
 	if (own.some((a) => inside(real, a) || inside(lex, a))) throw Object.assign(fail('that is build-agent\'s own folder', 'EACCES'), { status: 403 });
-	if (!roots.some((r) => inside(real, r))) throw Object.assign(fail('outside the folders this machine shares with build', 'EACCES'), { status: 403 });
+	if (!roots.some((r) => inside(real, r)) && !(await inChatFolder(real, claudeDir))) throw Object.assign(fail('outside the folders this machine shares with build', 'EACCES'), { status: 403 });
 	return { lex, real };
 }
 
@@ -217,9 +227,9 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		await fsp.writeFile(f, Buffer.from(String(data || ''), 'base64'), { flag: 'wx', mode: 0o600 });
 		return { size: (await fsp.stat(f)).size };
 	});
-	const roots = realRoots(fileRoots());
+	const roots = projectRoots().then((pr) => realRoots([...fileRoots(), ...pr])); // home, temp, BUILD_AGENT_ROOTS and the projects folders New chat offers
 	mux.handle('file.info', async ({ path: p, len = 0 }) => {
-		const { lex, real } = await viewable(untilde(p), { roots, agentDir: dir });
+		const { lex, real } = await viewable(untilde(p), { roots, agentDir: dir, claudeDir });
 		const st = await fsp.stat(real);
 		const out = { lex, real, size: st.size, mtime: st.mtimeMs, win: process.platform === 'win32' };
 		if (st.isDirectory()) {
@@ -236,7 +246,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		return { ...out, type: 'f', data: buf.toString('base64') };
 	});
 	mux.handle('file.read', async ({ path: p, start = 0, end }) => {
-		const { real } = await viewable(untilde(p), { roots, agentDir: dir });
+		const { real } = await viewable(untilde(p), { roots, agentDir: dir, claudeDir });
 		const fh = await fsp.open(real, 'r');
 		try {
 			const size = (await fh.stat()).size, s = Math.max(0, Math.min(Number(start) || 0, size)), e = Math.min(size, end == null ? size : Number(end), s + READ_MAX);

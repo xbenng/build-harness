@@ -578,6 +578,7 @@ if ((DRY == 0)) && [[ -e .env ]]; then
 	if [[ $(sed -n 's/^COMPOSE_FILE=//p' .env | tail -1) == *compose.host.yaml* ]]; then
 		have BUILD_HOME || put BUILD_HOME "$HOME"
 		[[ -n ${XDG_RUNTIME_DIR:-} ]] && { have BUILD_RUNTIME_DIR || put BUILD_RUNTIME_DIR "$XDG_RUNTIME_DIR"; }
+		have BUILD_RUNTIME_DIR || echo "  warning: host mode needs BUILD_RUNTIME_DIR in .env and XDG_RUNTIME_DIR is not set here (run install.sh from your own login, not sudo), so compose will refuse to start" >&2
 	fi
 	# an install from 2026.12.18-2/-3 with a tunnel on: its sidecar moved out of compose.yaml into its own file (2026-12-18)
 	[[ -n $(tunnel_files) ]] && chg=1

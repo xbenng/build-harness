@@ -334,17 +334,20 @@ export class RemoteMachine {
 	async fileInfo(p, { len = 0, cwd = '' } = {}) {
 		const abs = /^([A-Za-z]:[\\/]|\/|~([\\/]|$))/.test(p) || !cwd ? p : `${cwd.replace(/[\\/]+$/, '')}${/^[A-Za-z]:/.test(cwd) ? '\\' : '/'}${p}`;
 		const r = await this.call('file.info', { path: abs, len }).catch((e) => { throw fail(e.code === 'ENOENT' || /not found/.test(e.message) ? 404 : e.status || (e.code === 'EACCES' ? 403 : 502), e.message, e.code); });
-		return { host: this.label, win: Boolean(r.win), type: r.type, size: r.size, mtime: r.mtime, lex: r.lex, real: r.real, entries: r.entries || null, data: Buffer.from(r.data || '', 'base64') };
+		return { host: this.label, machine: this.id, win: Boolean(r.win), type: r.type, size: r.size, mtime: r.mtime, lex: r.lex, real: r.real, entries: r.entries || null, data: Buffer.from(r.data || '', 'base64') };
 	}
-	// bytes [start, stop] (inclusive) into res, a few MB at a time, waiting for the browser between them
+	// bytes [start, stop] (inclusive) into res, a few MB at a time, waiting for the browser between them. A browser that goes away
+	// (a video seek drops its request) ends the loop: 'drain' never comes on a closed response, so the wait also ends on 'close', and is
+	// not begun at all when the response is already closed (its 'close' has been and gone).
 	async pipeBytes(p, start, stop, res) {
-		for (let at = start; at <= stop;) {
+		const gone = () => res.destroyed || res.writableEnded;
+		for (let at = start; at <= stop && !gone();) {
 			const r = await this.call('file.read', { path: p, start: at, end: Math.min(stop + 1, at + READ_MAX) });
-			const b = Buffer.from(r.data, 'base64'); if (!b.length) break;
+			const b = Buffer.from(r.data, 'base64'); if (!b.length || gone()) break;
 			at += b.length;
-			if (!res.write(b)) await new Promise((resolve) => res.once('drain', resolve));
+			if (!res.write(b) && !gone()) await new Promise((resolve) => { const done = () => { res.off?.('drain', done); res.off?.('close', done); resolve(); }; res.once('drain', done); res.once?.('close', done); });
 		}
-		res.end();
+		if (!gone()) res.end();
 	}
 	// Signing this machine in to Claude (docs/dev/remote-machines.md, milestone 9): build's own sign-in helper (lib/login.mjs: the link,
 	// then the code from claude.com), with `claude auth login` run on the machine through its agent. The credential is written there by

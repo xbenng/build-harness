@@ -109,7 +109,7 @@ function inlineFiles(box, o = {}) { const F = o.fold || fold, MAX = o.max || INL
 		let kind = INL_KIND[ext]; const lined = fp !== bare;
 		if (lined ? !kind || kind === 'doc' : !kind && (el.tagName === 'A' || o.all) && INL_CODE.has(ext)) kind = 'code';
 		const key = kind === 'code' ? fp : bare;
-		if (!kind || seen.has(key) || (kind === 'doc' && el.tagName !== 'A' && !o.all) || (kind === 'office' && REMOTE_HREF.test(bare)) || (kind === 'code' ? nc : n) >= MAX) continue;
+		if (!kind || seen.has(key) || (kind === 'doc' && el.tagName !== 'A' && !o.all) || (kind === 'code' ? nc : n) >= MAX) continue;
 		seen.add(key); if (kind === 'code') nc++; else n++;
 		const name = bare.split(/[\\/]/).pop(), raw = fileUrl(bare, { raw: true }), own = o.scroller && o.scroller !== $log, picW = own ? Math.min(innerWidth, 1600) : Math.min(innerWidth, CHAT_W); // own: the viewer's Markdown, wider, pictures up to 75vh (.vmd .inl img)
 		const openIt = (e) => { e.preventDefault(); e.stopPropagation(); openViewer(fp, { src: holder }); }; // src: the media overlay's prev/next and focus return (js/media-overlay.js)
@@ -574,7 +574,7 @@ function mediaTile(m, hide = 'hide') {
 	}
 	const kind = mediaKind(m.path), name = m.path.split(/[\\/]/).pop(), ext = (/\.([A-Za-z0-9]+)$/.exec(name)?.[1] || '').toUpperCase();
 	const tile = h('button', { class: 'ftile k-' + kind, type: 'button', 'data-fp': m.path, title: m.path });
-	const src = kind === 'image' ? fileUrl(m.path, { raw: true, box: [160, 160, true] }) : kind === 'pdf' && !splitRemote(m.path) ? fileUrl(m.path) + '&page=1&w=400' : '';
+	const src = kind === 'image' ? fileUrl(m.path, { raw: true, box: [160, 160, true] }) : kind === 'pdf' ? fileUrl(m.path) + '&page=1&w=400' : '';
 	if (src) { const img = h('img', { alt: name, loading: 'lazy', src }); img.addEventListener('error', () => img.replaceWith(badge(ext))); tile.append(img); if (kind === 'pdf') tile.append(h('span', { class: 'fkind' }, 'PDF')); }
 	else tile.append(badge(kind === 'audio' ? '♪ ' + ext : kind === 'video' ? '▶ ' + ext : ext));
 	tile.append(cap(name), pinCtl('file', m.path), hideCtl(hide, 'file', m.path));
@@ -928,7 +928,7 @@ addEventListener('keydown', (e) => {
 const outlineHost = () => V.body.querySelector(':scope > .vmd, :scope > .zdocwrap');
 // an icon button for the header (Ben 2026-12-05: icons, not text labels): label is its name (aria-label), key a shortcut the title adds
 const vIcon = (tag, cls, name, label, { key, title, ...attrs } = {}) => h(tag, { class: 'vbtn vicon ' + cls, ...(tag === 'button' ? { type: 'button' } : {}), title: (title || label) + (key ? ` (${key})` : ''), 'aria-label': label, ...attrs }, icon(name, 18));
-const hasPages = (d) => Boolean(d && d.pages && !d.host && !d.error && (d.kind === 'pdf' || (d.kind === 'office' && d.as === 'pdf')));
+const hasPages = (d) => Boolean(d && d.pages && !d.error && (d.kind === 'pdf' || (d.kind === 'office' && d.as === 'pdf')));
 function paintViewer({ loading, error, data, refresh = false, quiet = false } = {}) {
 	if (!refresh) FP.save(); // Source/Rendered, the editor: the place of the view being left (js/file-places.js)
 	V.data = data || null;
@@ -940,7 +940,7 @@ function paintViewer({ loading, error, data, refresh = false, quiet = false } = 
 	if (hasPages(data)) head.push(outlineBtn(outlineHost)); // a PDF's (or a Word file's) bookmarks, headings or pages (js/outline.js)
 	// Edit in VS Code (Ben, 2026-11-16) through this machine's VS Code tunnel (VSCODE_TUNNEL): the desktop app via
 	// vscode:// at the line; on a touch device vscode.dev in the browser, opened on the file's folder
-	if (data && !data.url && (data.host ? (fine && !data.win) : SITE.vscodeTunnel)) head.push(h('a', { class: 'vbtn vscode', href: vscodeUrl(data), target: fine ? null : '_blank', rel: 'noopener', 'aria-label': 'Open in VS Code', title: data.host ? `Open in VS Code over SSH (ssh-remote+${data.host})` : fine ? 'Open in VS Code (in an open VS Code window on this machine, or a new one)' : `Open the folder in vscode.dev (${SITE.vscodeTunnel} tunnel)`, onclick: fine && !data.host ? (e) => { e.preventDefault(); editInVscode(data); } : null }, icon('vscode')));
+	if (data && !data.url && (data.host ? (fine && !data.win && !data.machine) : SITE.vscodeTunnel)) head.push(h('a', { class: 'vbtn vscode', href: vscodeUrl(data), target: fine ? null : '_blank', rel: 'noopener', 'aria-label': 'Open in VS Code', title: data.host ? `Open in VS Code over SSH (ssh-remote+${data.host})` : fine ? 'Open in VS Code (in an open VS Code window on this machine, or a new one)' : `Open the folder in vscode.dev (${SITE.vscodeTunnel} tunnel)`, onclick: fine && !data.host ? (e) => { e.preventDefault(); editInVscode(data); } : null }, icon('vscode')));
 	// pin this file or folder to the open chat (Ben, 2026-11-24); ⌃⇧P does the same
 	if (data && !data.url && !STANDALONE && S.current) { const pb = h('button', { class: 'vbtn vicon vpin', type: 'button', 'data-ref': data.path, onclick: () => togglePinned('file', data.path) }); pinBtnState(pb, isPinned('file', data.path)); head.push(pb); }
 	if (data && !data.url && !STANDALONE) head.push(vIcon('a', 'vtab', 'popout', 'Pop out', { title: 'Open this preview in a window of its own', href: viewTabUrl(data.path + (data.line ? `:${data.line}${data.end ? '-' + data.end : ''}` : '')), target: '_blank', rel: 'noopener', onpointerdown: () => FP.handoff(), onclick: (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !popTarget) return FP.handoff(); e.preventDefault(); popTarget({ route: e.currentTarget.getAttribute('href').slice(1) }); } })); // popTarget hands the place over itself (beforePop) // a plain click: a tabless popup window, as ⌘-click on a file link (js/shell.js popTarget; Ben, 2026-12-15); a middle click or the menu's "Open in new tab" stays the browser's; the window opens where this one is (js/file-places.js handoff)
@@ -1104,7 +1104,7 @@ function renderFile(d) {
 	if (d.kind === 'image') { V.body.classList.add('vfull'); return zoomPic(d.url || raw, d.name); }
 	if (d.kind === 'video') return h('div', { class: 'vmedia' }, h('video', { src: raw, controls: true }));
 	if (d.kind === 'audio') return h('div', { class: 'vmedia' }, h('audio', { src: raw, controls: true }));
-	if (d.kind === 'pdf' && d.pages && !d.host) { V.body.classList.add('vfull'); return zoomDoc(d); } // pages as pictures that zoom (see zoomDoc)
+	if (d.kind === 'pdf' && d.pages) { V.body.classList.add('vfull'); return zoomDoc(d); } // pages as pictures that zoom (see zoomDoc)
 	if (d.kind === 'pdf') { V.body.classList.add('vfull'); return h('iframe', { class: 'vpdf', src: raw + '#view=FitH&zoom=page-width', title: d.name }); } // fit the width where the browser's PDF viewer honours it
 	if (d.kind === 'model') { V.body.classList.add('vfull'); const box = h('div', { class: 'm3d' }, h('div', { class: 'm3d-prog' }, 'Loading the 3D viewer…')); import('/js/model-view.js').then((m) => m.modelView(box, d, raw), (e) => box.replaceChildren(h('div', { class: 'vmsg err' }, h('b', null, 'Could not load the 3D viewer'), h('div', { class: 'sub' }, e.message)))); return box; } if (d.kind === 'office') return officeBody(d, { fileUrl, zoomDoc, full: () => V.body.classList.add('vfull') }); if (isDbc(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return dbcBody(d); /* any size: it reads the raw file (js/dbc-view.js) */ } if (isCsv(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return zoom(csvBody(d), 'csv:' + d.path, 'vcsvz'); /* its own text size: pinch, ⌘+ − 0 (js/md-zoom.js) */ } if (d.kind === 'binary' || d.tooBig) return h('div', { class: 'vmsg' }, h('b', null, d.tooBig ? `Too big to show here (${vSize(d.size)})` : `Not a text file (${vSize(d.size)})`), h('div', { class: 'sub' }, 'Use the raw file or download button in the header.'));
 	if (d.kind === 'markdown' && V.mode === 'edit') return zoom(CV.body(d), d.path); if (d.kind === 'markdown' && V.mode === 'rendered') return mdOutline(zoom(MI.apply(md(d.text, { dir: dirOf(d.path) })), d.path), () => V.body, d.path, V.refreshing); // its own font size: ⌘+ ⌘− ⌘0, pinch (js/md-zoom.js); its outline (js/outline.js)

@@ -14,6 +14,7 @@ import { createOffice } from '../lib/office.mjs';
 import { createPdfOutline } from '../lib/pdf-outline.mjs';
 import { createPdfText } from '../lib/pdf-text.mjs';
 import { picsFor, picBox } from '../lib/picsize.mjs';
+import { createRemoteCache } from '../lib/remote-cache.mjs';
 import { Canvas } from '../lib/canvas.mjs';
 import { canvasRoutes } from './canvas.mjs';
 
@@ -24,7 +25,11 @@ export function dirOrder(entries, url) {
 	const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
 	return entries.sort((a, b) => (!!b.dir - !!a.dir) || rev * (recent ? (b.mtime || 0) - (a.mtime || 0) || byName(a, b) : byName(a, b)));
 }
-export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID, REAL, FILE_ROOTS, FILE_RULES, HIDDEN, pics = picsFor(DATA), canvas = new Canvas({ projects: REAL(PROJECTS), rules: FILE_RULES, dataDir: DATA }) }) { // canvas: the viewer's edit mode (lib/canvas.mjs)
+export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID, REAL, FILE_ROOTS, FILE_RULES, HIDDEN, pics = picsFor(DATA), canvas = new Canvas({ projects: REAL(PROJECTS), rules: FILE_RULES, dataDir: DATA }), copies = createRemoteCache({ dir: path.join(DATA, 'cache', 'remote') }) }) { // canvas: the viewer's edit mode (lib/canvas.mjs); copies: local copies of remote files for previews (lib/remote-cache.mjs)
+	// "<machine id>:<path>": a file on a paired machine (lib/remote-machine.mjs) named so it opens the same from any chat, a new tab,
+	// a pin or search; the viewer answers a paired machine's files with paths in this form. null when the host is not a paired machine.
+	const machineRef = (raw) => { let ref = null; try { ref = RF.parseRemote(raw); } catch {} const m = ref && chat.paired?.get?.(ref.host); return m ? { m, p: ref.p } : null; };
+	const machinePath = (raw) => machineRef(FV.splitLine(raw).p) || machineRef(raw);
 	// A local reference -> { lex, real, line, end, guessed } or an HttpError (400, 403, 404). Shared by the viewer and by
 	// the files pane's "can this be opened" check (fileStates), so the two never disagree.
 	async function resolveLocal(raw, v, sid) {
@@ -68,11 +73,12 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	async function fileState(raw, v, sid, defaultHost) {
 		try {
 			if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'bad path');
-			if (v?.machine && v.machine !== 'local') { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
-				const m = chat.machineOf(v); let lastErr = null;
+			const named = machinePath(raw);
+			if (named || (v?.machine && v.machine !== 'local')) { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
+				const m = named ? named.m : chat.machineOf(v); let lastErr = null;
 				for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) {
 					if (!c) continue;
-					try { const info = await m.fileInfo(c, { len: 0, cwd: v.cwd }); return { ok: true, dir: info.type === 'd' || undefined, size: info.size, mtime: info.mtime }; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
+					try { const info = await m.fileInfo(ownPath(c, m), { len: 0, cwd: named ? '' : v.cwd }); return { ok: true, dir: info.type === 'd' || undefined, size: info.size, mtime: info.mtime }; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
 				}
 				throw lastErr || new HttpError(404, 'not found');
 			}
@@ -114,6 +120,8 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		const sid = url.searchParams.get('session') || '';
 		const v = UUID.test(sid) ? await chat.view(sid).catch(() => null) : null;
 		const defaultHost = REMOTE_DEFAULTS[v?.account || DEFAULT_ACCOUNT] || null;
+		const named = machinePath(raw);
+		if (named) return serveRemote(req, res, url, raw, null, named.m, ''); // "<machine id>:<path>", from whichever chat (or none)
 		if (v?.machine && v.machine !== 'local') return serveRemote(req, res, url, raw, null, chat.machineOf(v), v.cwd); // a chat on a paired machine: its files are there (lib/remote-machine.mjs)
 		// another machine (host:path, bare /Users/…, C:\…): lib/remote.mjs, over ssh
 		if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) return serveRemote(req, res, url, raw, defaultHost);
@@ -149,37 +157,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		if (ext === 'pdf' && url.searchParams.get('outline') === '1') return pdfOutlineAnswer(res, real, st);
 		/* an office file (lib/office.mjs): ?page=N is a page of its PDF as a picture, ?render=1 a spreadsheet's HTML (sandboxed, no
 		   script), the plain answer says how to show it ({kind: 'office', as, pages} or {kind: 'office', error}); raw=1 is the file itself */
-		const officeAs = FV.OFFICE[ext];
-		if (officeAs && url.searchParams.get('raw') !== '1') {
-			let conv = null, why = null;
-			try { conv = await office.convert(real, st); } catch (e) { why = e; }
-			if (why?.status === 409) { // it changed while waiting in line: once more, for the version on disk now
-				try { st = await fs.stat(real); Object.assign(base, { size: st.size, mtime: st.mtimeMs }); conv = await office.convert(real, st); why = null; } catch (e) { why = e; }
-			}
-			if (url.searchParams.get('page')) {
-				if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no pages for this file');
-				if (url.searchParams.get('text') === '1') return pdfTextAnswer(res, conv.file, await fs.stat(conv.file), Number(url.searchParams.get('page')));
-				const png = await pdfPage(conv.file, await fs.stat(conv.file), Number(url.searchParams.get('page')), Number(url.searchParams.get('w')) || 1200, url.searchParams.get('thumb') === '1');
-				return file(res, png, { 'cache-control': 'private, max-age=86400' });
-			}
-			if (url.searchParams.get('outline') === '1') { // a Word file's heading styles are its PDF's bookmarks (LibreOffice writes them)
-				if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no outline for this file');
-				return pdfOutlineAnswer(res, conv.file, await fs.stat(conv.file), { path: real, st }); // a .docx: its own heading styles (lib/docx-headings.mjs)
-			}
-			if (url.searchParams.get('render') === '1') {
-				if (!conv || conv.as !== 'html') throw new HttpError(why?.status || 400, why?.message || 'not a spreadsheet');
-				const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && (await fs.stat(conv.file + '.gz').catch(() => null));
-				const send = gz ? conv.file + '.gz' : conv.file, size = gz ? gz.size : (await fs.stat(conv.file)).size;
-				res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, ...(gz ? { 'content-encoding': 'gzip', vary: 'Accept-Encoding' } : {}), 'content-security-policy': FV.OFFICE_HTML_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, no-cache' });
-				if (req.method === 'HEAD') return res.end();
-				const rs = createReadStream(send); rs.on('error', () => res.destroy()); res.on('close', () => rs.destroy());
-				return rs.pipe(res);
-			}
-			if (!conv) return json(res, 200, { ...base, kind: 'office', as: officeAs, error: why.message || 'could not convert it' });
-			if (conv.as === 'html') return json(res, 200, { ...base, kind: 'office', as: 'html' });
-			const pages = await pdfPages(conv.file, await fs.stat(conv.file));
-			return json(res, 200, pages ? { ...base, kind: 'office', as: 'pdf', pages } : { ...base, kind: 'office', as: 'pdf', error: 'the converted PDF could not be read' });
-		}
+		if (FV.OFFICE[ext] && url.searchParams.get('raw') !== '1') return officeAnswer(req, res, url, real, st, base);
 		// an HTML file as a page, in a sandbox with no reach into build (FV.HTML_CSP); files next to it are inlined
 		if (url.searchParams.get('render') === '1' && (ext === 'html' || ext === 'htm')) {
 			if (st.size > FILE_MAX_TEXT) throw new HttpError(413, 'too big to render');
@@ -217,6 +195,40 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		rs.on('error', () => res.destroy());
 		res.on('close', () => rs.destroy());
 		rs.pipe(res);
+	}
+	/* an office file (lib/office.mjs): ?page=N is a page of its PDF as a picture, ?render=1 a spreadsheet's HTML (sandboxed, no
+	   script), the plain answer says how to show it ({kind: 'office', as, pages} or {kind: 'office', error}); raw=1 is the file itself.
+	   real: a local file, or the local copy of one on another machine (serveRemote; base then names the remote file) */
+	async function officeAnswer(req, res, url, real, st, base) {
+		const officeAs = FV.OFFICE[FV.extOf(real)];
+		let conv = null, why = null;
+		try { conv = await office.convert(real, st); } catch (e) { why = e; }
+		if (why?.status === 409) { // it changed while waiting in line: once more, for the version on disk now
+			try { st = await fs.stat(real); Object.assign(base, { size: st.size, mtime: st.mtimeMs }); conv = await office.convert(real, st); why = null; } catch (e) { why = e; }
+		}
+		if (url.searchParams.get('page')) {
+			if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no pages for this file');
+			if (url.searchParams.get('text') === '1') return pdfTextAnswer(res, conv.file, await fs.stat(conv.file), Number(url.searchParams.get('page')));
+			const png = await pdfPage(conv.file, await fs.stat(conv.file), Number(url.searchParams.get('page')), Number(url.searchParams.get('w')) || 1200, url.searchParams.get('thumb') === '1');
+			return file(res, png, { 'cache-control': 'private, max-age=86400' });
+		}
+		if (url.searchParams.get('outline') === '1') { // a Word file's heading styles are its PDF's bookmarks (LibreOffice writes them)
+			if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no outline for this file');
+			return pdfOutlineAnswer(res, conv.file, await fs.stat(conv.file), { path: real, st }); // a .docx: its own heading styles (lib/docx-headings.mjs)
+		}
+		if (url.searchParams.get('render') === '1') {
+			if (!conv || conv.as !== 'html') throw new HttpError(why?.status || 400, why?.message || 'not a spreadsheet');
+			const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && (await fs.stat(conv.file + '.gz').catch(() => null));
+			const send = gz ? conv.file + '.gz' : conv.file, size = gz ? gz.size : (await fs.stat(conv.file)).size;
+			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, ...(gz ? { 'content-encoding': 'gzip', vary: 'Accept-Encoding' } : {}), 'content-security-policy': FV.OFFICE_HTML_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, no-cache' });
+			if (req.method === 'HEAD') return res.end();
+			const rs = createReadStream(send); rs.on('error', () => res.destroy()); res.on('close', () => rs.destroy());
+			return rs.pipe(res);
+		}
+		if (!conv) return json(res, 200, { ...base, kind: 'office', as: officeAs, error: why.message || 'could not convert it' });
+		if (conv.as === 'html') return json(res, 200, { ...base, kind: 'office', as: 'html' });
+		const pages = await pdfPages(conv.file, await fs.stat(conv.file));
+		return json(res, 200, pages ? { ...base, kind: 'office', as: 'pdf', pages } : { ...base, kind: 'office', as: 'pdf', error: 'the converted PDF could not be read' });
 	}
 	/* PDF pages as pictures (Ben, 2026-11-16: "for the pdf preview, can it fit width?"). A browser's PDF frame picks its own zoom,
 	   and iOS shows only the first page in one, so the inline preview asks for PNGs instead: poppler's pdftoppm renders page N at a
@@ -291,24 +303,26 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	/* Files on other machines over plain ssh (lib/remote.mjs): host:/abs, host:~/x, host:C:\x, bare /Users/... (the session's
 	   account picks the Mac), same JSON as local plus host. Read-only; no folder restriction; HIDDEN only with FILE_HIDE=1. */
 	const REMOTE_DEFAULTS = Object.fromEntries(String(process.env.REMOTE_DEFAULTS || '').split(',').map((x) => x.split(':').map((y) => y.trim())).filter((x) => x[0] && x[1]));
-	// machine: a paired machine (lib/remote-machine.mjs) instead of an ssh host; its paths are plain, a relative one taken in `cwd`
+	// machine: a paired machine (lib/remote-machine.mjs) instead of an ssh host; its paths are plain ("<machine id>:" in front is
+	// dropped), a relative one taken in `cwd`. Its answers name files "<machine id>:<path>" (machineRef), so they open from anywhere.
 	async function serveRemote(req, res, url, raw, defaultHost, machine = null, cwd = '') {
-		const wantRaw = url.searchParams.get('raw') === '1';
+		const wantRaw = url.searchParams.get('raw') === '1', q = (k) => url.searchParams.get(k);
 		const cands = [{ p: raw, line: 0, end: 0 }];
 		const sp = FV.splitLine(raw); if (sp.line) cands.push(sp);
 		let info = null, line = 0, end = 0, lastErr = null;
 		for (const c of cands) {
-			const ref = machine ? { host: machine.label, p: c.p } : RF.parseRemote(c.p, { defaultHost });
+			const ref = machine ? { host: machine.label, p: ownPath(c.p, machine) } : RF.parseRemote(c.p, { defaultHost });
 			if (!ref) throw new HttpError(400, 'not a remote path');
 			const base = ref.p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
-			const len = wantRaw || FV.MEDIA[FV.extOf(base)] || FV.OFFICE[FV.extOf(base)] ? 0 : FILE_MAX_TEXT + 1; // an office file is converted only on this machine: no bytes needed to say so
+			const len = wantRaw || FV.MEDIA[FV.extOf(base)] || FV.OFFICE[FV.extOf(base)] ? 0 : FILE_MAX_TEXT + 1; // pictures, PDFs and office files: no bytes needed to say what they are
 			try { info = machine ? await machine.fileInfo(ref.p, { len, cwd }) : await RF.fetchInfo(ref.host, ref.p, { len }); line = c.line; end = c.end; break; } catch (e) { lastErr = e; if (e.status !== 404) throw new HttpError(e.status || 502, e.message); }
 		}
 		if (!info) throw lastErr;
 		const { host, win, lex, real } = info;
 		if (!win && HIDDEN(lex, FILE_RULES)) throw new HttpError(403, 'hidden: may hold secrets'); // no-op unless FILE_HIDE=1
 		const name = lex.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || lex;
-		const out = { path: machine ? lex : `${host}:${lex}`, realpath: machine ? real : `${host}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end };
+		const at = machine ? machine.id : host;
+		const out = { path: `${at}:${lex}`, realpath: `${at}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end, ...(machine ? { machine: machine.id } : {}) };
 		if (info.type === 'd') {
 			if (wantRaw) throw new HttpError(400, 'that is a folder');
 			const entries = dirOrder(info.entries, url);
@@ -316,12 +330,34 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		}
 		if (info.type !== 'f') throw new HttpError(400, 'not a regular file');
 		const ext = FV.extOf(name), media = FV.MEDIA[ext];
-		if (!wantRaw && url.searchParams.get('render') === '1' && (ext === 'html' || ext === 'htm') && info.data && info.size <= FILE_MAX_TEXT) { // same sandbox; nothing inlined from the other machine
+		if (!wantRaw && q('render') === '1' && (ext === 'html' || ext === 'htm') && info.data && info.size <= FILE_MAX_TEXT) { // same sandbox; nothing inlined from the other machine
 			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': info.data.length, 'content-security-policy': FV.HTML_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, no-cache' });
 			return res.end(info.data);
 		}
+		/* previews that need the file on this disk (lib/remote-cache.mjs): office files (LibreOffice), a PDF's pages, outline and words
+		   (poppler), a picture shrunk to its box. The copy is fetched once per size + mtime; too big or not fetched = the plain answer. */
+		const box = wantRaw && q('download') !== '1' && FV.IMG_MIME[ext] && picBox(url.searchParams);
+		const officeAs = !wantRaw && FV.OFFICE[ext], pdf = ext === 'pdf' && (!wantRaw || q('page')); // raw=1 alone is the PDF itself, streamed
+		if (officeAs || pdf || box) {
+			let local = null, why = null;
+			try { local = await copies.copy({ where: `${machine ? 'machine' : 'ssh'}:${at}:${lex}`, size: info.size, mtime: info.mtime, ext }, (ws) => (machine ? machine.pipeBytes(lex, 0, info.size - 1, ws) : RF.pipeBytes(host, lex, win, 0, info.size - 1, ws))); } catch (e) { why = e; }
+			const st = local && await fs.stat(local);
+			if (officeAs) {
+				if (st) return officeAnswer(req, res, url, local, st, out);
+				if (q('page') || q('outline') || q('render')) throw new HttpError(why?.status || 413, why?.message || 'too big to preview from another machine');
+				return json(res, 200, { ...out, kind: 'office', as: officeAs, error: why ? `could not fetch it from ${host}: ${why.message}` : `too big to preview from another machine (over ${copies.maxFile >> 20} MB): download it instead` });
+			}
+			if (pdf && q('page')) {
+				if (!st) throw new HttpError(why?.status || 413, why?.message || 'too big to show as pages');
+				if (q('text') === '1') return pdfTextAnswer(res, local, st, Number(q('page')));
+				return file(res, await pdfPage(local, st, Number(q('page')), Number(q('w')) || 1200, q('thumb') === '1'), { 'cache-control': 'private, max-age=86400' });
+			}
+			if (pdf && q('outline') === '1') { if (!st) throw new HttpError(why?.status || 413, why?.message || 'too big to outline'); return pdfOutlineAnswer(res, local, st); }
+			if (pdf) return json(res, 200, { ...out, kind: media[1], mime: media[0], ...(st ? { pages: await pdfPages(local, st) } : {}) }); // no pages: the browser's own PDF frame
+			const small = st && await pics.sized(local, st, box, ext);
+			if (small) return file(res, small, { 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': FV.RAW_CSP });
+		}
 		if (!wantRaw) {
-			if (FV.OFFICE[ext]) return json(res, 200, { ...out, kind: 'office', as: FV.OFFICE[ext], error: 'office files on other machines are not previewed' });
 			if (media) return json(res, 200, { ...out, kind: media[1], mime: media[0] });
 			if (info.size > FILE_MAX_TEXT) return json(res, 200, { ...out, kind: 'text', tooBig: true });
 			const buf = info.data;
@@ -330,11 +366,13 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		}
 		const rr = rawPrep(req, url, name, info.size);
 		if (rr.bad) { res.writeHead(416, { 'content-range': `bytes */${info.size}` }); return res.end(); }
-		if (win && info.size && rr.stop - rr.start + 1 > RF.WIN_MAX) throw new HttpError(413, 'too big to fetch from a Windows host (50 MB limit)');
+		if (win && !machine && info.size && rr.stop - rr.start + 1 > RF.WIN_MAX) throw new HttpError(413, 'too big to fetch from a Windows host (50 MB limit)'); // ssh to Windows buffers; a machine's agent streams
 		res.writeHead(rr.status, rr.headers);
 		if (req.method === 'HEAD' || !info.size) return res.end();
 		await (machine ? machine.pipeBytes(lex, rr.start, rr.stop, res) : RF.pipeBytes(host, lex, win, rr.start, rr.stop, res)).catch(() => res.destroy());
 	}
+	// a path as the machine knows it: "<its id>:" in front dropped (the viewer's own form, machineRef), else as written
+	const ownPath = (p, m) => (p.startsWith(`${m.id}:`) ? p.slice(m.id.length + 1) : p);
 
 	return [
 		[['GET', 'HEAD'], '/api/file', ({ req, res, url }) => serveFile(req, res, url)],

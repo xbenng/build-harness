@@ -3511,6 +3511,22 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 /* The turn's checklist and recap cards (js/turn-cards.js; lib/turntools.mjs update_plan / wrap_up) */
 .card.turnplan .ct, .card.recap .ct { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
 .card.turnplan .ct small { font-weight: 400; color: var(--muted); }
+/* its title folds it (js/turn-cards.js): a plain-looking button across the card with the sidebar folds' chevron; folded, one line */
+.card.turnplan .ct { margin: 0; }
+.card.turnplan .tp-t { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.card.turnplan .tp-t .fchev { align-self: center; color: var(--muted); }
+.card.turnplan:not(.folded) .tp-t .fchev { transform: rotate(90deg); }
+.card.turnplan :is(.tp-nm, .tp-sum) { flex: 1 1 auto; min-width: 0; }
+.card.turnplan .tp-n { flex: none; margin-left: auto; }
+.card.turnplan .tp-sum, .card.turnplan.folded :is(.tp-nm, .tp-n), .card.turnplan.folded .todo { display: none; }
+.card.turnplan.folded .tp-sum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.card.turnplan:not(.folded) .todo { margin-top: var(--sp-1); }
+.card.turnplan .tp-t:hover .fchev { color: var(--fg); }
+/* the whole title row takes the tap, out into the card's padding (a 44 px row when folded); 12 px = .card's padding: change both together.
+   The focus ring is drawn inside the button, as the docked bar (overflow-y: auto) would clip one outside the card */
+.card.turnplan .tp-t { margin: -12px; padding: 12px; width: calc(100% + 24px); border-radius: var(--r-12); }
+.card.turnplan .tp-t:focus-visible { outline-offset: -2px; }
+.card.turnplan:not(.folded) .tp-t { padding-bottom: var(--sp-1); margin-bottom: calc(-1 * var(--sp-1)); }
 .card.turnplan .todo li { display: flex; gap: var(--sp-2); }
 .card.turnplan .todo .tm { flex: none; width: 1em; text-align: center; color: var(--muted); }
 .card.turnplan .todo .in_progress .tm { color: var(--accent); }

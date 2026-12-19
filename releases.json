@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.18-10",
+    "edge": "2026.12.19-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-1",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2df4eb8b48c783cea2b26c728eb902bd9c1d05a4023115555eb2b464fe4199e5",
+          "sizeBytes": 4029481910
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:22c90a89c9a998d4ebf1002e5d59787c722a85531b660a3e25df06decc717bd2",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Files: A paired machine's files now open from anywhere (new tabs, pins, search), Settings → Machines has a Files button to browse it, and Word, Excel, PowerPoint and PDF files there preview like local ones.",
+        "Chats: The task checklist at the top of a turn now folds to one line (how many steps are done and the current one) with a tap on its title, and stays folded on that device until you open it.",
+        "Install: Host mode works with Docker Compose v2 (it refused to start there, asking for XDG_RUNTIME_DIR)."
+      ]
+    },
     {
       "version": "2026.12.18-10",
       "date": "2026-12-19",
