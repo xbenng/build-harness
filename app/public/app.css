@@ -3523,3 +3523,5 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .tag.prtag.merged { color: var(--ok); }
 .tag.prtag.closed { color: var(--muted); }
 .tag.prtag.failing { color: var(--bad); }
+/* the turn's checklist while the turn runs (js/turn-cards.js): docked above the message box, scrolling inside itself when long */
+.planbar .card.turnplan { margin: 0 0 6px; max-height: 32vh; overflow-y: auto; }

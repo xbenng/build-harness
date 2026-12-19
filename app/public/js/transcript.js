@@ -8,7 +8,7 @@
 // composer's file tag come from inits that run later, so they arrive as wrappers.
 import { iconSvg } from '/js/icons.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
-const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S }); // update_plan / wrap_up cards
+const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
 const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return `${s}s`; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const fmtTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
@@ -238,7 +238,7 @@ function detailFor(step) {
 /* ---------- rendering the log ---------- */
 const newR = () => ({ target: null, group: null, steps: new Map(), live: null, think: null, activity: null, turnSince: null, lastCompact: null, thoughts: [], cards: new Map(), anas: new Map(), userIdx: 0, users: [], workingEl: null, progress: '', catching: true, sawResult: false, files: new Map(), fileSeq: 0 });
 // R.target: when set, render() draws into that detached box instead of the chat (an older stretch, or a fresh copy built behind a cached one)
-function resetRender() { app.R = newR(); $log.replaceChildren(); endReset(); }
+function resetRender() { app.R = newR(); $log.replaceChildren(); endReset(); TC.reset(); }
 // the clocks on the working line and the thinking step tick while something is happening
 setInterval(() => { if (!app.R) return; if (app.R.workingEl) paintWorking(); if (app.R.think) { paintStep(app.R.think.step); if (app.R.group) paintGroup(app.R.group); } }, 1000);
 const nearBottom = (px = 140) => endH() - $log.scrollTop - $log.clientHeight < px; // endH: a running glide's overhang is not more to read
@@ -920,7 +920,7 @@ function renderEv(ev) {
 		case 'memory': addStep({ memory: ev.memories, result: '' }); break;
 		case 'delivery': { const f = ev.uuid && $log.querySelector(`:is(.user, .sysmsg)[data-uuid="${CSS.escape(ev.uuid)}"] > .flag`); if (f) f.replaceWith(deliveryFlag(ev.state)); break; }
 		case 'result':
-			closeLive(); closeGroup(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
+			closeLive(); closeGroup(); TC.settle(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
 			if (ev.isError && ev.text && !/· Please run \/login\s*$/.test(ev.text)) append(h('div', { class: 'note bad' }, trunc(ev.text, 400))); // that one is the Sign in card
 			else if (ev.errors?.length) append(h('div', { class: 'note bad' }, trunc(ev.errors.join(' · '), 600)));
 			if (!app.R.catching && document.visibilityState === 'visible') seen();
