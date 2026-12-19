@@ -87,23 +87,9 @@ try {
 	await card(page).locator('.qwmore').click();
 	check('Show all opens it', (await card(page).locator('.think.qclamp').count()) === 0 && /reason for asking/.test(await card(page).locator('.qwhy').innerText()));
 	await page.screenshot({ path: `${process.env.SMOKE_TMP || '/tmp'}/qc-phone-1.png` });
-	const desc = await card(page).locator('.qblock').nth(0).locator('.qopt span').first().evaluate((sp) => ({ ws: getComputedStyle(sp).whiteSpace, h: sp.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(sp).lineHeight) || 20 }));
-	check('on a phone an option\'s description is one line', desc.ws === 'nowrap' && desc.h < desc.lh * 1.6, JSON.stringify(desc));
-	{
-		const ob = await card(page).locator('.qblock').nth(0).locator('.qopt[data-l="MySQL"]').boundingBox();
-		const c2 = await page.context().newCDPSession(page), pt = { x: Math.round(ob.x + 40), y: Math.round(ob.y + ob.height / 2) };
-		await c2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt] }); await sleep(650);
-		await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(500);
-		const st = await card(page).locator('.qblock').nth(0).locator('.qopt[data-l="MySQL"]').evaluate((o) => ({ full: o.classList.contains('full'), on: o.classList.contains('on'), ws: getComputedStyle(o.querySelector('span')).whiteSpace }));
-		check('a long press shows the whole description and picks nothing', st.full && !st.on && st.ws !== 'nowrap' && (await counter(page)) === '1 / 3', JSON.stringify(st) + ' ' + await counter(page));
-		await page.screenshot({ path: `${process.env.SMOKE_TMP || '/tmp'}/qc-phone-long.png` });
-		// a long, slow read (1.6 s) is still not a pick; and the next plain tap is
-		const ob2 = await card(page).locator('.qblock').nth(0).locator('.qopt[data-l="Postgres"]').boundingBox(), pt2 = { x: Math.round(ob2.x + 40), y: Math.round(ob2.y + ob2.height / 2) };
-		await c2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt2] }); await sleep(1600);
-		await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(600);
-		const st2 = await card(page).locator('.qblock').nth(0).locator('.qopt[data-l="Postgres"]').evaluate((o) => ({ full: o.classList.contains('full'), on: o.classList.contains('on') }));
-		check('a long hold (1.6 s) still picks nothing', st2.full && !st2.on && (await counter(page)) === '1 / 3', JSON.stringify(st2) + ' ' + await counter(page));
-	}
+	// every description is there in full, wrapped (Thomas, 2026-12-19; it was one line with an ellipsis, and a long press for the rest)
+	const desc = await card(page).locator('.qblock').nth(0).locator('.qopt span').evaluateAll((sps) => sps.map((sp) => ({ ws: getComputedStyle(sp).whiteSpace, cut: sp.scrollWidth > sp.clientWidth + 1 || sp.scrollHeight > sp.clientHeight + 1, lines: Math.round(sp.getBoundingClientRect().height / (parseFloat(getComputedStyle(sp).lineHeight) || 20)) })));
+	check('on a phone an option\'s description wraps, none of it cut', desc.length === 4 && desc.every((d) => d.ws !== 'nowrap' && !d.cut) && desc.some((d) => d.lines > 1), JSON.stringify(desc));
 	check('Send waits for every answer, and says how many are left', (await card(page).locator('.qsend').isDisabled()) && /3 to answer/.test(await card(page).locator('.qleft').innerText()));
 	await card(page).locator('.qblock').nth(0).locator('.qopt', { hasText: 'SQLite' }).tap();
 	await sleep(800);
