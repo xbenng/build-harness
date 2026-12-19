@@ -55,7 +55,7 @@ const chatUrl = (id) => `${ORIGIN}/#/s/${id}`;
 const linked = (id, title) => (UUID.test(id || '') && id !== process.env.CLAUDE_CODE_SESSION_ID ? { linked: { id, title: title || null, link: chatUrl(id) } } : {});
 const brief = (s = {}) => ({ title: s.title, state: s.state, model: s.model, effort: s.effort, project: s.project, account: s.account });
 // a chat build runs: its process has BUILD_PROGRESS (lib/chat.mjs); terminal, --bg and Remote Control sessions have only the session id
-const inBuild = () => UUID.test(process.env.CLAUDE_CODE_SESSION_ID || '') && Boolean(process.env.BUILD_PROGRESS);
+const inBuild = () => UUID.test(process.env.CLAUDE_CODE_SESSION_ID || '') && Boolean(process.env.BUILD_PROGRESS || process.env.BUILD_CTL_TOKEN); // BUILD_CTL_TOKEN: a chat build started on a paired machine (no BUILD_PROGRESS there; lib/remote-machine.mjs buildctl)
 const chatProp = { chat: { type: 'string', description: 'Session id of the chat to act on (the parameter is chat, not id). Omit it, or pass "this", for THIS chat (the one calling).' } };
 /* Following the work this chat starts (lib/follows.mjs; Ben, 2026-11-20): optional, decided per start. `follow` left out takes
    Ben's default (App Settings, off unless he turned it on); he can switch it on the step in this chat whatever was chosen. */
