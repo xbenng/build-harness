@@ -146,6 +146,8 @@ export const tunnelConfig = (env = process.env, home = env.HOME || '') => ({
 // Remote machines (lib/machines.mjs, docs/dev/remote-machines.md): chats whose claude runs on other computers through build-agent.
 // MESH_RELAY = the build-relay this server meets its machines through (https://relay.example.com); empty = the feature is off and
 // hidden. MESH_DIR = where this server's identity key and machine list live (default DATA_DIR/machines; the key is mode 600).
+// a pull request linked to a chat (lib/pr-watch.mjs): GITHUB_TOKEN_FILE = a file holding a GitHub token, for private repositories (read at use)
+export const prWatchConfig = (env = process.env) => ({ tokenFile: (env.GITHUB_TOKEN_FILE || '').trim() });
 export const machinesConfig = (env = process.env, dataDir = env.DATA_DIR || '') => ({
 	relay: (env.MESH_RELAY || '').trim().replace(/\/+$/, ''),
 	dir: env.MESH_DIR || path.join(dataDir || '.', 'machines'),

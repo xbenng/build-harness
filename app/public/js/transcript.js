@@ -6,9 +6,9 @@
 // calls initTranscript. R (the open chat's render state) and stuck (the reader follows the end) are `let`s that app.js reassigns, so they
 // are read and written through `app` (accessors defined in app.js), never copied. The cards, the sign-in card, the message sheet and the
 // composer's file tag come from inits that run later, so they arrive as wrappers.
-import { iconSvg } from '/js/icons.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
+import { iconSvg } from '/js/icons.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
-const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx;
+const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
 const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); if (s < 60) return `${s}s`; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const fmtTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
@@ -238,7 +238,7 @@ function detailFor(step) {
 /* ---------- rendering the log ---------- */
 const newR = () => ({ target: null, group: null, steps: new Map(), live: null, think: null, activity: null, turnSince: null, lastCompact: null, thoughts: [], cards: new Map(), anas: new Map(), userIdx: 0, users: [], workingEl: null, progress: '', catching: true, sawResult: false, files: new Map(), fileSeq: 0 });
 // R.target: when set, render() draws into that detached box instead of the chat (an older stretch, or a fresh copy built behind a cached one)
-function resetRender() { app.R = newR(); $log.replaceChildren(); endReset(); }
+function resetRender() { app.R = newR(); $log.replaceChildren(); endReset(); TC.reset(); }
 // the clocks on the working line and the thinking step tick while something is happening
 setInterval(() => { if (!app.R) return; if (app.R.workingEl) paintWorking(); if (app.R.think) { paintStep(app.R.think.step); if (app.R.group) paintGroup(app.R.group); } }, 1000);
 const nearBottom = (px = 140) => endH() - $log.scrollTop - $log.clientHeight < px; // endH: a running glide's overhang is not more to read
@@ -844,7 +844,7 @@ function renderEv(ev) {
 	if (ev.t === 'assistant' && !app.R.catching && filesShown()) filesSoon(); // a reply's links join the list
 	switch (ev.t) {
 		case 'user': {
-			closeLive(); closeGroup(); app.R.thoughts = [];
+			closeLive(); closeGroup(); app.R.thoughts = []; TC.newTurn();
 			const first = app.R.userIdx++ === 0, q = !ev.qt && quickThought(ev.text); if (q) ev = { ...ev, text: q.text, qt: q.qt }; // a Quick thought: his words alone and its marks (qtLine); the server sends it so, an older event is read by the text's lead
 			app.R.users.push({ uuid: ev.uuid, text: ev.text || '', first, command: ev.command, images: ev.images?.length || 0, files: ev.files?.length || 0 }); // for the Esc Esc rewind picker
 			// a message another build chat sent (buildctl send_message / send_message_with_reply, or a background reply): its header line
@@ -884,7 +884,7 @@ function renderEv(ev) {
 					if (app.R.think) endThink(b.text, b);
 					else { const s = addStep({ thinking: true, text: b.text, took: b.took, tokens: b.tokens, result: '' }); if (b.text.trim()) { setDetail(s, true); app.R.thoughts.push(b.text); } else s.el.classList.add('plain'); }
 				}
-				else if (b.type === 'tool_use' && !['AskUserQuestion', 'ExitPlanMode', 'ToolSearch', 'mcp__build__request_secret'].includes(b.name)) {
+				else if (b.type === 'tool_use' && TC.use(b)) endThink(); /* the turn's checklist and recap cards (js/turn-cards.js) */ else if (b.type === 'tool_use' && !['AskUserQuestion', 'ExitPlanMode', 'ToolSearch', 'mcp__build__request_secret', ...TURN_CARD_TOOLS].includes(b.name)) {
 					endThink();
 					const s = addStep({ id: b.id, name: b.name, input: b.input, result: null, slim: Boolean(b.input?._slim) });
 					// a subagent opens itself while it runs, so what it is doing is on screen without a tap
@@ -895,7 +895,7 @@ function renderEv(ev) {
 		case 'tool_result': {
 			// inside a script: only whether the call failed (or was denied) is shown, on its row
 			if (ev.parent) { const p = app.R.steps.get(ev.parent); const x = ev.isError && p?.subSteps?.find((y) => y.id === ev.id); if (x) { x.err = true; subDetail(p); } break; }
-			const step = app.R.steps.get(ev.id); if (!step) break;
+			if (TC.result(ev)) break; const step = app.R.steps.get(ev.id); if (!step) break;
 			step.result = ev.text || (ev.images ? `(${ev.images} image${ev.images === 1 ? '' : 's'})` : ''); step.isError = ev.isError;
 			if (/running in background/i.test(step.result)) step.bg = true;
 			// an async subagent "finishes" the instant it is launched, and its result is harness chatter meant for Claude
@@ -920,7 +920,7 @@ function renderEv(ev) {
 		case 'memory': addStep({ memory: ev.memories, result: '' }); break;
 		case 'delivery': { const f = ev.uuid && $log.querySelector(`:is(.user, .sysmsg)[data-uuid="${CSS.escape(ev.uuid)}"] > .flag`); if (f) f.replaceWith(deliveryFlag(ev.state)); break; }
 		case 'result':
-			closeLive(); closeGroup(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
+			closeLive(); closeGroup(); TC.settle(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
 			if (ev.isError && ev.text && !/· Please run \/login\s*$/.test(ev.text)) append(h('div', { class: 'note bad' }, trunc(ev.text, 400))); // that one is the Sign in card
 			else if (ev.errors?.length) append(h('div', { class: 'note bad' }, trunc(ev.errors.join(' · '), 600)));
 			if (!app.R.catching && document.visibilityState === 'visible') seen();

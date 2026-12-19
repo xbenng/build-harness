@@ -1,0 +1,65 @@
+// A chat's own turn tools on build's in-process MCP server (lib/script.mjs scriptServer), next to the wake and question tools:
+//   update_plan   a live checklist the page shows as a card at the top of the turn (js/turn-cards.js), updated in place
+//   wrap_up       the turn's recap as a card of its own, apart from the working text, with an optional question and reply buttons
+//   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note here when its state or checks
+//                 change, until it is merged or closed (lib/pr-watch.mjs)
+// Borrowed from the Claude desktop app's update_plan / wrap_up / PR linking (Thomas, 2026-12-19). Always allowed (TURN_TOOLS): they
+// only touch this chat. The page draws the first two from the tool call itself, so a reload shows the same cards.
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+
+export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr'];
+const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
+const STATUS = ['pending', 'in_progress', 'completed'];
+const ITEMS_MAX = 30, ITEM_MAX = 300;
+
+// the plan after a call: a new list replaces it, intro alone changes the line, advance completes the current item and starts the next
+export function nextPlan(prev, { intro, items, advance } = {}) {
+	const p = { intro: prev?.intro || '', items: (prev?.items || []).map((x) => ({ ...x })) };
+	if (typeof intro === 'string') p.intro = intro.slice(0, ITEM_MAX);
+	if (Array.isArray(items)) p.items = items.slice(0, ITEMS_MAX).map((x) => ({ content: String(x.content || '').slice(0, ITEM_MAX), status: STATUS.includes(x.status) ? x.status : 'pending' }));
+	if (advance) {
+		const cur = p.items.findIndex((x) => x.status === 'in_progress');
+		if (cur >= 0) p.items[cur].status = 'completed';
+		const next = p.items.findIndex((x, i) => i > cur && x.status === 'pending');
+		if (next >= 0) p.items[next].status = 'in_progress';
+	}
+	return p;
+}
+// the plan as the tool answers it: a line for Claude, and the whole list between <plan> tags for the page (an `advance` call's
+// input alone does not say what the list became)
+export const planResult = (p) => `Plan updated: ${p.items.filter((x) => x.status === 'completed').length} of ${p.items.length} done.\n<plan>${JSON.stringify(p)}</plan>`;
+
+export function turnTools(live) {
+	const v = live.view;
+	return [
+		tool('update_plan', `Show the user a live checklist for the work in this turn: a card at the top of the turn that updates in place as you call this again (on the phone it is what they read while you work). Use it for work with three or more steps; skip it for quick answers. Send the whole list (items, each pending, in_progress or completed; one in_progress at a time), or advance: true to complete the current item and start the next. intro: one short line above the list, said once.`, {
+			intro: z.string().optional().describe('One short line above the checklist: what you are about to do'),
+			items: z.array(z.object({ content: z.string().describe('The step, in a few words'), status: z.enum(['pending', 'in_progress', 'completed']) })).optional().describe('The whole checklist (replaces the previous one)'),
+			advance: z.boolean().optional().describe('Complete the item in progress and start the next pending one')
+		}, async (a) => {
+			if (!Array.isArray(a.items) && !a.advance && typeof a.intro !== 'string') return text('Give items, intro or advance: true.', true);
+			if (!Array.isArray(a.items) && !live.turnPlan?.items?.length) return text('There is no plan yet: send items first.', true);
+			live.turnPlan = nextPlan(live.turnPlan, a);
+			return text(planResult(live.turnPlan));
+		}, { alwaysLoad: true }),
+		tool('wrap_up', `End a turn that did real work with a recap card shown apart from the working text: what was done and where things stand, in two to four plain sentences (the reply's own text can then stay short). Optional: ask, one question for the user; actions, up to three short replies they can tap, each sent as their next message. Call it last, then end your turn.`, {
+			recap: z.string().describe('What was done and the state now, two to four plain sentences'),
+			ask: z.string().optional().describe('One question for the user, if you need an answer to go on'),
+			actions: z.array(z.string()).optional().describe('Up to three short replies the user can tap (each is sent as their message)')
+		}, async ({ recap, actions }) => {
+			if (!String(recap || '').trim()) return text('recap is empty.', true);
+			live.turnPlan = null; // the next turn starts without this one's checklist
+			const n = Array.isArray(actions) ? Math.min(actions.length, 3) : 0;
+			return text(`Shown as this turn's recap${n ? ` with ${n} reply button${n === 1 ? '' : 's'}` : ''}. End your turn now.`);
+		}, { alwaysLoad: true }),
+		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and puts a note in this chat. One pull request per chat; stop: true unlinks it.`, {
+			url: z.string().optional().describe('The pull request URL, e.g. https://github.com/owner/repo/pull/12'),
+			stop: z.boolean().optional().describe('Stop watching and remove the chip')
+		}, async ({ url, stop }) => {
+			const pw = live.mgr.prWatch;
+			if (!pw) return text('Watching pull requests is not available on this server.', true);
+			try { return text(stop ? await pw.unwatch(v.id) : await pw.watch(v.id, String(url || ''))); } catch (e) { return text(String(e.message || e), true); }
+		}, { alwaysLoad: true }),
+	];
+}
