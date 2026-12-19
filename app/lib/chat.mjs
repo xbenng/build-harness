@@ -1836,7 +1836,7 @@ export class ChatManager {
 			// messages waiting to go out (a free slot, the update restart, not sent): shown on the row, and they count as activity,
 			// so a chat he just wrote to is at the top of Recent even though nothing reached its transcript yet (Ben, 2026-11-17)
 			const waiting = v ? v.queued : meta?.queued || [], job = jobOf(info, this.store.data.sessions[id], cwd, storeHasChats);
-			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.createdAt || 0, ...waiting.map((q) => q.at || 0));
+			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.origin === 'build' ? meta?.createdAt || 0 : 0, ...waiting.map((q) => q.at || 0)); // createdAt only for chats build started: an entry made when build first saw a chat (a newly paired machine's) is stamped then
 			rows.push({
 				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((m) => (m ? { machine: m.id, machineName: m.label, offline: !m.online, ...(m.foreignAccount ? { foreignAccount: m.foreignAccount } : {}) } : {}))(isRemote(meta?.machine || info?.machine) ? this.machineOf({ machine: meta?.machine || info?.machine }) : null), // a chat on a paired machine (docs/dev/remote-machines.md)
 				// App sessions keep their claude.ai title on claude.ai only; the SDK's summary then falls back to the LAST prompt,
