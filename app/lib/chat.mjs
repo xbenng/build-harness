@@ -33,7 +33,7 @@ import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from 
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs';
-import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
+import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
@@ -917,7 +917,7 @@ export class ChatManager {
 		this.store = store; this.dataDir = dataDir; this.hues = new HueBag(store); // a new chat's colour (lib/marks.mjs)
 		this.prompts = new Prompts(dataDir); // the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
 		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); // spare logins that pay when a chat's own login hits a usage limit
-		this.views = new Map(); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
+		this.views = new Map(); keepMachine(this); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
 		// SESSION_INDEX=0 goes back to the SDK's listSessions on every refresh (test/session-index-compare.mjs shows the two agree)
 		// onFound: a chat with no folder in its first 64 KB was read further in the background (lib/cwd-scan.mjs)
 		this.index = process.env.SESSION_INDEX === '0' ? null : new SessionIndex({ configDir: (name) => acctDir(name) || path.join(HOME, '.claude'), infoFor: (_a, id) => getSessionInfo(id), onFound: () => { this.listCache = this.listing = null; this.pingFeed(); } }); this.hostHistory = hostHistoryFrom(path.join(acctDir(DEFAULT_ACCOUNT) || path.join(HOME, '.claude'), 'projects')).start(hostHistoryConfig().scanMs); // a Windows host's Claude Code history, linked into the first profile's projects (lib/host-history.mjs; off unless configured)
@@ -1857,7 +1857,7 @@ export class ChatManager {
 		for (const [id, meta] of Object.entries(this.store.data.sessions)) {
 			if (!meta.origin || meta.meetingOnly || meta.sideOf) continue; // a side chat (lib/sidechats.mjs) is listed under its chat in the files pane only; a meeting host (lib/meeting-host.mjs) is no chat: not in the sidebar, search, board, counts or prefetch, and never aged out below
 			const info = byId.get(id);
-			if (!info && !meta.lastUserAt && !this.views.get(id)?.live) { // created, never spoken to
+			if (!info && !meta.lastUserAt && !foundAway(meta) && !this.views.get(id)?.live) { // created, never spoken to
 				if (now - (meta.createdAt || 0) > 86400_000) { delete this.store.data.sessions[id]; this.store.saveSoon(); }
 				if (now - (meta.createdAt || 0) > 120_000) continue;
 			}
