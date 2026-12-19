@@ -33,6 +33,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/mac-chrome\.js$/, []], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
 	[/^app\/(public\/js\/qt-panel\.js|test\/e2e-qt-panel\.mjs)$/, ['e2e-qt-panel', 'sheets-stub']], // the Mac app's Quick thought panel page (?panel=thought)
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
+	[/^app\/(public\/js\/turn-cards\.js|test\/turnplan-fold-stub\.mjs)$/, ['turnplan-fold-stub', 'transcript-stub']], // the turn's checklist and recap cards (update_plan / wrap_up), the checklist's fold
 	[/^app\/public\/js\/keys\.js$/, ['e2e-keys-platform', 'shell-*', 'stash-stub', 'sheets-stub']], // keys on every platform, layout and IME
 	[/^app\/public\/js\/row-menu-key\.js$/, ['e2e-row-menu-key', 'e2e-shortcuts', 'sidebar-stub']], // a sidebar row's menu from the keyboard
 	[/^app\/public\/js\/(shortcuts|chat-sheets|tabkeys)\.js$/, ['e2e-shortcuts', 'e2e-link-rclick', 'sheets-stub']], // the shortcut list and the keys it adds (docs/features/keyboard-shortcuts.md)
@@ -94,7 +95,8 @@ const SMOKE_MAP = [
 	[/^app\/public\/[^/]+\.(png|ico|svg|gif|webmanifest)$/, []],
 	// server code that a smoke check runs for real (e2e-meetings-ui starts its own instance)
 	[/^app\/(lib|routes)\/meet/, ['e2e-meetings-ui', 'e2e-meeting-host']],
-	[/^app\/(lib\/(office|files)\.mjs|routes\/files\.mjs)$/, ['e2e-office', 'e2e-outline', 'e2e-text-layer']],
+	[/^app\/(lib\/(office|files)\.mjs|routes\/files\.mjs)$/, ['e2e-office', 'e2e-outline', 'e2e-text-layer', 'e2e-machine-files']],
+	[/^(app\/(public\/js\/(machines|machine-pick)\.js|lib\/(remote-cache|remote-machine)\.mjs|test\/e2e-machine-files\.mjs)|agent\/handlers\.mjs)$/, ['e2e-machine-files', 'sheets-more-stub']], // paired machines: Settings → Machines, and the viewer on a machine's files (the check starts its own relay, agent and instance)
 	[/^app\/lib\/pdf-text\.mjs$/, ['e2e-text-layer']],
 	[/^app\/lib\/(pdf-outline|docx-headings)\.mjs$/, ['e2e-outline']] // e2e-office starts its own instance: real LibreOffice conversions
 ];

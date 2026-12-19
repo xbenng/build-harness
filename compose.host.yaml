@@ -1,21 +1,23 @@
 # Host mode overlay: claude runs on the host (through the runner socket); the container sees the host's real paths.
 #   docker compose -f compose.yaml -f compose.host.yaml up -d
 # Needs in .env: BUILD_PROJECTS_DIR, BUILD_DATA_DIR, BUILD_UID, BUILD_GID, BUILD_HOME, BUILD_RUNTIME_DIR (install.sh writes them).
-# BUILD_HOME / BUILD_RUNTIME_DIR fall back to your shell's HOME / XDG_RUNTIME_DIR; the updater runs compose with a clean environment
-# (HOME=/tmp, no XDG_RUNTIME_DIR), so an install it updates needs them in .env (2026-12-16: host mode could not update without them). The BUILD_ prefix matters: compose lets shell variables override .env, and DATA_DIR/PROJECTS_DIR are
+# BUILD_HOME / BUILD_RUNTIME_DIR must be in .env: the updater runs compose with a clean environment (HOME=/tmp, no XDG_RUNTIME_DIR;
+# 2026-12-16: host mode could not update without them). They used to fall back to the shell's HOME / XDG_RUNTIME_DIR with a nested
+# ${A:-${B:?msg}}, which Docker Compose v2 (2.29 to 2.38 checked, 2026-12-19) refuses even when A is set: every host-mode compose
+# call failed there. install.sh has written both since 2026-12-16 (before the first public release). The BUILD_ prefix matters: compose lets shell variables override .env, and DATA_DIR/PROJECTS_DIR are
 # common names (a shell inside a build chat has the live service's).
 # The runner (runner/) must be running and listening on $XDG_RUNTIME_DIR/build-runner/sock.
 services:
   build:
     user: "${BUILD_UID:?set BUILD_UID in .env}:${BUILD_GID:?set BUILD_GID in .env}"
     environment:
-      HOME: ${BUILD_HOME:-${HOME:?}}
+      HOME: ${BUILD_HOME:?set BUILD_HOME in .env (re-run install.sh)}
       DATA_DIR: ${BUILD_DATA_DIR:?set BUILD_DATA_DIR (absolute host path)}
       PROJECTS_DIR: ${BUILD_PROJECTS_DIR:?set BUILD_PROJECTS_DIR (absolute host path)}
       SCRATCH_DIR: ${BUILD_SCRATCH_DIR:-${BUILD_DATA_DIR}/scratch}
       CLAUDE_RUNNER: /run/build-runner/sock
     volumes: !override
-      - ${BUILD_HOME:-${HOME}}/.claude:${BUILD_HOME:-${HOME}}/.claude
+      - ${BUILD_HOME}/.claude:${BUILD_HOME}/.claude
       - ${BUILD_PROJECTS_DIR}:${BUILD_PROJECTS_DIR}
       - ${BUILD_DATA_DIR}:${BUILD_DATA_DIR}
-      - ${BUILD_RUNTIME_DIR:-${XDG_RUNTIME_DIR:?set BUILD_RUNTIME_DIR in .env (re-run install.sh)}}/build-runner:/run/build-runner
+      - ${BUILD_RUNTIME_DIR:?set BUILD_RUNTIME_DIR in .env (re-run install.sh)}/build-runner:/run/build-runner

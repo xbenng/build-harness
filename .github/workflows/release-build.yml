@@ -1,0 +1,211 @@
+# Release builds: the container images (app and voice, linux/amd64 and linux/arm64, each built natively) and the desktop apps (Windows,
+# and macOS when its signing is set up), for a release the maintainer's pipeline is about to publish. That pipeline gates the commit
+# first (the checks, the privacy guard, the Docker install), pushes it as a tag build/<version>, waits for this workflow, then checks
+# every result's provenance against that commit, scans the images, retags them <version> and signs the release itself. Nothing built
+# here is trusted by an install until that signed release names it.
+# Only the maintainer's deploy key can push build/* tags (a tag ruleset). Actions are pinned by commit; no secret is used except in the
+# macOS job, which runs in the "release" environment (its secrets: the App Store Connect key, team and bundle id).
+name: release-build
+on:
+  push:
+    tags: ['build/*']
+permissions:
+  contents: read
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  image:
+    name: 'image: ${{ matrix.image }} ${{ matrix.arch }}'
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [app, voice]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: room for the image
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null; df -h / | tail -1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: names and version
+        id: v
+        run: |
+          v=${GITHUB_REF_NAME#build/}; [[ $v =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$ ]] || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
+          owner=${GITHUB_REPOSITORY_OWNER,,}; name=${GITHUB_REPOSITORY#*/}; name=${name,,}
+          if [[ '${{ matrix.image }}' == app ]]; then ctx=.; file=docker/Dockerfile; arg=BUILD_VERSION; else ctx=voice-svc; file=voice-svc/Dockerfile; arg=VOICE_VERSION; fi
+          { echo "version=$v"; echo "repo=ghcr.io/$owner/$name-${{ matrix.image }}"; echo "ctx=$ctx"; echo "file=$file"; echo "arg=$arg=$v"
+            echo "created=$(date -u -d "$(git log -1 --format=%cI)" +%Y-%m-%dT%H:%M:%SZ)"; } >>"$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.v.outputs.ctx }}
+          file: ${{ steps.v.outputs.file }}
+          platforms: linux/${{ matrix.arch }}
+          build-args: ${{ steps.v.outputs.arg }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.created=${{ steps.v.outputs.created }}
+            org.opencontainers.image.title=build
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ steps.v.outputs.repo }},push-by-digest=true,name-canonical=true,push=true
+      - name: keep the digest
+        run: |
+          mkdir -p digests; d='${{ steps.build.outputs.digest }}'; [[ $d =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest"; exit 1; }
+          echo "$d" > "digests/${{ matrix.image }}-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 7
+  index:
+    name: 'index: ${{ matrix.image }}'
+    needs: image
+    strategy:
+      matrix:
+        image: [app, voice]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-${{ matrix.image }}-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: one multi-platform index, tagged build-<version>
+        id: idx
+        run: |
+          v=${GITHUB_REF_NAME#build/}; owner=${GITHUB_REPOSITORY_OWNER,,}; name=${GITHUB_REPOSITORY#*/}; repo=ghcr.io/$owner/${name,,}-${{ matrix.image }}
+          srcs=(); for f in digests/*; do srcs+=("$repo@$(cat "$f")"); done
+          [[ ${#srcs[@]} -eq 2 ]] || { echo "expected 2 platform digests, got ${#srcs[@]}"; exit 1; }
+          docker buildx imagetools create -t "$repo:build-$v" "${srcs[@]}"
+          d=$(docker buildx imagetools inspect "$repo:build-$v" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ $d =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no index digest"; exit 1; }
+          echo "repo=$repo" >>"$GITHUB_OUTPUT"; echo "digest=$d" >>"$GITHUB_OUTPUT"
+          mkdir -p out; printf '{"image":"%s","repo":"%s","digest":"%s"}\n' '${{ matrix.image }}' "$repo" "$d" > "out/image-${{ matrix.image }}.json"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.idx.outputs.repo }}
+          subject-digest: ${{ steps.idx.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.image }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+  windows-app:
+    name: 'app: windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: logic tests
+        run: dotnet run --project apps/windows/tests/Checks.csproj -c Release
+      - name: build the exe (the release key's public half verifies its updates)
+        run: |
+          v=${GITHUB_REF_NAME#build/}; wv=${v//-/.}   # 2026.12.19-3 -> 2026.12.19.3 (an assembly version is numbers and dots)
+          pub=$(grep -v '^-----' release-keys/*.pem | head -2 | tr -d '\n')
+          [[ $(printf '%s' "$pub" | base64 -d | wc -c) -eq 91 ]] || { echo "release-keys/ holds no single P-256 public key"; exit 1; }
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+          dotnet publish apps/windows/Build.csproj -c Release -o out/bin -p:Version="$wv" -p:UpdateKey="$pub"
+          mkdir -p dist; mv out/bin/Build.exe "dist/build-windows-$v.exe"; ls -la dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 7
+  macos-app:
+    name: 'app: macos'
+    # off until the maintainer sets the repository variable MAC_APP=on and the "release" environment's secrets
+    if: vars.MAC_APP == 'on'
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the notarisation key (Xcode's cloud-managed Developer ID signing needs only it, an Admin App Store Connect key)
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          MAC_TEAM_ID: ${{ secrets.MAC_TEAM_ID }}
+          MAC_BUNDLE_ID: ${{ secrets.MAC_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          for k in ASC_KEY_P8 ASC_KEY_ID ASC_ISSUER_ID MAC_TEAM_ID MAC_BUNDLE_ID; do [[ -n ${!k} ]] || { echo "secret $k is not set in the release environment"; exit 1; }; done
+          mkdir -p "$HOME/.appstoreconnect"; (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/key.p8")
+          printf 'ASC_KEY_PATH=%s\nASC_KEY_ID=%s\nASC_ISSUER_ID=%s\n' "$HOME/.appstoreconnect/key.p8" "$ASC_KEY_ID" "$ASC_ISSUER_ID" > "$HOME/.appstoreconnect/asc.env"
+          printf 'DEVELOPMENT_TEAM = %s\nBUILD_BUNDLE_ID = %s\n' "$MAC_TEAM_ID" "$MAC_BUNDLE_ID" > apps/macos/Config/Local.xcconfig
+      - name: build, sign, notarise
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          v=${GITHUB_REF_NAME#build/}
+          BUILD_VERSION=$v bash apps/macos/build.sh release
+          mkdir -p dist; dmg=$(find apps/macos/build -name "Build-$v.dmg" | head -1); [[ -n $dmg ]] || { echo "no DMG"; exit 1; }
+          mv "$dmg" "dist/build-macos-$v.dmg"; xcrun stapler validate "dist/build-macos-$v.dmg"; ls -la dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+      - name: remove the key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect"

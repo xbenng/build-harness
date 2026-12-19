@@ -5,11 +5,26 @@
 // starts or another chat opens, it settles into the transcript where the first update_plan came (a hidden placeholder). On a reload
 // it goes straight there. The recap is a card of its own; wrap_up is called before the turn's closing text, so when the turn ends
 // (its result, or a new turn) the card moves below that text, the last thing in the turn, on a reload too. Its reply buttons send their words as the user's next message. Nothing here runs at load.
+// The checklist folds (Ben, 2026-12-19: "task list card should be collapsible"): its title is a button with the fold chevron the
+// sidebar's folds use; folded, the card is one line, "3 of 7 done · now: <step>". One fold state per device (localStorage
+// `turnplan-folded`), for every checklist: a tap on one folds or opens them all, the docked one and those in the transcript.
 import { h, api, fail } from '/js/core.js';
+import { foldChev } from '/js/fold-motion.js';
 
 export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up'];
 const PLAN = /<plan>([\s\S]*?)<\/plan>/;
 const MARK = { completed: '✓', in_progress: '▸', pending: '○' };
+const FOLD_KEY = 'turnplan-folded';
+const folded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
+let seq = 0; // ids tying each checklist's title button to its list (aria-controls)
+// fold or open one checklist card: the title button says which (aria-expanded), CSS shows the one-line summary or the list
+function setFold(card, f) { card.classList.toggle('folded', f); card.querySelector('.tp-t')?.setAttribute('aria-expanded', String(!f)); }
+// the one-line summary of a folded checklist
+export function planSummary(p) {
+	const items = p?.items || [], done = items.filter((x) => x.status === 'completed').length, now = items.find((x) => x.status === 'in_progress');
+	if (!items.length) return p?.intro || 'Plan';
+	return `${done} of ${items.length} done${now ? ` · now: ${now.content}` : done === items.length ? '' : p?.intro ? ` · ${p.intro}` : ''}`;
+}
 
 // the list after a call, as the server computes it (lib/turntools.mjs nextPlan), for the call's input before its result arrives
 function merge(prev, { intro, items } = {}) {
@@ -30,11 +45,26 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		plan.spot.replaceWith(plan.el); plan.docked = false;
 		const d = dock(); if (d) d.hidden = !d.children.length;
 	};
+	// the card's parts are made once and filled in by paint(), so a keyboard user's focus on the title survives every update
+	const build = () => {
+		const id = `tplist-${++seq}`, el = h('div', { class: 'card turnplan', role: 'status', 'aria-live': 'polite' });
+		const nm = h('span', { class: 'tp-nm' }), n = h('small', { class: 'tp-n' }), sum = h('span', { class: 'tp-sum' }), list = h('ul', { class: 'todo', id });
+		const btn = h('button', { type: 'button', class: 'tp-t', 'aria-controls': id, title: 'Fold or open the checklist', onclick: (e) => {
+			e.preventDefault(); const f = !el.classList.contains('folded');
+			try { localStorage.setItem(FOLD_KEY, f ? '1' : '0'); } catch { /* private mode: this page only */ }
+			// keep the title under the finger: a card in the transcript changes the log's height above whatever is below it
+			const log = el.closest('#log'), top = btn.getBoundingClientRect().top;
+			for (const c of document.querySelectorAll('.card.turnplan')) setFold(c, f);
+			const d = btn.getBoundingClientRect().top - top; if (log && d) log.scrollTop += d;
+		} }, foldChev(), nm, sum, n);
+		el.append(h('div', { class: 'ct' }, btn), list); setFold(el, folded());
+		return { el, nm, n, sum, list, btn };
+	};
 	const paint = () => {
-		const p = plan.p || { intro: '', items: [] }, done = p.items.filter((x) => x.status === 'completed').length;
-		plan.el.replaceChildren(
-			h('div', { class: 'ct' }, h('span', null, p.intro || 'Plan'), p.items.length ? h('small', null, `${done} of ${p.items.length}`) : null),
-			h('ul', { class: 'todo' }, p.items.map((x) => h('li', { class: x.status }, h('span', { class: 'tm', 'aria-hidden': 'true' }, MARK[x.status]), h('span', { class: 'sr' }, `${x.status.replace('_', ' ')}: `), x.content))));
+		const p = plan.p || { intro: '', items: [] }, done = p.items.filter((x) => x.status === 'completed').length, c = plan.parts;
+		c.nm.textContent = p.intro || 'Plan'; c.n.textContent = p.items.length ? `${done} of ${p.items.length}` : '';
+		c.sum.textContent = planSummary(p); c.btn.title = p.intro ? `${p.intro} (fold or open the checklist)` : 'Fold or open the checklist';
+		c.list.replaceChildren(...p.items.map((x) => h('li', { class: x.status }, h('span', { class: 'tm', 'aria-hidden': 'true' }, MARK[x.status]), h('span', { class: 'sr' }, `${x.status.replace('_', ' ')}: `), x.content)));
 	};
 	const recap = ({ recap: text = '', ask = '', actions = [] } = {}) => {
 		const btns = (Array.isArray(actions) ? actions : []).slice(0, 3).map((a) => String(a)).filter(Boolean);
@@ -52,7 +82,8 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		use(b) {
 			if (b.name === 'mcp__build__update_plan') {
 				if (!plan) {
-					plan = { el: h('div', { class: 'card turnplan', role: 'status', 'aria-live': 'polite' }), spot: h('div', { class: 'planspot', hidden: true }), ids: new Set(), p: null, docked: false };
+					const parts = build();
+					plan = { el: parts.el, parts, spot: h('div', { class: 'planspot', hidden: true }), ids: new Set(), p: null, docked: false }; paint();
 					append(plan.spot); const d = dock();
 					if (live() && d) { d.replaceChildren(plan.el); d.hidden = false; plan.docked = true; } else plan.spot.replaceWith(plan.el);
 				}

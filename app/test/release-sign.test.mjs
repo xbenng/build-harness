@@ -115,7 +115,9 @@ test('install.ps1 has the functions the logic above mirrors, stays ASCII with CR
 	// the index and the checksum are read only through Get-Signed (no unsigned DownloadString left in the bootstrap)
 	assert.doesNotMatch(ps, /DownloadString\("\$(base|raw|url)/);
 	const pwsh = spawnSync('bash', ['-c', 'command -v pwsh'], { encoding: 'utf8' }).stdout.trim();
-	if (pwsh) { // PowerShell 7 here: run the real functions on a real signature
+	// PowerShell 7 here, on Windows: run the real functions on a real signature (CngKey / ECDsaCng are Windows-only: on Linux pwsh the key
+	// import returns nothing and every check is False, as on GitHub's ubuntu runners, 2026-12-19; platforms.yml runs install.ps1 on Windows)
+	if (pwsh && process.platform === 'win32') {
 		const d = tmp();
 		try {
 			const k = path.join(d, 'k.key'), pub = path.join(d, 'pub.pem'); execFileSync('openssl', ['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', k]); execFileSync('openssl', ['pkey', '-in', k, '-pubout', '-out', pub]);
@@ -187,26 +189,40 @@ test('compose refusal: folders named in .env are allowed (and only them); host-m
 });
 test('compose refusal: the compose files shipped in this repo pass (checked through the real docker compose config when docker is here)', () => {
 	const has = spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status === 0; if (!has) return;
-	const env = { PATH: process.env.PATH, HOME: '/home/u', XDG_RUNTIME_DIR: '/run/user/1000', BUILD_UID: '1000', BUILD_GID: '1000', BUILD_DATA_DIR: '/home/u/.local/state/build', BUILD_PROJECTS_DIR: '/home/u/projects', HOST_CLAUDE_PROJECTS: '/home/u/.claude/projects', BUILD_WIN_PROJECTS_DIR: 'C:/Users/u/code', BUILD_RUNNER_TOKEN: 'x', DOCKER_HOST: process.env.DOCKER_HOST || '' };
+	const env = { PATH: process.env.PATH, HOME: '/home/u', XDG_RUNTIME_DIR: '/run/user/1000', BUILD_HOME: '/home/u', BUILD_RUNTIME_DIR: '/run/user/1000', BUILD_UID: '1000', BUILD_GID: '1000', BUILD_DATA_DIR: '/home/u/.local/state/build', BUILD_PROJECTS_DIR: '/home/u/projects', HOST_CLAUDE_PROJECTS: '/home/u/.claude/projects', BUILD_WIN_PROJECTS_DIR: 'C:/Users/u/code', BUILD_RUNNER_TOKEN: 'x', DOCKER_HOST: process.env.DOCKER_HOST || '', ...(process.env.DOCKER_CONFIG ? { DOCKER_CONFIG: process.env.DOCKER_CONFIG } : {}) };
 	const envText = ['BUILD_DATA_DIR', 'BUILD_PROJECTS_DIR', 'HOST_CLAUDE_PROJECTS', 'BUILD_WIN_PROJECTS_DIR'].map((k) => `${k}=${env[k]}`).join('\n');
+	// our image as this tree's compose.yaml names it: ghcr.io/owner/build-app here, the owner's real name in the public export (the
+	// export rewrites the default; a fixed owner/build-app failed every compose there, GitHub runners 2026-12-19)
+	const own = /image: ghcr\.io\/\$\{GHCR_OWNER:-([^}]+)\}\/([A-Za-z0-9._-]+-app):/.exec(readFileSync(path.join(ROOT, 'compose.yaml'), 'utf8'));
+	assert.ok(own, 'compose.yaml names its app image as ghcr.io/${GHCR_OWNER:-owner}/NAME-app'); const ownImage = `ghcr.io/${own[1]}/${own[2]}:latest`;
 	for (const files of [['compose.yaml'], ['compose.yaml', 'compose.host.yaml'], ['compose.yaml', 'compose.history.yaml'], ['compose.yaml', 'compose.windows.yaml'], ['compose.yaml', 'compose.windows.yaml', 'compose.history-windows.yaml'], ['compose.yaml', 'compose.windows.yaml', 'compose.host-windows.yaml'], ['compose.yaml', 'compose.remote.yaml'], ['compose.yaml', 'compose.tailscale.yaml', 'compose.cloudflare.yaml']]) {
 		const r = spawnSync('docker', ['compose', '--project-directory', ROOT, '--profile', '*', ...files.flatMap((f) => ['-f', path.join(ROOT, f)]), 'config', '--format', 'json'], { encoding: 'utf8', env, maxBuffer: 1 << 26 });
 		assert.equal(r.status, 0, `${files.join('+')}: ${r.stderr}`);
 		const cfg = JSON.parse(r.stdout);
 		// the repo's sidecar files name a tag; a release bundle pins them by digest (release.sh pin_sidecars), which is what an updater sees
-		for (const sv of Object.values(cfg.services)) if (/^(tailscale|cloudflare)\//.test(sv.image)) { assert.match(checkCompose(cfg, { installDir: ROOT, envText, ownImage: 'ghcr.io/owner/build-app:latest' }).join(' '), /only pinned by digest/); sv.image += '@sha256:' + 'f'.repeat(64); }
-		assert.deepEqual(checkCompose(cfg, { installDir: ROOT, envText, ownImage: 'ghcr.io/owner/build-app:latest' }), [], files.join('+'));
+		for (const sv of Object.values(cfg.services)) if (/^(tailscale|cloudflare)\//.test(sv.image)) { assert.match(checkCompose(cfg, { installDir: ROOT, envText, ownImage }).join(' '), /only pinned by digest/); sv.image += '@sha256:' + 'f'.repeat(64); }
+		assert.deepEqual(checkCompose(cfg, { installDir: ROOT, envText, ownImage }), [], files.join('+'));
+	}
+});
+test('no compose file nests a required variable inside a default (${A:-${B:?}}): Docker Compose v2 refuses it even when A is set', () => {
+	for (const f of readdirSync(ROOT).filter((x) => /^compose.*\.ya?ml$/.test(x))) {
+		const bad = readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*#/.test(l) && /\$\{[A-Za-z_][A-Za-z0-9_]*:?-[^}]*\$\{[A-Za-z_][A-Za-z0-9_]*:?\?/.test(l));
+		assert.deepEqual(bad, [], f);
 	}
 });
 test('host mode: the updater\'s clean environment (HOME=/tmp, no XDG_RUNTIME_DIR) resolves the right folders from .env, and refuses without them', () => {
 	const has = spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status === 0; if (!has) return;
-	const base = { PATH: process.env.PATH, HOME: '/tmp', DOCKER_HOST: process.env.DOCKER_HOST || '', BUILD_UID: '1000', BUILD_GID: '1000', BUILD_DATA_DIR: '/home/u/d', BUILD_PROJECTS_DIR: '/home/u/p' };
+	const base = { PATH: process.env.PATH, HOME: '/tmp', DOCKER_HOST: process.env.DOCKER_HOST || '', ...(process.env.DOCKER_CONFIG ? { DOCKER_CONFIG: process.env.DOCKER_CONFIG } : {}), BUILD_UID: '1000', BUILD_GID: '1000', BUILD_DATA_DIR: '/home/u/d', BUILD_PROJECTS_DIR: '/home/u/p' };
 	const run = (env) => spawnSync('docker', ['compose', '--project-directory', ROOT, '-f', path.join(ROOT, 'compose.yaml'), '-f', path.join(ROOT, 'compose.host.yaml'), 'config', '--format', 'json'], { encoding: 'utf8', env, maxBuffer: 1 << 26 });
 	let r = run({ ...base, BUILD_HOME: '/home/u', BUILD_RUNTIME_DIR: '/run/user/1000' });
 	assert.equal(r.status, 0, r.stderr);
 	const b = JSON.parse(r.stdout).services.build;
 	assert.equal(b.environment.HOME, '/home/u');
 	assert.deepEqual(b.volumes.map((v) => v.source).sort(), ['/home/u/.claude', '/home/u/d', '/home/u/p', '/run/user/1000/build-runner']);
-	r = run(base);
+	// one missing at a time: with both missing, Docker Compose v2 names BUILD_HOME first and 5.x BUILD_RUNTIME_DIR (GitHub runners, 2026-12-19)
+	r = run({ ...base, BUILD_HOME: '/home/u' });
 	assert.notEqual(r.status, 0); assert.match(r.stderr, /BUILD_RUNTIME_DIR/);
+	r = run({ ...base, BUILD_RUNTIME_DIR: '/run/user/1000' });
+	assert.notEqual(r.status, 0); assert.match(r.stderr, /BUILD_HOME/);
+	r = run(base); assert.notEqual(r.status, 0, 'neither set');
 });

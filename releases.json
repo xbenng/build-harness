@@ -1,9 +1,118 @@
 {
   "channels": {
-    "edge": "2026.12.18-10",
+    "edge": "2026.12.19-3",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-3",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:f5b6b2e2dff4930a366bb57f94ba99379ad12d3d89d71d060477d1fe684c44b4",
+          "sizeBytes": 4033943189
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:db8431dc90c3f09dc9acb450b169820bcee3287a599a6640a81858e6bb5bcd21",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Chats: Claude Code updated to 2.1.352 (resumed sessions keep their earlier conversation, and long sessions' transcripts stop growing at every compaction)."
+      ]
+    },
+    {
+      "version": "2026.12.19-2",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:bf54f12a6507de11170d81c8372aa7656aa95a483a9115e8cd2340082e9dc9be",
+          "sizeBytes": 4029481910
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:335512962e1dd10ae5d81dcb79a643b035bd8ca14606525fce0aaa7b71837479",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Outbox test: the Undo case cannot lose the race on a slow runner (its hold is long, the check is that the timer is gone and a late fire sends nothing)",
+        "Remote PDF/picture viewer test: skips its poppler and vips parts where those tools are missing, instead of failing",
+        "GitHub unit runs: poppler installed as the app image has it, and the host-mode refusal test checks one missing variable at a time"
+      ]
+    },
+    {
+      "version": "2026.12.19-1",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2df4eb8b48c783cea2b26c728eb902bd9c1d05a4023115555eb2b464fe4199e5",
+          "sizeBytes": 4029481910
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:22c90a89c9a998d4ebf1002e5d59787c722a85531b660a3e25df06decc717bd2",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Files: A paired machine's files now open from anywhere (new tabs, pins, search), Settings → Machines has a Files button to browse it, and Word, Excel, PowerPoint and PDF files there preview like local ones.",
+        "Chats: The task checklist at the top of a turn now folds to one line (how many steps are done and the current one) with a tap on its title, and stays folded on that device until you open it.",
+        "Install: Host mode works with Docker Compose v2 (it refused to start there, asking for XDG_RUNTIME_DIR)."
+      ]
+    },
     {
       "version": "2026.12.18-10",
       "date": "2026-12-19",
