@@ -103,7 +103,10 @@ test('a saved pid is trusted only while it is our process: refused pids, command
 	assert.equal(await pidRuns(1, 'init'), false); assert.equal(await pidRuns(0, ''), false);
 	const mine = spawn('/bin/sh', ['-c', 'sleep 60 & wait', 'desktop-run.sh'], { detached: true, stdio: 'ignore' });
 	await new Promise((r) => mine.once('spawn', r));
-	assert.equal(await pidRuns(mine.pid, 'desktop-run.sh'), true);
+	// 'spawn' can come before the child's exec is done (its /proc cmdline is still node's): wait for the script's own command line, up to 2 s
+	// (it failed the release gate twice on a loaded box, 2026-12-18)
+	let runs = false; for (let i = 0; i < 40 && !(runs = await pidRuns(mine.pid, 'desktop-run.sh')); i++) await new Promise((r) => setTimeout(r, 50));
+	assert.equal(runs, true);
 	const st = await procStart(mine.pid); assert.ok(st);
 	assert.equal(await pidStarted(mine.pid, st), true); assert.equal(await pidStarted(mine.pid, String(Number(st) + 1)), false, 'another start time = a reused pid'); assert.equal(await pidStarted(mine.pid, null), false);
 	// a stale record: its socket exists and its pid is alive but is somebody else's group (not desktop-run.sh): not alive, and a stop leaves that group alone

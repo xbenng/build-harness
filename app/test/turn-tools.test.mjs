@@ -17,7 +17,7 @@ test('update_plan: a list replaces the plan, intro alone changes the line, advan
 });
 
 test('pull request URLs, checks and what counts as a change', () => {
-	assert.deepEqual(parsePrUrl('https://github.com/xbenng/build-harness/pull/1/files'), { owner: 'xbenng', repo: 'build-harness', number: 1, url: 'https://github.com/xbenng/build-harness/pull/1' });
+	assert.deepEqual(parsePrUrl('https://github.com/acme/build-harness/pull/1/files'), { owner: 'acme', repo: 'build-harness', number: 1, url: 'https://github.com/acme/build-harness/pull/1' });
 	assert.equal(parsePrUrl('https://example.com/a/b/pull/1'), null);
 	assert.equal(checksOf([]), null);
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'success' }, { status: 'in_progress' }]), 'running');
@@ -46,12 +46,12 @@ test('watch_pr: the first read sets the chip; later changes push and tell the ch
 	};
 	const w = new PrWatch({ chat, fetch, intervalMs: 3_600_000, log: () => {} });
 	try {
-		assert.match(await w.watch('c1', 'https://github.com/xbenng/build-harness/pull/1'), /Watching xbenng\/build-harness#1 \("Remote machines"\): open, checks running/);
+		assert.match(await w.watch('c1', 'https://github.com/acme/build-harness/pull/1'), /Watching acme\/build-harness#1 \("Remote machines"\): open, checks running/);
 		assert.deepEqual([sessions.c1.pr.state, sessions.c1.pr.checks, pushes.length], ['open', 'running', 0], 'the first read only sets the chip');
 		await w.poll('c1');
 		assert.ok(seen.slice(-2).every(([, inm]) => inm), 'nothing changed: asked with the ETags it had');
 		runs = [{ status: 'completed', conclusion: 'failure' }]; await w.poll('c1');
-		assert.deepEqual(pushes, ['PR #1 has failing checks']); assert.match(notes[0], /xbenng\/build-harness#1 \("Remote machines"\) has failing checks: https:\/\/github\.com\/xbenng\/build-harness\/pull\/1/);
+		assert.deepEqual(pushes, ['PR #1 has failing checks']); assert.match(notes[0], /acme\/build-harness#1 \("Remote machines"\) has failing checks: https:\/\/github\.com\/acme\/build-harness\/pull\/1/);
 		pr = { ...pr, state: 'closed', merged_at: '2026-12-19T12:00:00Z' }; await w.poll('c1');
 		assert.equal(pushes[1], 'PR #1 was merged'); assert.equal(sessions.c1.pr.state, 'merged');
 		assert.deepEqual(w.watching(), [], 'merged: no longer polled');

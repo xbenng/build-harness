@@ -491,7 +491,7 @@ test('the machine a profile\'s new chats start on: saved per profile, only a pai
 	assert.deepEqual(P.newMachines, {});
 });
 
-test('agent updates: the bundle id covers every listed file; a swap keeps only the new files; build sends its own and a checkout refuses', async () => {
+test('agent updates: the bundle id covers every listed file; a swap keeps only the new files; build sends its own and a checkout refuses', async (t) => {
 	const { readBundle, replaceBundle, idOf } = await import('../../agent/bundle-id.mjs');
 	const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 	const own = await readBundle(repo);
@@ -509,6 +509,9 @@ test('agent updates: the bundle id covers every listed file; a swap keeps only t
 		await assert.rejects(replaceBundle(root, [...changed, { path: '../evil.mjs', data: Buffer.from('x') }]), /outside its list/);
 	} finally { await fsp.rm(path.dirname(root), { recursive: true, force: true }); }
 	// build → agent over the channel: the test agent runs from this checkout, which it never overwrites
+	// ...only because a checkout has .git. Run from an export (pkg-check's export-tests, an unpacked release) there is none, and the agent
+	// would really update itself: it replaced the whole exported tree with its 17 files (2026-12-18, pkg-check of PRs #2-#4). Skipped there.
+	if (!(await fsp.stat(path.join(repo, '.git')).then(() => true, () => false))) { t.diagnostic('not a git checkout: the update over the channel would replace this tree; skipped'); return; }
 	const w = await world();
 	try {
 		const { AgentUpdater } = await import('../lib/agent-update.mjs');

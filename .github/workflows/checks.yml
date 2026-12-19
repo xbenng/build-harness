@@ -1,0 +1,56 @@
+# The unit suite (about 1,600 tests) on Linux x64 and arm64, and the installers' syntax, for every pull request and every release.
+# The fuller checks (browser smoke, performance, the Docker install, the privacy guard) run in the maintainer's own pipeline before a
+# release is published; see CONTRIBUTING.md. Actions are pinned by commit; the token is read-only.
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: tools the tests use (ffmpeg for meeting audio, ripgrep for search)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ripgrep
+      - run: npm ci --omit=dev --no-audit --no-fund
+        working-directory: app
+      - run: npm test
+        working-directory: app
+        env:
+          BOARD_NOTIFY: '0'
+          VOICE_NOTIFY: '0'
+          SHARE_NOTIFY: '0'
+  installers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shell scripts parse
+        run: git ls-files '*.sh' | while read -r f; do bash -n "$f" || exit 1; done
+      - name: install.ps1 parses (PowerShell 7) and is plain ASCII (Windows PowerShell 5.1 reads a file without a BOM as ANSI)
+        shell: pwsh
+        run: |
+          $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$e)
+          if ($e) { $e | ForEach-Object { Write-Error $_ }; exit 1 }
+          $b = [System.IO.File]::ReadAllBytes("$PWD/install.ps1"); if ($b | Where-Object { $_ -gt 127 }) { Write-Error 'install.ps1 has non-ASCII bytes'; exit 1 }

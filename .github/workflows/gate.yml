@@ -1,0 +1,88 @@
+# The release gate, the parts that need no private data: the same files the maintainer's release pipeline runs before it publishes
+# (scripts/pkg-check.sh there), here on GitHub-hosted Ubuntu for every pull request. A pull request is merged only when these pass,
+# with the unit suite and the installers' syntax in checks.yml. The privacy guard, performance and parity with the maintainer's own
+# install still run in that pipeline when the merge is released.
+#   pages        a throwaway instance (app/test/instance.sh): /, #/jobs, #/viz, /voice/ load with no page or console errors
+#   docker       install.sh --build on this checkout, then app/test/docker-smoke.sh: page, settings, claude, SDK, voice round trip, a job,
+#                the control socket, caps, a virtual desktop with Firefox and the Desktop view, remote VNC, an update on the running stack
+#   update-from  app/test/e2e-update-from.mjs: the published stable release, installed, takes this tree with its OWN updater
+# Actions are pinned by commit; the token is read-only; no secrets are used.
+name: release-gate
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pages:
+    name: 'release-gate: pages'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - name: headless Chromium for Playwright
+        run: npx playwright install --with-deps chromium-headless-shell
+        working-directory: app
+      - name: the pages load on a throwaway instance
+        run: |
+          eval "$(app/test/instance.sh start)"
+          trap 'app/test/instance.sh stop "$D" >/dev/null 2>&1' EXIT
+          node app/test/e2e-pages-load.mjs "$BASE" || { tail -40 "$D/server.log"; exit 1; }
+  docker:
+    name: 'release-gate: docker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: room for the images (about 13 GB built)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null; df -h / | tail -1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - name: headless Chromium for Playwright (the Desktop view check)
+        run: npx playwright install --with-deps chromium-headless-shell
+        working-directory: app
+      - name: install and smoke the stack
+        run: |
+          mkdir -p /tmp/gate
+          app/test/docker-smoke.sh "$PWD" --out /tmp/gate | tee /tmp/gate/result
+          grep -q '^PASS docker' /tmp/gate/result || { for f in /tmp/gate/*.log; do echo "== $f"; tail -60 "$f"; done; docker compose -p buildpkgcheck logs --tail 80 || true; exit 1; }
+  update-from:
+    name: 'release-gate: update-from'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: room for the published images and the candidate
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker image prune -af >/dev/null; df -h / | tail -1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: the published stable release updates itself to this tree
+        run: node app/test/e2e-update-from.mjs

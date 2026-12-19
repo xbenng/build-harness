@@ -9,7 +9,7 @@ import { identicon, identUrl, MARKS } from '/js/marks.js';
 import { discloseRow } from '/js/sheets.js';
 import { icon } from '/js/icons.js';
 import { wakeCards } from '/js/wake-marks.js';
-import { folderComplete, pickNewFolder } from '/js/folder-pick.js'; import { onRow, machineItems, machineFolders, machineComplete, machineLabel } from '/js/machine-pick.js';
+import { folderComplete, pickNewFolder } from '/js/folder-pick.js';
 export function initChatSheets(ctx) {
 const { thumbTiles, moveToSection, branchNav, moveChat, cancelMove, S, $app, $input, go, BD, CTRL, togglePinProject, MODES, PK, openSheet, closeSheet, optBtn, keyList, radioList, appSettingsSheet, archive, unarchive, contextView, followingBox,
 	loadBoard, loadSessions, markBox, messageActions, openTermHere, pickedModel, renameChat, sendText, setStatus, subagentSheet, taskOutputSheet, toggleMeeting, bellSheet, toggleFiles, deskSheet, popOut, fine, POPOUT, openViewer, togglePin, popTarget } = ctx;
@@ -75,7 +75,9 @@ function newChat() { $app.classList.remove('drawer-open'); thoughtSheet(S.accoun
 async function projectSheet(o) {
 	if (!o || o instanceof Event) o = {};
 	$app.classList.remove('drawer-open');
-	let projects, root, defaults, machines, machineProjects, newMachines; try { ({ projects, root, defaults = {}, machines = [], machineProjects = [], newMachines = {} } = await api('GET', '/api/projects')); } catch (e) { return fail(e); }
+	// js/machine-pick.js (paired machines' rows) loads with the list, not at boot: only this sheet uses it (perf watch 2026-12-18, +1 boot request)
+	let projects, root, defaults, machines, machineProjects, newMachines, MP; try { [{ projects, root, defaults = {}, machines = [], machineProjects = [], newMachines = {} }, MP] = await Promise.all([api('GET', '/api/projects'), import('/js/machine-pick.js')]); } catch (e) { return fail(e); }
+	const { onRow, machineItems, machineFolders, machineComplete, machineLabel } = MP;
 	let account = S.account || S.defaultAccount, machine = o.machine || newMachines[account] || 'local'; // paired machines (js/machine-pick.js): the profile's default machine first
 	const start = async (p) => { if (p.inert) return; try { const r = await api('POST', '/api/sessions', { cwd: p.path, account, ...(machine !== 'local' ? { machine } : p.create ? { create: true } : {}) }); if (o.text) try { localStorage.setItem(`draft:${r.id}`, o.text); } catch {} closeSheet(); await loadSessions(); go(`#/s/${r.id}`); setTimeout(() => $input.focus(), 250); } catch (e) { fail(e); } };
 	// Sean, 2026-09-30: with a project chip selected in the drawer, a new session goes straight into that project. "All" still asks.

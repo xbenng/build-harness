@@ -1,0 +1,40 @@
+# install.ps1 on real Windows, in Windows PowerShell 5.1 and PowerShell 7: it must parse, and a dry run must get as far as it can on a
+# runner (hosted Windows runners have no Docker Desktop, so the dry run is informational until that is sorted). After each release,
+# weekly, and by hand.
+name: platforms
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install.ps1 parses in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$e)
+          if ($e) { $e | ForEach-Object { Write-Error $_ }; exit 1 }
+          "PowerShell $($PSVersionTable.PSVersion): install.ps1 parses"
+      - name: install.ps1 parses in PowerShell 7
+        shell: pwsh
+        run: |
+          $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$e)
+          if ($e) { $e | ForEach-Object { Write-Error $_ }; exit 1 }
+          "PowerShell $($PSVersionTable.PSVersion): install.ps1 parses"
+      - name: install.ps1 -DryRun in Windows PowerShell 5.1 (informational)
+        continue-on-error: true
+        shell: powershell
+        run: .\install.ps1 -DryRun -Channel edge
+      - name: install.ps1 -DryRun in PowerShell 7 (informational)
+        continue-on-error: true
+        shell: pwsh
+        run: .\install.ps1 -DryRun -Channel edge

@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.18-8",
+    "edge": "2026.12.18-10",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.18-10",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.18-10",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2fdac9027b94c9c3416a92b440cd23c3db89a85b9fb29d07f4b69dbd4cc85cc6",
+          "sizeBytes": 4029461147
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.18-10",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:44f30fd12bcc1b7a81446b7d04da956a13ad8b6ce29ae7c7c04fa7753a70a7ba",
+          "sizeBytes": 2682101343
+        }
+      },
+      "changes": [
+        "Chats: Chats can run on other computers you pair, through an end-to-end encrypted relay (Remote machines, by Thomas Willson).",
+        "Chats: The Concierge knows which machines and projects there are; a project name it cannot find lists every machine's projects (by Thomas Willson).",
+        "Chats: Turn cards show a chat's plan and wrap-up, and a chat can watch a pull request and tell you when its checks change (by Thomas Willson)."
+      ]
+    },
     {
       "version": "2026.12.18-8",
       "date": "2026-12-19",
