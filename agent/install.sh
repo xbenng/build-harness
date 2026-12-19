@@ -8,6 +8,9 @@
 # `build-agent pair ...` and start it with `build-agent run` (or re-run this with --relay/--key).
 # Node: the agent needs 24.7 or newer (post-quantum keys in node:crypto). A node on PATH that new is used; otherwise the current
 # Node 24 build for this platform is downloaded from nodejs.org into the agent's folder and checked against nodejs.org's SHA-256 list.
+# On macOS it is always the agent's own: privacy permissions (Full Disk Access, Screen Recording) belong to one signed program at one
+# path, and Homebrew's node is another program after every upgrade, so they would lapse without a word.
+# Run again without --relay/--key (from a bundle, or ~/.local/share/build-agent/app/agent/install.sh) it keeps the pairing.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PREFIX=$HOME/.local/share/build-agent
@@ -21,7 +24,7 @@ while (($#)); do
 		--name) NAME=${2:?}; shift 2 ;;
 		--no-service) SERVICE=0; shift ;;
 		--prefix) PREFIX=${2:?}; shift 2 ;;
-		-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) die "unknown option $1" ;;
 	esac
 done
@@ -29,8 +32,8 @@ done
 [[ -n $RELAY && -z $KEY || -z $RELAY && -n $KEY ]] && die "--relay and --key go together"
 
 node_ok() { "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>24||(a===24&&b>=7)?0:1)' 2>/dev/null; }
-NODE=
-if command -v node >/dev/null && node_ok "$(command -v node)"; then NODE=$(command -v node)
+NODE= MAC=0; [[ $(uname -s) == Darwin ]] && MAC=1
+if ((!MAC)) && command -v node >/dev/null && node_ok "$(command -v node)"; then NODE=$(command -v node)
 elif [[ -x $PREFIX/node/bin/node ]] && node_ok "$PREFIX/node/bin/node"; then NODE=$PREFIX/node/bin/node
 else
 	case "$(uname -s)-$(uname -m)" in
@@ -55,7 +58,8 @@ echo "Node: $NODE ($("$NODE" --version))"
 
 # the agent's files, replaced as a whole (its state is elsewhere: ~/.config/build-agent or ~/Library/Application Support/build-agent)
 mkdir -p "$PREFIX/app"
-for d in agent app runner; do rm -rf "$PREFIX/app/$d"; cp -R "$HERE/$d" "$PREFIX/app/$d"; done
+# (run from the install itself, they are in place already)
+[[ $HERE == "$(cd "$PREFIX/app" && pwd)" ]] || for d in agent app runner; do rm -rf "$PREFIX/app/$d"; cp -R "$HERE/$d" "$PREFIX/app/$d"; done
 mkdir -p "$BIN_DIR"
 cat > "$BIN_DIR/build-agent" <<EOF
 #!/bin/sh
@@ -68,7 +72,7 @@ case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Note: $BIN_DIR is not on PATH; add
 if [[ -n $RELAY ]]; then "$BIN_DIR/build-agent" pair --relay "$RELAY" --key "$KEY" ${NAME:+--name "$NAME"}; fi
 
 if ((SERVICE)); then
-	if [[ $(uname -s) == Darwin ]]; then
+	if ((MAC)); then
 		PLIST=$HOME/Library/LaunchAgents/dev.build.agent.plist
 		mkdir -p "$(dirname "$PLIST")" "$HOME/Library/Logs"
 		cat > "$PLIST" <<EOF
@@ -83,9 +87,26 @@ if ((SERVICE)); then
 	<key>StandardErrorPath</key><string>$HOME/Library/Logs/build-agent.log</string>
 </dict></plist>
 EOF
-		launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
-		launchctl bootstrap "gui/$(id -u)" "$PLIST"
+		# In a session of its own: run from a chat on this Mac, this script ends with the old agent, and the new one must still start.
+		# bootstrap fails while launchd is still putting the old one away, so it is tried for 30 s.
+		rm -f "$PREFIX/.restarted"
+		"$NODE" -e 'require("child_process").spawn("/bin/sh", ["-c", process.argv[1], "sh", ...process.argv.slice(2)], { detached: true, stdio: "ignore" }).unref()' \
+			'launchctl bootout "$1/dev.build.agent"; i=0; while [ $i -lt 30 ]; do launchctl bootstrap "$1" "$2" && { : > "$3"; exit 0; }; i=$((i+1)); sleep 1; done; exit 1' \
+			"gui/$(id -u)" "$PLIST" "$PREFIX/.restarted"
+		for _ in $(seq 35); do [[ -f $PREFIX/.restarted ]] && break; sleep 1; done
+		[[ -f $PREFIX/.restarted ]] || die "launchd did not start the agent; try: launchctl bootstrap gui/$(id -u) $PLIST"
+		rm -f "$PREFIX/.restarted"
 		echo "Started at login (launchd: dev.build.agent); log: ~/Library/Logs/build-agent.log"
+		cat <<EOF
+
+Desktop, Documents, Downloads, iCloud Drive and network volumes: macOS asks on this Mac's screen before the agent or a chat here may
+open them, and whatever asked waits until someone answers. Settle it once, either way:
+  - "Don't Allow" on the prompts: those folders stay closed to build, and it is told so at once.
+  - Full Disk Access, if chats here should work in them: System Settings > Privacy & Security > Full Disk Access > + > Cmd-Shift-G >
+      $NODE
+    then: launchctl kickstart -k gui/$(id -u)/dev.build.agent
+    It lets the agent and every chat on this Mac read all your files, Mail and Messages included.
+EOF
 	elif [[ ! -d /run/systemd/system ]] || ! systemctl --user show-environment >/dev/null 2>&1; then # not booted with systemd (sd_booted), or no user manager; a container's stand-in systemctl may still exit 0
 		# no systemd user manager (a container, a devcontainer, WSL without systemd): `build-agent service` supervises and restarts
 		# the agent itself (after an error or an update) and logs to agent.log in its state folder; started now, detached. Nothing

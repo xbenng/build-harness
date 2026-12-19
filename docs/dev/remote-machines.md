@@ -226,6 +226,18 @@ task that fails to start; it logs to `%APPDATA%\build-agent\agent.log`). While a
 running from a git checkout refuses (update it with git); one too old to report an id needs one manual update.
 `MESH_AGENT_UPDATE=0` turns it off. Nothing new is trusted: build can already run any command on a paired machine.
 
+## macOS permissions
+
+macOS ties privacy permissions to one signed program at one path, and a chat's `claude` counts as the agent's. So on a Mac the
+installer always uses the agent's own Node (nodejs.org's signed build in `~/.local/share/build-agent/node`), never one on PATH:
+Homebrew's is another program after every upgrade. Running `agent/install.sh` again without `--relay`/`--key` moves an older install
+over and keeps its pairing; it may be run from a chat on that Mac (the restart has a session of its own).
+
+Opening Desktop, Documents, Downloads, iCloud Drive or a network volume asks on the Mac's screen, and the read waits for the answer.
+Four waiting reads are all of Node's file threads: the agent then answers nothing that touches a file (`Machines.suspect` shows such a
+machine offline). Either answer "Don't Allow", or give that Node Full Disk Access, which lets every chat on the Mac read all files.
+Nothing in build may list folders on a machine that nobody asked to see.
+
 ## Windows agents
 
 In scope from milestone 1; the agent's tests run on all three platforms. What differs:

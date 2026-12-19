@@ -3518,6 +3518,10 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .mach-warn { color: var(--warn); }
 .kv .ol .mach-login { display: block; }
 .kv .ol .mach-login.bad { color: var(--bad); }
+.mach-mac { margin: var(--sp-2) 0; font-size: var(--fs-13); color: var(--muted); }
+@media (max-width: 899px) { #machines-box > .kv { flex-wrap: wrap; } #machines-box > .kv > .ol { flex: 1 1 100%; } } /* four buttons left its name a sliver on a phone */
+.mach-mac summary { cursor: pointer; padding: var(--sp-1) 0; }
+.mach-mac p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
 .tag.foreigntag { border-style: dashed; color: var(--warn); }
 /* The turn's checklist and recap cards (js/turn-cards.js; lib/turntools.mjs update_plan / wrap_up) */
 .card.turnplan .ct, .card.recap .ct { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
