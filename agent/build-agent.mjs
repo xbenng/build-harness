@@ -20,6 +20,7 @@ import { promises as fsp, openSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDir, pair, readState, AgentLoop, AGENT_VERSION } from './agent.mjs';
 import { serve, resetProcs } from './handlers.mjs';
+import { stopAll as stopDesks } from './desktop.mjs';
 import { fingerprint } from '../app/lib/mesh/keys.mjs';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -77,7 +78,7 @@ async function main(argv) {
 		loop.on('unlink', () => log('build server disconnected'));
 		loop.on('log', (l) => log(l));
 		const revoked = new Promise((r) => loop.once('revoked', (why) => { log(`stopping: ${why}`); r(0); })); // exit 0: every service setup (systemd on-failure, launchd SuccessfulExit=false, the task's restart-on-failure) leaves it stopped
-		const stop = () => { log('stopping'); loop.stop(); resetProcs(); setTimeout(() => process.exit(0), 300).unref(); };
+		const stop = () => { log('stopping'); loop.stop(); resetProcs(); stopDesks(); setTimeout(() => process.exit(0), 300).unref(); };
 		process.on('SIGTERM', stop); process.on('SIGINT', stop);
 		log(`build-agent ${AGENT_VERSION} for ${loop.state.name} (${loop.state.machine}), relay ${loop.state.relay}`);
 		loop.start();

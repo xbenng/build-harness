@@ -13,7 +13,7 @@ import { remoteSheet } from '/desktop/remote.js';
 import { paintPublic } from '/desktop/public-watch.js';
 import { initShare } from '/desktop/share.js';
 import { initFollow } from '/desktop/follow.js';
-import { initMouseZoom } from '/desktop/zoom.js';
+import { initMouseZoom } from '/desktop/zoom.js'; import { shotView } from '/desktop/shot-view.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs, ...kids) => {
@@ -158,7 +158,7 @@ async function attach(display) { try { const j = await api('POST', '/api/desktop
 // a drag in progress is released first, while the connection still takes input. keep: the stream is coming back to this same
 // desktop (the page went to the background, the frame hid), so its last picture stays up meanwhile (stale*, below)
 function disconnect(keep = false) {
-	endGesture(); soundStop(); share.leave();
+	endGesture(); soundStop(); share.leave(); D.shots?.stop(); D.shots = null;
 	const r = D.rfb, el = D.rfbEl, drew = drawn(); D.rfb = null; D.rfbEl = null; D.rfbAt = 0;
 	if (r) { try { r.disconnect(); } catch {} }
 	if (!keep) staleDrop();
@@ -180,7 +180,7 @@ function staleKeep(el, id) {
 }
 function staleDrop() { clearTimeout(STALE.t); STALE.el?.remove(); STALE.el = null; STALE.id = null; }
 async function connect(id) {
-	const d = D.list.find((x) => x.id === id); if (!d) return;
+	const d = D.list.find((x) => x.id === id); if (!d) return; if (d.vnc === false) { if (D.shots?.id === id) return; disconnect(); staleDrop(); document.querySelector('#screen > .empty')?.remove(); const v = shotView({ id, d, el: $('screen'), api, control: () => D.control, note }); D.shots = { id, stop: v.stop }; D.control = sessionStorage.getItem(`desk-ctl-${id}`) === '1'; paint(); return; } // a machine desktop with no VNC server there: screenshots (shot-view.js)
 	const token = D.connecting = {};
 	let t;
 	try { t = await api('POST', `/api/desktop/${id}/ticket`); }
@@ -229,6 +229,7 @@ async function connect(id) {
 		if (first && document.visibilityState === 'visible') { D.nextTry = 0; load(); return; }
 		if (document.visibilityState === 'visible') note(e.detail?.clean ? 'Disconnected' : `Connection lost, retrying in ${Math.round(wait / 1000)} s…`, wait);
 	});
+	rfb.addEventListener('credentialsrequired', () => { const k = `desk-pw-${id}`, p = sessionStorage.getItem(k) || prompt(`${d.display || id} asks for its VNC password (macOS: the Screen Sharing password)`); if (p) { sessionStorage.setItem(k, p); rfb.sendCredentials({ password: p }); } else rfb.disconnect(); }); rfb.addEventListener('securityfailure', () => { sessionStorage.removeItem(`desk-pw-${id}`); note('The VNC password was refused.', 5000); });
 	rfb.addEventListener('clipboard', (e) => { const t = e.detail?.text || ''; if (t && t !== D.remoteClip) clipToast(t); D.remoteClip = t; });
 	paint();
 }

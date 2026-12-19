@@ -670,7 +670,7 @@ const onUpgrade = async (req, socket, head) => {
 		let url; try { url = new URL(req.url, 'http://x'); } catch { return wsRefuse(socket, 400, 'bad URL'); }
 		if (badHost) { console.warn(`[denied host] ${String(req.headers.host).slice(0, 80)} WS ${url.pathname}`); return wsRefuse(socket, 403, badHost); }
 		if (!who.ok) { console.warn(`[denied] ${who.ip} WS ${url.pathname}`); return wsRefuse(socket, 403, `This device (${who.ip}) is not on the list for ${PUBLIC_ORIGIN}.`); }
-		const m = /^\/api\/desktop\/(\d{1,4}|t-[a-z0-9._-]{1,40})\/(ws|audio)$/.exec(url.pathname); // the picture (RFB) or the sound (raw PCM); t-<name>: a tunnel machine
+		const m = /^\/api\/desktop\/(\d{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?)\/(ws|audio)$/.exec(url.pathname); // the picture (RFB) or the sound (raw PCM); t-<name>: a tunnel machine
 		if (!m) return wsRefuse(socket, 404, 'no such socket');
 		const origin = req.headers.origin;
 		if (who.remote ? !RA.wsOk(req, who) : origin ? !ORIGINS.has(origin) : !who.local) { console.warn(`[denied origin] ${origin} WS ${url.pathname}`); return wsRefuse(socket, 403, 'cross-site request refused'); }

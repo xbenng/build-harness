@@ -25,7 +25,7 @@ import { sweepRam } from './secrets.mjs';
 import { deskDrivers, err, clampInt, run, DESK_SLICE } from './desktop-drivers.mjs';
 export { keyOk, DESK_SLICE, FIT_MAX_SIDE, FIT_MAX_AREA, X_ONLY } from './desktop-drivers.mjs';
 
-export const ID_RE = /^([0-9]{1,4}|t-[a-z0-9._-]{1,40})$/; // a display number, or t-<name> for a tunnel machine
+export const ID_RE = /^([0-9]{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?)$/; // a display number, t-<name> for a tunnel machine, m-<machine>[.<N>] for a paired machine's screen or virtual desktop (lib/machine-desk.mjs)
 // MemAvailable from /proc/meminfo, in bytes (null where there is none)
 export const memAvailable = async () => { const m = /^MemAvailable:\s+(\d+) kB/m.exec(await fs.readFile('/proc/meminfo', 'utf8').catch(() => '')); return m ? Number(m[1]) * 1024 : null; };
 // Is there a systemd user manager? Only a clear "no" counts as none: no systemctl at all, "offline", or an empty reply (no bus). A probe

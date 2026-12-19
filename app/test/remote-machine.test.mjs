@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import http from 'node:http';
 import { promises as fsp } from 'node:fs';
@@ -611,4 +612,40 @@ test('agent updates: the bundle id covers every listed file; a swap keeps only t
 		await same.onLink(w.st.machine); assert.equal(same.state.get(w.st.machine), 'current'); same.stop();
 		await fsp.rm(fake, { recursive: true, force: true });
 	} finally { await w.done(); }
+});
+
+/* ---------- desktops on machines (agent/desktop.mjs, lib/machine-desk.mjs) ---------- */
+test('machine desktops: the action language is checked the same as on the build host', async () => {
+	const { normalize } = await import('../../agent/desktop.mjs');
+	assert.deepEqual(normalize([{ click: [1, 2], button: 'right', double: true }, { type: 'hi' }, { key: 'ctrl+l' }, { scroll: 'down', at: [3, 4] }, { wait: 99999 }]).map((x) => x.k), ['click', 'type', 'key', 'scroll', 'wait']);
+	assert.throws(() => normalize([]), /non-empty/); assert.throws(() => normalize([{ click: [1] }]), /click needs/);
+	assert.throws(() => normalize([{ key: 'ctrl+l; rm -rf /' }]), /key names/); assert.throws(() => normalize([{ fly: true }]), /unknown action/);
+	assert.throws(() => normalize(Array(101).fill({ wait: 1 })), /at most 100/);
+});
+
+const HAS_XVNC = !WIN && (await import('node:child_process')).spawnSync('which', ['Xvnc']).status === 0;
+test('machine desktops: a virtual desktop on a Linux machine starts, is listed, takes screenshots and actions, streams VNC, and stops', { skip: !HAS_XVNC && 'needs TigerVNC (Xvnc), xauth, xdotool and ffmpeg' }, async () => {
+	const w = await world();
+	const { machineDriver } = await import('../lib/machine-desk.mjs');
+	const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'mdesk-'));
+	const D = { recs: new Map(), dir, sock: (id) => path.join(dir, `${id}.sock`), changed() {}, touch() {}, pubViewers: new Map(), paired: () => w.chat.paired };
+	const drv = machineDriver(D);
+	let rec;
+	try {
+		rec = await drv.start(w.st.machine, { width: 640, height: 480, session: 'chat-1' });
+		assert.match(rec.id, new RegExp(`^m-${w.st.machine}\\.3\\d\\d$`)); assert.equal(rec.virtual, true); assert.match(rec.env.DISPLAY, /^:3\d\d$/);
+		await drv.sync();
+		assert.ok(D.recs.has(rec.id), 'the agent lists it'); assert.equal(drv.caps(rec).stop, 'end'); assert.equal(drv.pub(rec).vnc, true);
+		const jpg = await drv.shot(rec, {});
+		assert.deepEqual([jpg[0], jpg[1]], [0xff, 0xd8], 'a JPEG'); assert.deepEqual([rec.width, rec.height], [640, 480]);
+		const small = await drv.shot(rec, { width: 320 }); assert.ok(small.length < jpg.length || small.length > 0);
+		const done = await drv.act(rec, [{ move: [10, 10] }, { click: [20, 20] }, { type: 'hi' }, { key: 'Return' }, { scroll: 'down', amount: 1 }], { shot: true });
+		assert.deepEqual(done.slice(0, 5), ['moved to 10,10', 'clicked 20,20', 'typed 2 characters', 'pressed Return', 'scrolled down 1']); assert.ok(done.picture?.length);
+		await drv.ensure(rec);
+		const hello = await new Promise((res, rej) => { const s = net.connect(D.sock(rec.id)); s.once('data', (b) => { res(b.toString('latin1')); s.destroy(); }); s.once('error', rej); setTimeout(() => rej(new Error('no RFB greeting')), 5000); });
+		assert.match(hello, /^RFB 003\.00\d\n/, 'the live view reaches the desktop\'s VNC server through the channel');
+		await drv.kill(rec); await drv.gone(rec); D.recs.delete(rec.id);
+		await drv.sync(); assert.ok(!D.recs.has(rec.id), 'stopped on the machine: no longer listed');
+		rec = null;
+	} finally { if (rec) { await drv.kill(rec).catch(() => {}); await drv.gone(rec).catch(() => {}); } await w.done(); await fsp.rm(dir, { recursive: true, force: true }); }
 });

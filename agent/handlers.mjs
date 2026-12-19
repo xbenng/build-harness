@@ -24,6 +24,7 @@
 //   agent.update {id, files}        { ok } | { busy } | { error }: build sends its own copy of the agent's files (agent/FILES) when this
 //                                   agent's bundle id differs; written beside the install, swapped in, then the agent exits with
 //                                   UPDATE_EXIT so its service starts the new code. Refused while a claude process runs here (busy).
+//   desk.caps / desk.list / desk.start / desk.stop / desk.shot / desk.act, stream desk.vnc: this machine's desktops (desktop.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -42,6 +43,7 @@ import { promises as fsp, createReadStream, createWriteStream } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
 import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
 import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
+import * as desk from './desktop.mjs';
 import { servePty } from './pty.mjs';
 
 export const READ_MAX = 4 << 20;
@@ -297,6 +299,21 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
 	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
+	// desktops (desktop.mjs): what build's machine desktop driver (app/lib/machine-desk.mjs) calls
+	mux.handle('desk.caps', () => desk.caps());
+	mux.handle('desk.list', () => desk.list());
+	mux.handle('desk.start', (p) => desk.start(p || {}));
+	mux.handle('desk.stop', (p) => desk.stop(p || {}));
+	mux.handle('desk.shot', (p) => desk.shot(p || {}));
+	mux.handle('desk.act', (p) => desk.act(p || {}));
+	mux.onStream('desk.vnc', async (stream, header) => {
+		let up = null;
+		try { up = await desk.vncSocket(String(header?.id || 'screen')); } catch (e) { stream.reset(e.message); return; }
+		if (!up) { stream.reset('no VNC server for this desktop: build shows screenshots'); return; }
+		up.on('data', (b) => stream.write(b)); stream.on('data', (b) => up.write(b)); // as build's streamSocket: the channel has no backpressure event
+		const end = () => { try { up.destroy(); } catch {} try { stream.end(); } catch {} };
+		up.once('close', end); up.once('error', end); stream.once('end', end); stream.once('close', end);
+	});
 	mux.handle('agent.update', async ({ id, files }) => {
 		if (procs.byKey.size) return { busy: true }; // a chat is running here: build asks again later
 		if (await fsp.stat(path.join(APP_ROOT, '.git')).then(() => true, () => false)) return { error: 'this agent runs from a development checkout: update it with git' };

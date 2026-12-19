@@ -12,7 +12,7 @@ import { deskShotConfig } from './config.mjs';
 // later in the text can pose as it); the page's DESK_SHOT in js/desk-host.js is the same pattern
 export const SHOT_RE = /^Picture saved: (\/[^\n]*\.jpg)(?:\n|$)/;
 const AGE_MS = 2 * 86400_000, SWEEP_MS = 3600_000; // /tmp is RAM here: pictures older than 2 days go, from every desktop's folder, at most hourly
-const SAFE_ID = /^(?:[0-9]{1,4}|t-[a-z0-9._-]{1,40})$/; // lib/desktop.mjs ID_RE: a display number or t-<name>
+const SAFE_ID = /^(?:[0-9]{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?)$/; // lib/desktop.mjs ID_RE: a display number or t-<name>
 const z = (n, w = 2) => String(n).padStart(w, '0');
 const stamp = (d) => `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}-${z(d.getMilliseconds(), 3)}`; // local time: 20261205-183012-345
 

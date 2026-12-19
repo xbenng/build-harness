@@ -7,9 +7,9 @@
 //     the chat's own token (lib/ctl-tokens.mjs), `ctl: 'never'` routes refused.
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { Duplex } from 'node:stream';
 import { machinesConfig } from './config.mjs';
 import { MachineProjects, newMachineFor } from './machine-projects.mjs';
+import { streamSocket } from './stream-socket.mjs';
 import { AgentUpdater, agentDownload } from './agent-update.mjs';
 import { whereNote } from './concierge-map.mjs';
 import { Machines } from './machines.mjs';
@@ -17,19 +17,7 @@ import { RemoteMachines } from './remote-machine.mjs';
 import { openDoor } from './ctl-tokens.mjs';
 
 // A mux stream as the socket an http.Server expects
-export function streamSocket(s) {
-	const sock = new Duplex({
-		read() {},
-		write(chunk, _enc, cb) { s.write(chunk); cb(); },
-		final(cb) { s.end(); cb(); },
-		destroy(err, cb) { if (!s.closed) s.reset(err?.message || 'closed'); cb(err); }
-	});
-	Object.assign(sock, { remoteAddress: 'machine', remotePort: 0, encrypted: false, setTimeout() { return sock; }, setNoDelay() { return sock; }, setKeepAlive() { return sock; } });
-	s.on('data', (d) => sock.push(d));
-	s.on('end', () => sock.push(null));
-	s.on('close', () => sock.destroy());
-	return sock;
-}
+export { streamSocket }; // lib/stream-socket.mjs
 
 export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, profiles, prefs = async () => ({}) }) { // env: tests only (unset = lib/config.mjs reads the real one)
 	const cfg = machinesConfig(env, DATA);
@@ -45,6 +33,7 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });
 	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
 	chat.whereNote = whereNote(chat); // the concierge's map of machines and projects, on his messages when it changed
+	const desks = chat.desktops; if (desks?.drivers?.machine) { desks.paired = () => remotes; desks.drivers.machine.loop(); machines.on('presence', () => void desks.drivers.machine.sync().catch(() => {})); } // machines' desktops (lib/machine-desk.mjs)
 	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message));
 	return { machines, door, ready };
 }
