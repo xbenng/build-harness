@@ -9,7 +9,7 @@
 import RFB from '/desktop/novnc/core/rfb.js';
 import KeyTable from '/desktop/novnc/core/input/keysym.js';
 import keysyms from '/desktop/novnc/core/input/keysymdef.js';
-import { remoteSheet } from '/desktop/remote.js';
+import { remoteSheet, connect as connectHost } from '/desktop/remote.js';
 import { paintPublic } from '/desktop/public-watch.js';
 import { initShare } from '/desktop/share.js';
 import { initFollow } from '/desktop/follow.js';
@@ -180,7 +180,7 @@ function staleKeep(el, id) {
 }
 function staleDrop() { clearTimeout(STALE.t); STALE.el?.remove(); STALE.el = null; STALE.id = null; }
 async function connect(id) {
-	const d = D.list.find((x) => x.id === id); if (!d) return; if (d.vnc === false) { if (D.shots?.id === id) return; disconnect(); staleDrop(); document.querySelector('#screen > .empty')?.remove(); const v = shotView({ id, d, el: $('screen'), api, control: () => D.control, note }); D.shots = { id, stop: v.stop }; D.control = sessionStorage.getItem(`desk-ctl-${id}`) === '1'; paint(); return; } // a machine desktop with no VNC server there: screenshots (shot-view.js)
+	const d = D.list.find((x) => x.id === id); if (!d) return; if (d.vnc === false) { if (D.shots?.id === id) return; disconnect(); staleDrop(); document.querySelector('#screen > .empty')?.remove(); const v = shotView({ id, d, el: $('screen'), api, control: () => D.control, note, rdp: d.machine?.rdp ? () => connectHost({ h, api, sheet, note, open, load }, { name: d.machine.id }) : null }); D.shots = { id, stop: v.stop }; D.control = sessionStorage.getItem(`desk-ctl-${id}`) === '1'; paint(); return; } // a machine desktop with no VNC server there: screenshots (shot-view.js)
 	const token = D.connecting = {};
 	let t;
 	try { t = await api('POST', `/api/desktop/${id}/ticket`); }

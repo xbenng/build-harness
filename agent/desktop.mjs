@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const PLAT = process.platform;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RUN_SH = path.join(HERE, '..', 'app', 'lib', 'desktop-run.sh');
-const VNC_PORT = Number(process.env.BUILD_AGENT_VNC_PORT || 5900);
+const VNC_PORT = Number(process.env.BUILD_AGENT_VNC_PORT || 5900), RDP_PORT = 3389; // RDP: Windows' own Remote Desktop, which build connects to through desk.tcp
 const FIRST_DISPLAY = 300, MAX_ACTIONS = 100;
 const err = (msg) => Object.assign(new Error(msg), { status: 400 });
 const clamp = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -45,7 +45,7 @@ export async function caps() {
 	}
 	const vnc = await portOpen(VNC_PORT);
 	if (PLAT === 'darwin') return { os: PLAT, virtual: false, screen: true, vncScreen: vnc, missing: vnc ? [] : ['Screen Sharing (for the live view)'], hint: 'allow Screen Recording and Accessibility for this agent\'s node in System Settings → Privacy & Security; turn on Screen Sharing for a smooth live view' };
-	if (PLAT === 'win32') return { os: PLAT, virtual: false, screen: true, vncScreen: vnc, missing: vnc ? [] : ['a VNC server on 127.0.0.1:' + VNC_PORT + ' (for a smooth live view)'], hint: vnc ? '' : 'install a VNC server (e.g. winget install GlavSoft.TightVNC) for a smooth live view; without one build shows screenshots' };
+	if (PLAT === 'win32') { const rdp = await portOpen(RDP_PORT); return { os: PLAT, virtual: false, screen: true, vncScreen: vnc, rdp, user: os.userInfo().username, missing: vnc ? [] : ['a VNC server on 127.0.0.1:' + VNC_PORT + ' (for a smooth live view)'], hint: vnc ? '' : 'install a VNC server (e.g. winget install GlavSoft.TightVNC) for a smooth live view; without one build shows screenshots' }; }
 	return { os: PLAT, virtual: false, screen: false, vncScreen: false, missing: [], hint: 'desktops are not supported on this system' };
 }
 
@@ -178,6 +178,12 @@ export async function act({ id = 'screen', actions } = {}) {
 
 // ---------- live view ----------
 // a Duplex-like socket to this desktop's RFB, or null (none here: build shows screenshots instead)
+// RDP: a connection to this Windows machine's own Remote Desktop (only that port; build's RDP client is at the other end)
+export async function rdpSocket() {
+	if (PLAT !== 'win32') throw err('RDP is for Windows machines');
+	if (!(await portOpen(RDP_PORT))) throw err('Remote Desktop is not on here (Settings → System → Remote Desktop; Windows Pro or higher)');
+	return net.connect({ port: RDP_PORT, host: '127.0.0.1' });
+}
 export async function vncSocket(id) {
 	if (!known(id)) throw err('no such desktop on this machine');
 	if (id !== 'screen') return net.connect(virt.get(String(id)).sock);

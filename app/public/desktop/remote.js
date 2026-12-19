@@ -40,7 +40,7 @@ async function test(ctx, x, btn) {
 	catch (e) { ctx.note(e.message, 6000); btn.disabled = false; btn.textContent = was; }
 }
 
-async function connect(ctx, x, close) {
+export async function connect(ctx, x, close = () => {}) { // also the RDP button on a Windows machine's screenshots (shot-view.js)
 	ctx.note(`Connecting to ${x.name}…`, 0);
 	try {
 		const r = await ctx.api('POST', `/api/remote/${x.name}/connect`, {}, 60_000);

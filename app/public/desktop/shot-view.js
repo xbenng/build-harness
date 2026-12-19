@@ -7,11 +7,13 @@ const SPECIAL = { Enter: 'Return', Backspace: 'BackSpace', Tab: 'Tab', Escape: '
 
 // id, d: the desktop (its list row: width, height in its own coordinates); el: #screen; api(method, url, body); control(): input
 // allowed; note(text, ms): the page's status line. Returns { stop() }.
-export function shotView({ id, d, el, api, control, note }) {
+export function shotView({ id, d, el, api, control, note, rdp = null }) { // rdp(): open it over Windows' Remote Desktop instead (remote.js connect)
 	const img = document.createElement('img');
 	img.className = 'shotview'; img.alt = `${d.display || id}, refreshed a few times a second`; img.tabIndex = 0; img.draggable = false;
 	el.append(img);
-	note('No VNC server on that machine: showing screenshots (a few a second).', 6000);
+	const btn = rdp ? Object.assign(document.createElement('button'), { type: 'button', className: 'btn shotview-rdp', textContent: 'Open over RDP', title: 'A smooth view with full control through Windows\' Remote Desktop. The PC\'s own screen locks while you are connected.', onclick: () => rdp() }) : null;
+	if (btn) el.append(btn);
+	note(rdp ? 'Showing screenshots (a few a second). Open over RDP for a smooth view; the PC\'s own screen locks meanwhile.' : 'No VNC server on that machine: showing screenshots (a few a second).', 6000);
 	let live = true, timer = null, url = null;
 	const tick = async () => {
 		if (!live) return;
@@ -37,5 +39,5 @@ export function shotView({ id, d, el, api, control, note }) {
 		else if (e.key.length === 1) { e.preventDefault(); act([mods.length ? { key: [...mods, /^[A-Za-z0-9]$/.test(e.key) ? e.key.toLowerCase() : e.key].join('+') } : { type: e.key }]); }
 	});
 	tick();
-	return { stop() { live = false; clearTimeout(timer); img.remove(); if (url) URL.revokeObjectURL(url); } };
+	return { stop() { live = false; clearTimeout(timer); img.remove(); btn?.remove(); if (url) URL.revokeObjectURL(url); } };
 }

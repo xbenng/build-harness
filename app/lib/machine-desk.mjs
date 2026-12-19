@@ -21,7 +21,7 @@ export function machineDriver(D) {
 		shared: true, local: false,
 		caps: (r) => ({ stop: r.virtual ? 'end' : false, resize: false, audio: false, upload: false, shell: false, thumb: true, link: true, vnc: Boolean(r.vnc) }),
 		pub: (r) => ({ id: r.id, display: `${r.machineName} ${r.virtual ? `:${r.agentId}` : 'screen'}`, kind: 'machine', label: r.label || null, session: r.session || null, by: r.by || 'user', created: r.created, width: r.width || null, height: r.height || null, audio: false,
-			vnc: Boolean(r.vnc), machine: { id: r.machineId, name: r.machineName, os: r.os || null, virtual: Boolean(r.virtual), hint: r.hint || '' } }),
+			vnc: Boolean(r.vnc), machine: { id: r.machineId, name: r.machineName, os: r.os || null, virtual: Boolean(r.virtual), hint: r.hint || '', rdp: Boolean(r.rdp) } }),
 		alive: async (r) => Boolean(D.paired?.()?.get(r.machineId)?.online),
 		refuseStop(r) { if (!r.virtual) throw err(400, `${r.machineName}'s screen is its real display: it is not build's to stop`); },
 		// the live view: a unix socket here whose every connection is a desk.vnc stream to the agent
@@ -90,7 +90,7 @@ export function machineDriver(D) {
 			}
 			for (const [rid, { m, x, caps }] of want) {
 				const r = D.recs.get(rid);
-				const fields = { machineName: m.label, vnc: Boolean(x.vnc), os: caps.os, hint: caps.hint || '', ...(x.width ? { width: x.width, height: x.height } : {}) };
+				const fields = { machineName: m.label, vnc: Boolean(x.vnc), os: caps.os, hint: caps.hint || '', rdp: x.id === 'screen' && Boolean(caps.rdp), user: caps.user || '', ...(x.width ? { width: x.width, height: x.height } : {}) };
 				if (r) { if (r.kind === 'machine') Object.assign(r, fields); continue; } // never over another kind
 				const rec = { id: rid, kind: 'machine', machineId: m.id, agentId: x.id, virtual: x.kind === 'virtual', ...fields, label: null, session: null, by: 'user', created: Date.now(), lastSeen: Date.now() };
 				D.recs.set(rid, rec); D.changed(rec);

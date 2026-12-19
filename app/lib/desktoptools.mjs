@@ -80,6 +80,18 @@ export function desktopTools(live) {
 			d.machine?.virtual ? 'Stop it with desktop_stop when the work is done.' : ''].filter(Boolean).join('\n');
 	};
 	// desktop_start on a paired machine: a virtual desktop where it can have one (Linux), else its real screen, docked in this chat
+	const rtools = remoteTools(live);
+	// a Windows machine with Remote Desktop on: RDP through its agent first (Thomas, 2026-12-19: "RDP, VNC as fallback"), unless the
+	// real screen was asked for (screen: true). null: not such a machine, so startOnMachine shows its real screen
+	const rdpFirst = async (mid, a) => {
+		const drv = desks().drivers?.machine; if (!drv || a.screen) return null;
+		await drv.sync().catch(() => {});
+		const r = desks().list().find((d) => d.kind === 'machine' && d.machine?.id === mid && !d.machine.virtual);
+		if (!r?.machine?.rdp) return null;
+		const out = await rtools.find((t) => t.name === 'remote_connect').handler({ host: mid, width: a.width, height: a.height }, {});
+		const note = `${r.machine.name} is Windows with Remote Desktop on, so this is an RDP session through its agent: smooth, with full control, but the PC's own screen locks while it is connected, and someone signed in there is signed out of the screen. For its real screen without RDP (screenshots, or VNC if one is installed), call desktop_start with screen: true.`;
+		return { ...out, content: [{ type: 'text', text: note }, ...(out.content || [])] };
+	};
 	const startOnMachine = async (mid, a) => {
 		const drv = desks().drivers?.machine, m = desks().paired?.()?.get(mid);
 		if (!drv || !m) throw new Error('that machine is not paired');
@@ -103,14 +115,15 @@ export function desktopTools(live) {
 			label: z.string().optional().describe(`What it is for, shown to ${USER_NAME} (e.g. "Kalshi login")`),
 			width: z.number().optional().describe('Pixels (default 1280)'), height: z.number().optional().describe('Pixels (default 800)'),
 			new: z.boolean().optional().describe('Start another one even if this chat already has one'),
-			machine: z.string().optional().describe('A paired machine (its name), or "local" for the computer build runs on. Default: the machine this chat runs on. A Linux machine gets a virtual desktop; macOS and Windows machines offer their real screen')
+			machine: z.string().optional().describe('A paired machine (its name), or "local" for the computer build runs on. Default: the machine this chat runs on. A Linux machine gets a virtual desktop; a Windows machine with Remote Desktop on gets an RDP session (its own screen locks meanwhile); macOS and other Windows machines offer their real screen'),
+			screen: z.boolean().optional().describe('With a Windows machine: its real screen instead of an RDP session')
 		}, async (a) => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
 			try {
 				const named = a.machine ? live.mgr.machineProjects?.resolve(a.machine) : undefined; // a machine, null = local, undefined = none named (or unknown)
 				if (a.machine && named === undefined) return text(`No machine "${a.machine}". Machines: local${(live.mgr.machineProjects?.machines() || []).map((x) => `, ${x.name}`).join('')}`, true);
 				const mid = a.machine ? named?.id : v.machine && v.machine !== 'local' ? v.machine : null;
-				if (mid) return text(await startOnMachine(mid, a));
+				if (mid) return (await rdpFirst(mid, a)) || text(await startOnMachine(mid, a));
 				if (!a.new && starting.has(v.id)) await starting.get(v.id).catch(() => {});
 				const have = mine().filter((d) => d.kind === 'own' && !d.docked); // its own, not one docked here from another chat
 				const reuse = have.length && !a.new;
@@ -176,6 +189,6 @@ export function desktopTools(live) {
 				return text(stop === 'detach' ? `Stopped watching :${d.id} (the display itself keeps running).` : `Desktop :${d.id} stopped.`);
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		...remoteTools(live) // remote_connect, remote_hosts (lib/remotetools.mjs)
+		...rtools // remote_connect, remote_hosts (lib/remotetools.mjs)
 	];
 }

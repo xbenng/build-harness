@@ -24,7 +24,8 @@
 //   agent.update {id, files}        { ok } | { busy } | { error }: build sends its own copy of the agent's files (agent/FILES) when this
 //                                   agent's bundle id differs; written beside the install, swapped in, then the agent exits with
 //                                   UPDATE_EXIT so its service starts the new code. Refused while a claude process runs here (busy).
-//   desk.caps / desk.list / desk.start / desk.stop / desk.shot / desk.act, stream desk.vnc: this machine's desktops (desktop.mjs)
+//   desk.caps / desk.list / desk.start / desk.stop / desk.shot / desk.act, streams desk.vnc and desk.rdp (Windows' Remote Desktop,
+//   for build's RDP client): this machine's desktops (desktop.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -306,14 +307,16 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.handle('desk.stop', (p) => desk.stop(p || {}));
 	mux.handle('desk.shot', (p) => desk.shot(p || {}));
 	mux.handle('desk.act', (p) => desk.act(p || {}));
-	mux.onStream('desk.vnc', async (stream, header) => {
+	mux.onStream('desk.vnc', (stream, header) => pipeDesk(stream, () => desk.vncSocket(String(header?.id || 'screen')), 'no VNC server for this desktop: build shows screenshots'));
+	mux.onStream('desk.rdp', (stream) => pipeDesk(stream, () => desk.rdpSocket(), 'no Remote Desktop here'));
+	async function pipeDesk(stream, open, none) {
 		let up = null;
-		try { up = await desk.vncSocket(String(header?.id || 'screen')); } catch (e) { stream.reset(e.message); return; }
-		if (!up) { stream.reset('no VNC server for this desktop: build shows screenshots'); return; }
+		try { up = await open(); } catch (e) { stream.reset(e.message); return; }
+		if (!up) { stream.reset(none); return; }
 		up.on('data', (b) => stream.write(b)); stream.on('data', (b) => up.write(b)); // as build's streamSocket: the channel has no backpressure event
 		const end = () => { try { up.destroy(); } catch {} try { stream.end(); } catch {} };
 		up.once('close', end); up.once('error', end); stream.once('end', end); stream.once('close', end);
-	});
+	}
 	mux.handle('agent.update', async ({ id, files }) => {
 		if (procs.byKey.size) return { busy: true }; // a chat is running here: build asks again later
 		if (await fsp.stat(path.join(APP_ROOT, '.git')).then(() => true, () => false)) return { error: 'this agent runs from a development checkout: update it with git' };
