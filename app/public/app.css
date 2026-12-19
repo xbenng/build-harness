@@ -1891,7 +1891,7 @@ html[data-theme="obsidian"] .drawer-foot .newbtn:hover { border-color: var(--lin
 }
 @keyframes vo-fade { from { opacity: 0; } }
 @keyframes vo-in { from { opacity: 0; transform: scale(.98); } }
-.vcount { font-size: var(--fs-13); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 2px; flex: none; }
+.vcount, .pcount { font-size: var(--fs-13); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 2px; flex: none; }
 /* the viewer's Markdown with Inline previews on (initMdInline, js/viewer-split.js): pictures at the column's width, the switch lit while on */
 .vmd .inl img:not(.inlpage) { max-height: 75vh; }
 .vinlbtn[aria-pressed="true"] { color: var(--accent); }
@@ -2654,6 +2654,13 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 .zpic.zanim img { transition: transform var(--dur-2) var(--ease-out); }
 .zfit { position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 6px 12px; border-radius: var(--r-pill); font-size: var(--fs-13); font-weight: 600; line-height: 1.2; color: var(--on-accent); background: rgba(0, 0, 0, .55); border: 1px solid rgba(255, 255, 255, .18); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: pointer; }
 .zfit[hidden] { display: none; }
+/* ‹ › at a picture's sides in the viewer (js/picture-steps.js): a mouse over it, or focus; a finger swipes. The media overlay has its own */
+.pstep { position: absolute; top: calc(50% - 24px); width: 44px; height: 48px; display: grid; place-items: center; border-radius: var(--r-12); color: var(--on-accent); background: color-mix(in srgb, var(--black) 55%, transparent); opacity: 0; transition: opacity var(--dur-1); }
+.pstep.pprev { left: 12px; } .pstep.pnext { right: 12px; }
+.pstep:focus-visible { opacity: 1; }
+@media (hover: hover) { .zpic:hover .pstep { opacity: .8; } .zpic .pstep:hover { opacity: 1; } }
+@media (hover: none) { .pstep:not(:focus-visible) { pointer-events: none; } }
+.pstep[hidden], .zpic.zoomed .pstep, .viewer.voverlay .pstep, .viewer.voverlay .pcount { display: none; }
 .zpic.zerr { cursor: default; touch-action: auto; background: none; }
 /* 3D models in the viewer (js/model-view.js): the canvas owns every stroke; the display switch and the readout float on it */
 .m3d { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--sunken); outline: 0; }

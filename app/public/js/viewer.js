@@ -5,7 +5,7 @@
 // through `st` (accessors defined in app.js), never copied. STANDALONE (a file in a tab of its own) stays in app.js; pop-outs: js/shell.js.
 import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { initInlFold } from '/js/inl-fold.js';
-import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js';
+import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initPictureSteps } from '/js/picture-steps.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js';
 export function initViewer(ctx) {
 const { st, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump, loadAllOlder, closeSheet, keyList, go, btwOpen, btwShade, popTarget } = ctx;
 /* ---------- local file links and the file viewer (Ben, 2026-11-16) ----------
@@ -205,7 +205,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.fp && e.target.tagName === 'CODE') { e.preventDefault(); openViewer(e.target.dataset.fp, { keep: Boolean(e.target.closest('#viewer')), src: e.target }); } });
 
-const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }); // MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
+const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = initPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
 const LH = 20; // px per line in the source view
 const vSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 function viewerEl() {
@@ -220,8 +220,8 @@ function viewerEl() {
 	// closes it) down from its header or from anywhere once the content is at the top (Ben, 12-05: "a swipe down when the sheet is fully expanded").
 	// Not from something scrolled sideways (a wide code line), a zoomed picture or page, the grips, a table's column edge, or the editor while text is
 	// selected (there only a quick swipe: a held press is iOS selecting text). A framed PDF swallows touches, so there the header is the place to swipe.
-	const el = V.el; V.unswipe = swipeClose(el, { on: (e) => !STANDALONE && !OV.on && !(window.visualViewport?.scale > 1.02) && !e.target.closest?.('.zpic.zoomed, .zdoc.zoomed, .m3d-cv, .vshade-grip, .view-resize, .tblrz, .otgrip') && !(e.target.closest?.('.cv-ed, .cv-md') && getSelection()?.isCollapsed === false), right: () => true, quick: (t) => t.closest?.('.cv-ed, .cv-md'), down: (t) => !wide.matches && !SP.on() && Boolean(t.closest?.('.view-head') || atTop(t, el)), close: () => closeViewer(), gen: () => V.gen });
-	$app.append(V.el);
+	const el = V.el; V.unswipe = swipeClose(el, { on: (e) => !STANDALONE && !OV.on && !(window.visualViewport?.scale > 1.02) && !e.target.closest?.('.zpic.zoomed, .zdoc.zoomed, .m3d-cv, .vshade-grip, .view-resize, .tblrz, .otgrip') && !(e.target.closest?.('.cv-ed, .cv-md') && getSelection()?.isCollapsed === false), right: () => !PS.on(), quick: (t) => t.closest?.('.cv-ed, .cv-md'), down: (t) => !wide.matches && !SP.on() && Boolean(t.closest?.('.view-head') || atTop(t, el)), close: () => closeViewer(), gen: () => V.gen });
+	$app.append(V.el); PS.wire();
 	const MIN = 300, KEY = 'viewer-width', DEF = 560;
 	const side = () => parseInt(document.documentElement.style.getPropertyValue('--side-w')) || 320;
 	const max = () => Math.max(MIN, innerWidth - side() - 340);
@@ -300,7 +300,7 @@ const vscodeUrl = (d) => {
 if (STANDALONE) document.documentElement.classList.add('standalone');
 async function openViewer(p, { keep = false, back = false, src = null } = {}) { // src: the element in the chat that opened it (the media overlay, OV)
 	if (!$('sheet').hidden) closeSheet();
-	viewerEl(); FP.save(); CV.leave(); // the place of what is shown kept (js/file-places.js); the editor saves at once before another file opens
+	viewerEl(); PS.opened(p, src); FP.save(); CV.leave(); // the place of what is shown kept (js/file-places.js); the editor saves at once before another file opens
 	if (!back) V.backRow = null; // only Back lights a remembered row
 	if (!keep) V.stack = []; else if (V.cur && !back) { V.stack.push(V.cur); (V.marks ||= [])[V.stack.length - 1] = rowKey(V.body, document.activeElement?.closest?.('#viewer .vrow')); } // the row it was opened from, lit again on Back
 	if (V.el.hidden) { V.from = document.activeElement; const a = OV.arm(p, src); if (a) await a; } else OV.keep(p); // on a desktop, media clicked in the chat opens in the overlay (js/media-overlay.js); text opened inside it moves it to the pane
@@ -337,7 +337,7 @@ function viewerBack() { const prev = V.stack.pop(); if (prev) { V.backRow = V.ma
 const backFocus = (last) => { const r = findRow(V.body, V.backRow); if (r || last) V.backRow = null; return Boolean(r) && rowFocus(V.body, r); }; // `last`: no later paint will bring more rows
 function closeViewer() {
 	if (!V.el || V.el.hidden || STANDALONE) return false; // a viewer tab has nothing behind it
-	FP.save(); CV.leave(); V.gen++; V.el.hidden = true; $app.classList.remove('viewing'); V.stack = []; V.backRow = null;
+	FP.save(); CV.leave(); PS.closed(); V.gen++; V.el.hidden = true; $app.classList.remove('viewing'); V.stack = []; V.backRow = null;
 	const back = V.from; V.from = null;
 	if (OV.leave(back)) {} else if (fine) $input.focus({ preventScroll: true }); else back?.focus?.({ preventScroll: true }); // the overlay: focus back to what opened it
 	return true;
@@ -945,7 +945,7 @@ function paintViewer({ loading, error, data, refresh = false, quiet = false } = 
 	if (data && !data.url && !STANDALONE && S.current) { const pb = h('button', { class: 'vbtn vicon vpin', type: 'button', 'data-ref': data.path, onclick: () => togglePinned('file', data.path) }); pinBtnState(pb, isPinned('file', data.path)); head.push(pb); }
 	if (data && !data.url && !STANDALONE) head.push(vIcon('a', 'vtab', 'popout', 'Pop out', { title: 'Open this preview in a window of its own', href: viewTabUrl(data.path + (data.line ? `:${data.line}${data.end ? '-' + data.end : ''}` : '')), target: '_blank', rel: 'noopener', onpointerdown: () => FP.handoff(), onclick: (e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !popTarget) return FP.handoff(); e.preventDefault(); popTarget({ route: e.currentTarget.getAttribute('href').slice(1) }); } })); // popTarget hands the place over itself (beforePop) // a plain click: a tabless popup window, as ⌘-click on a file link (js/shell.js popTarget; Ben, 2026-12-15); a middle click or the menu's "Open in new tab" stays the browser's; the window opens where this one is (js/file-places.js handoff)
 	if (data && data.kind !== 'dir') head.push(vIcon('a', 'vraw', 'file', 'Raw file', { title: 'Raw file: the file itself, in a new tab', href: data.url || fileUrl(data.path, { raw: true }), target: '_blank', rel: 'noopener noreferrer' }), vIcon('a', 'vdl', 'download', 'Download', { href: data.url || fileUrl(data.path, { raw: true, download: true }), download: data.name }), ...(data.url || data.host || STANDALONE ? [] : [vIcon('button', 'vshare', 'globe', 'Share publicly', { title: 'A public link to this file alone, checked for secrets first', onclick: () => document.dispatchEvent(new CustomEvent('share-item', { detail: { kind: 'file', path: data.realpath || data.path } })) })])); // js/chat-sheets.js shareItem
-	if (!STANDALONE) head.push(...OV.head(), SP.btn(), h('button', { class: 'vbtn vclose', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', onclick: closeViewer }, icon('close')));
+	if (!STANDALONE) head.push(...PS.head(), ...OV.head(), SP.btn(), h('button', { class: 'vbtn vclose', type: 'button', 'aria-label': 'Close', title: 'Close (Esc)', onclick: closeViewer }, icon('close')));
 	const hsl = V.head.scrollLeft; V.head.replaceChildren(...head); if (refresh) V.head.scrollLeft = hsl; else V.el.querySelector(':scope > .vfloat')?.remove(); // a live redraw keeps a phone header scrolled sideways; another file drops a floating "Updated" (calmSwap)
 	V.body.className = 'view-body';
 	let content;
@@ -1101,7 +1101,7 @@ function renderFile(d) {
 		return dirView(d, { up: up ? h('button', { class: 'vrow', type: 'button', 'data-fp': up }, h('span', { class: 'vn' }, '▸ ..')) : null, reload: () => (V.folder?.el.isConnected && V.folder.cwd === d.path ? loadFolder(V.folder) : openViewer(d.path, { keep: true, back: true })).then(() => V.body.querySelector('.vdsort.on')?.focus({ preventScroll: true })),
 			row: (e) => h('button', { class: 'vrow' + (e.dir ? ' dir' : ''), type: 'button', 'data-fp': joinPath(d.path, e.name) }, h('span', { class: 'vn' }, e.dir ? '▸ ' : '  ', e.name, e.dir ? '/' : ''), h('span', { class: 'vm' }, e.dir ? '' : vSize(e.size), ' ', ago(e.mtime))) });
 	}
-	if (d.kind === 'image') { V.body.classList.add('vfull'); return zoomPic(d.url || raw, d.name); }
+	if (d.kind === 'image') { V.body.classList.add('vfull'); return PS.dress(zoomPic(d.url || raw, d.name)); }
 	if (d.kind === 'video') return h('div', { class: 'vmedia' }, h('video', { src: raw, controls: true }));
 	if (d.kind === 'audio') return h('div', { class: 'vmedia' }, h('audio', { src: raw, controls: true }));
 	if (d.kind === 'pdf' && d.pages) { V.body.classList.add('vfull'); return zoomDoc(d); } // pages as pictures that zoom (see zoomDoc)

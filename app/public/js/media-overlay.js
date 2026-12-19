@@ -8,12 +8,10 @@
 // decides desktop, a click in the chat and the Settings choice, then calls open()); nothing at load.
 import { h } from '/js/core.js';
 import { icon } from '/js/icons.js';
+import { bare, inChat } from '/js/picture-steps.js';
 import { capturePlace, applyPlace, wantsOverlay } from '/js/viewer-split.js';
 import { along, wheelStroke, wheelK, selectionIn } from '/js/gesture.js';
 
-const bare = (p) => String(p || '').replace(/(?::\d+(?:-\d+)?|#L\d+)$/, '');
-// the path an element in the chat stands for: an inline preview (inlineFiles keeps it as _fp), a file link or path, an attached picture
-const pathOf = (el) => el._fp || el.dataset?.fp || (el.matches?.('a[data-pic]') ? el.getAttribute('href') : null);
 const FOCUSABLE = 'button:not([disabled]), a[href], input, select, textarea, video[controls], audio[controls], [tabindex]:not([tabindex="-1"])';
 // the element focus goes back to: the link itself, or the preview's own button (a picture is not focusable)
 const focusOf = (el) => (el?.matches?.(FOCUSABLE) ? el : el?.querySelector?.('.inlbar-t, .inlcap, summary, button, a[href]') || el);
@@ -62,15 +60,7 @@ export function initMediaOverlay({ V, $app, wide, closeViewer, openViewer, H }) 
 		if (on) { V.el.setAttribute('role', 'dialog'); V.el.setAttribute('aria-modal', 'true'); V.el.setAttribute('aria-label', 'Media'); } else { V.el.setAttribute('role', 'complementary'); V.el.removeAttribute('aria-modal'); V.el.setAttribute('aria-label', 'File viewer'); V.el.style.width = V.el.style.height = ''; }
 	}
 	// the overlay-able files in this chat, in the order shown, one entry per file
-	function collect(src) {
-		const seen = new Map();
-		for (const el of document.querySelectorAll('#log .inl, #log [data-fp], #log a[data-pic]')) {
-			if (el.matches('[data-fp], a[data-pic]') && el.closest('.inl')) continue; // a link inside a preview's caption: the preview counts
-			const p = pathOf(el); if (!p || !wantsOverlay(p)) continue;
-			const k = bare(p); if (!seen.has(k) || el === src) seen.set(k, { p, el: seen.get(k)?.el && el !== src ? seen.get(k).el : el });
-		}
-		return [...seen.values()];
-	}
+	const collect = (src) => inChat(wantsOverlay, src);
 	// open(p, src): called by the hook when the viewer is closed and a click in the chat opens p; true = shown here
 	function open(p, src) {
 		if (!wantsOverlay(p)) return false;
