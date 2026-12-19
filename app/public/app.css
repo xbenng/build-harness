@@ -3538,6 +3538,10 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .card.recap p { margin: 0 0 var(--sp-2); }
 .card.recap .ask { font-weight: 700; }
 .card.recap .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* hand_off (js/turn-cards.js): the card in the old chat, the way back in the new one's header */
+.card.handoff p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.card.handoff .row a { text-decoration: none; }
+.tag.handtag { margin-left: var(--sp-2); text-decoration: none; color: var(--muted); max-width: 24ch; }
 /* a pull request linked to the chat (js/turn-cards.js prChip; lib/pr-watch.mjs) */
 .tag.prtag { margin-left: var(--sp-2); text-decoration: none; color: var(--fg); }
 .tag.prtag.merged { color: var(--ok); }

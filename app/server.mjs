@@ -274,7 +274,7 @@ const WCFG = widgetConfig(), widget = new WidgetFeed({ list: (limit) => chat.lis
 { board.load().then(() => (board.watchDrop(), board.watchSums(), setTimeout(() => board.resume().catch((e) => console.error('[board] resume', e.message)), 5000)), (e) => console.error('[board]', e.message)); }
 // wake hooks (lib/wakes.mjs): a chat sets one with wake_me / build-wake and ends its turn; build posts a message into it when it fires.
 // start() runs after the chat manager's own restart queue and the board's resume (5 s after boot), so an after-restart wake lands last.
-const wakes = chat.wakes = new Wakes({ chat, dataDir: DATA, deployInfo: () => DEPLOYED }); chat.prWatch = new PrWatch({ chat, ...prWatchConfig() }); setTimeout(() => chat.prWatch.start(), 9000).unref(); // pull requests linked to chats (lib/pr-watch.mjs)
+const wakes = chat.wakes = new Wakes({ chat, dataDir: DATA, deployInfo: () => DEPLOYED }); chat.pickerProjects = () => projects(); chat.prWatch = new PrWatch({ chat, ...prWatchConfig() }); setTimeout(() => chat.prWatch.start(), 9000).unref(); // pull requests linked to chats (lib/pr-watch.mjs)
 setTimeout(() => wakes.start().catch((e) => console.error('[wakes] start', e.message)), 7000).unref();
 // terminals (lib/term.mjs): tmux sessions on build's own tmux server. The live service owns socket `build`; any other
 // instance (a test) gets its own, so it can never see or type into a real shell.
