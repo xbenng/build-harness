@@ -9,7 +9,7 @@
 // not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted } from './lib/restart-wakes.mjs';
-import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { PrWatch } from './lib/pr-watch.mjs';
+import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { putNewMode, newModeOf } from './lib/new-mode.mjs'; import { PrWatch } from './lib/pr-watch.mjs';
 import http from 'node:http';
 import { promises as fs, mkdirSync, existsSync, readdirSync, statSync, readFileSync, realpathSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -441,7 +441,7 @@ function historyCut(events, end, n) {
 }
 async function prefsLoad() {
 	if (!PREFS) { try { PREFS = JSON.parse(await fs.readFile(PREFS_FILE, 'utf8')); } catch { PREFS = {}; } PREFS.drafts ||= {}; PREFS.accent ||= null; if (typeof PREFS.working === 'number') setMaxWorking(PREFS.working); chat.setRestartHold(PREFS.restartHold !== false); chat.newModel = PREFS.newModel || null; if (!PREFS.newModels || typeof PREFS.newModels !== 'object' || Array.isArray(PREFS.newModels)) PREFS.newModels = {}; chat.newModels = PREFS.newModels; chat.compactPrefs = PREFS.compact || null; }
-	PREFS.working = Number.isFinite(maxWorking()) ? maxWorking() : 0; desktops.setShowTunnel(PREFS.showTunnel !== false); // 0 = no limit
+	chat.newMode = newModeOf(PREFS); PREFS.working = Number.isFinite(maxWorking()) ? maxWorking() : 0; desktops.setShowTunnel(PREFS.showTunnel !== false); // 0 = no limit
 	return PREFS;
 }
 async function prefsPut(b) {
@@ -473,13 +473,13 @@ async function prefsPut(b) {
 		// default, kept as an explicit choice); without it, the older one-for-all value, which profiles with no pick of their own still follow
 		if (b.account != null) { if (!ACCOUNTS.some((a) => a.name === b.account)) throw new HttpError(400, 'unknown account'); P.newModels[b.account] = m; ev.newModels = P.newModels; }
 		else { P.newModel = ev.newModel = m; chat.newModel = m || null; } }
-	cardDraftPut(P, b, ev, at); powerRatePut(P, b, ev); if (prefsCompact(P, b, ev)) chat.compactPrefs = P.compact; if (b.newFolder != null) await defaults.put(P, b, ev); putNewMachine(P, b, ev, { accounts: ACCOUNTS, machineIds: () => chat.machineProjects?.ids() || [] }); // the folder new chats with no project start in, per profile (Ben, 2026-12-03; lib/default-folder.mjs): '' = Home; prefsCompact: the one auto-compact default (lib/compaction.mjs)
+	cardDraftPut(P, b, ev, at); powerRatePut(P, b, ev); if (prefsCompact(P, b, ev)) chat.compactPrefs = P.compact; if (b.newFolder != null) await defaults.put(P, b, ev); putNewMachine(P, b, ev, { accounts: ACCOUNTS, machineIds: () => chat.machineProjects?.ids() || [] }); putNewMode(P, b, ev, chat); // the folder new chats with no project start in, per profile (Ben, 2026-12-03; lib/default-folder.mjs): '' = Home; prefsCompact: the one auto-compact default (lib/compaction.mjs)
 	// a colour per profile (Ben, 2026-11-17: "allow for selecting color by profile"): its tag on chats and its filter chip; '' = the accent
 	if (b.acctColor && typeof b.acctColor === 'object') { const { account, color } = b.acctColor;
 		if (!ACCOUNTS.some((a) => a.name === account)) throw new HttpError(400, 'unknown account');
 		if (typeof color !== 'string' || (color && !/^#[0-9a-f]{6}$/i.test(color))) throw new HttpError(400, 'color must be #rrggbb or empty');
 		P.acctColors ||= {}; if (color) P.acctColors[account] = color.toLowerCase(); else delete P.acctColors[account]; ev.acctColors = P.acctColors; }
-	if (!ev.accent && !ev.draft && ev.working == null && ev.newModel == null && !ev.newModels && !ev.acctColors && ev.restartHold == null && ev.hideScratch == null && ev.showJobs == null && ev.showTunnel == null && !ev.pinnedProjects && ev.followDefault == null && ev.powerRate == null && ev.minutesModel == null && ev.keepAudio == null && ev.keepVoiceAudio == null && ev.meetingInsights == null && !ev.newFolders && !ev.newMachines && !ev.card && !ev.compact) throw new HttpError(400, 'nothing to save');
+	if (!ev.accent && !ev.draft && ev.working == null && ev.newModel == null && !ev.newModels && !ev.acctColors && ev.restartHold == null && ev.hideScratch == null && ev.showJobs == null && ev.showTunnel == null && !ev.pinnedProjects && ev.followDefault == null && ev.powerRate == null && ev.minutesModel == null && ev.keepAudio == null && ev.keepVoiceAudio == null && ev.meetingInsights == null && !ev.newFolders && !ev.newMachines && ev.newMode == null && !ev.card && !ev.compact) throw new HttpError(400, 'nothing to save');
 	prefsWrite = prefsWrite.then(async () => { const tmp = PREFS_FILE + '.tmp'; await fs.writeFile(tmp, JSON.stringify(P), { mode: 0o600 }); await fs.rename(tmp, PREFS_FILE); }).catch((e) => console.error('prefs write failed:', e.message));
 	chat.feed.send(ev);
 	return { ok: true, at: ev.card?.at || at };
