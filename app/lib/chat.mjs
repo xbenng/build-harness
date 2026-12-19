@@ -33,7 +33,7 @@ import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from 
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs';
-import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
+import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
@@ -1026,7 +1026,7 @@ export class ChatManager {
 				const info = list.find((s) => s.sessionId === id);
 				const cwd = meta?.cwd || info?.cwd;
 				if (!cwd) return null;
-				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine || info?.machine);
+				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine || info?.machine); if (meta && !meta.machine && isRemote(info?.machine)) this.adoptMachine(id, info.machine);
 				v.sdkTitle = info?.customTitle || info?.summary || info?.firstPrompt || null;
 				// messages that were waiting when the server stopped: shown again, never sent behind Sean's back
 				v.queued = (meta?.queued || []).map((q) => ({ id: q.id, text: q.text, images: q.images || [], files: q.files || [], at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(VIA.has(q.via) ? { via: q.via } : {}), ...injItem(q.src, q.srcChats), ...(q.qt?.lead ? { qt: q.qt } : {}), reason: q.reason === UNSENT.restart ? UNSENT.restart : q.system && (q.reason === UNSENT.after || q.reason === UNSENT.slot) ? (this.restartBlocks(v) ? UNSENT.restart : UNSENT.after) : UNSENT.held }));
@@ -1138,7 +1138,7 @@ export class ChatManager {
 	}
 	failover(v, live) { return failover(this, v, live); } // lib/failover.mjs
 	// the computer a chat runs on (lib/machine.mjs): this one, or a paired machine (this.paired: lib/remote-machine.mjs, set by server.mjs); sdk(): an SDK transcript reader run against it
-	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.paired?.get(v.machine) || new MissingMachine(v.machine); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
+	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.paired?.get(v.machine) || new MissingMachine(v.machine); } adoptMachine(id, machine, v = this.views.get(id)) { return adoptMachine(this, id, machine, v); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
 
 	async wake(v, { resumeAt } = {}) {
 		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
@@ -1828,7 +1828,7 @@ export class ChatManager {
 		const rows = [];
 		const storeHasChats = Object.values(this.store.data.sessions).some((m) => m?.origin); // see jobOf
 		const push = (id, info, meta) => {
-			const v = this.views.get(id);
+			const v = this.views.get(id); if (meta && !meta.machine && isRemote(info?.machine)) this.adoptMachine(id, info.machine, v); // a found chat on a paired machine: its machine is kept (lib/machine-adopt.mjs)
 			const cwd = meta?.cwd || info?.cwd || '';
 			// the last real message, not the file's mtime: Claude Code appends bookkeeping (cost-state when a process exits,
 			// session-owner/bridge-session from Remote Control) that bumped idle chats to the top (Ben, 2026-11-16, sec-audit)
