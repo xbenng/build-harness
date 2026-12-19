@@ -6,11 +6,8 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT=${1:-$ROOT/dist}
-FILES=(
-	agent/agent.mjs agent/build-agent.mjs agent/claude-proc.mjs agent/handlers.mjs agent/pty.mjs agent/install.sh agent/install.ps1
-	app/lib/mesh/channel.mjs app/lib/mesh/keys.mjs app/lib/mesh/mux.mjs app/lib/mesh/relay-client.mjs app/lib/mesh/ws.mjs
-	app/lib/wsbridge.mjs app/lib/pty-helper.py runner/windows/build-mcp.mjs LICENSE
-)
+# the agent's files are listed in agent/FILES (also what build sends an agent to update it, agent/bundle-id.mjs)
+FILES=($(grep -v '^#' "$ROOT/agent/FILES" | tr -d '\r') LICENSE)
 for f in "${FILES[@]}"; do [[ -f $ROOT/$f ]] || { echo "agent-bundle: missing $f" >&2; exit 1; }; done
 mkdir -p "$OUT"
 export COPYFILE_DISABLE=1 # macOS: no AppleDouble/xattr entries for other tars to warn about

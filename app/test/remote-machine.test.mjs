@@ -478,3 +478,36 @@ test('the machine a profile\'s new chats start on: saved per profile, only a pai
 	putNewMachine(P, { newMachine: { account: 'work', machine: 'local' } }, ev, { accounts, machineIds: ids });
 	assert.deepEqual(P.newMachines, {});
 });
+
+test('agent updates: the bundle id covers every listed file; a swap keeps only the new files; build sends its own and a checkout refuses', async () => {
+	const { readBundle, replaceBundle, idOf } = await import('../../agent/bundle-id.mjs');
+	const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+	const own = await readBundle(repo);
+	assert.ok(own && own.files.some((f) => f.path === 'agent/handlers.mjs') && own.files.some((f) => f.path === 'runner/windows/build-mcp.mjs'));
+	const changed = own.files.map((f) => (f.path === 'agent/pty.mjs' ? { ...f, data: Buffer.concat([f.data, Buffer.from('\n')]) } : f));
+	assert.notEqual(idOf(changed), own.id, 'one byte changes the id');
+	// the swap, on a copy of an install
+	const root = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), 'agent-upd-')), 'app');
+	try {
+		for (const f of own.files) { await fsp.mkdir(path.dirname(path.join(root, f.path)), { recursive: true }); await fsp.writeFile(path.join(root, f.path), f.data); }
+		await fsp.writeFile(path.join(root, 'agent', 'stale.mjs'), 'old');
+		await replaceBundle(root, changed);
+		assert.equal((await readBundle(root)).id, idOf(changed));
+		assert.equal(await fsp.stat(path.join(root, 'agent', 'stale.mjs')).then(() => true, () => false), false, 'files no longer listed are gone');
+		await assert.rejects(replaceBundle(root, [...changed, { path: '../evil.mjs', data: Buffer.from('x') }]), /outside its list/);
+	} finally { await fsp.rm(path.dirname(root), { recursive: true, force: true }); }
+	// build → agent over the channel: the test agent runs from this checkout, which it never overwrites
+	const w = await world();
+	try {
+		const { AgentUpdater } = await import('../lib/agent-update.mjs');
+		const fake = await fsp.mkdtemp(path.join(os.tmpdir(), 'build-root-'));
+		for (const f of changed) { await fsp.mkdir(path.dirname(path.join(fake, f.path)), { recursive: true }); await fsp.writeFile(path.join(fake, f.path), f.data); }
+		const logs = [], u = new AgentUpdater({ remotes: () => w.chat.paired, root: fake, retryMs: 60_000, log: (l) => logs.push(l) });
+		assert.equal((await w.m.call('info', {})).bundle, own.id, 'the agent says which code it runs');
+		await until(async () => { await u.onLink(w.st.machine); return u.state.get(w.st.machine) !== 'busy'; }, 10_000, 'the account check to end'); // build\'s claude auth status right after the link
+		assert.match(u.state.get(w.st.machine), /development checkout/); u.stop();
+		const same = new AgentUpdater({ remotes: () => w.chat.paired, root: repo, log: () => {} });
+		await same.onLink(w.st.machine); assert.equal(same.state.get(w.st.machine), 'current'); same.stop();
+		await fsp.rm(fake, { recursive: true, force: true });
+	} finally { await w.done(); }
+});

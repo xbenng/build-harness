@@ -186,7 +186,8 @@ tools and Claude login; build shows it in the same list, with the machine's name
    as: it downloads the agent, pairs it and starts it at every login (systemd user service, launchd agent, or a scheduled task;
    on Windows it installs Node with winget first if needed). Claude Code must be installed and signed in there. Without
    `MESH_AGENT_URL` it gives only the `build-agent pair …` command, for a machine where you unpacked the bundle and ran
-   `agent/install.sh` / `agent\install.ps1` yourself. A machine you remove in build stops its agent for good.
+   `agent/install.sh` / `agent\install.ps1` yourself. A machine you remove in build stops its agent for good. Agents update themselves to this server's agent code when they connect
+   and no chat is running there (`MESH_AGENT_UPDATE=0` turns that off).
 
 Then New chat on a machine (Settings → Machines) starts a chat in a folder there. Chats survive a dropped connection; the terminal and
 the file viewer of such a chat are on that machine. Not on another machine (yet): run_script, secret forms and the vault (they act on

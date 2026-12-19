@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Duplex } from 'node:stream';
 import { machinesConfig } from './config.mjs';
 import { MachineProjects, newMachineFor } from './machine-projects.mjs';
+import { AgentUpdater } from './agent-update.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
 import { openDoor } from './ctl-tokens.mjs';
@@ -35,7 +36,8 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	const door = openDoor(handle, { on: true }, { http, who });
 	door.who = { ...who, ip: 'machine' };
 	const remotes = chat.paired = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount, profiles }); // profiles(): [{ name, email }], to match machines' accounts
-	machines.onMux = (mux, id) => { mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s))); remotes.get(id)?.onLink(mux); };
+	machines.onMux = (mux, id) => { mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s))); remotes.get(id)?.onLink(mux); if (updater) setTimeout(() => void updater.onLink(id), 2000); }; // after the link settles: its agent onto this server's code (lib/agent-update.mjs)
+	const updater = cfg.autoUpdate ? (chat.agentUpdater = new AgentUpdater({ remotes: () => remotes })) : null;
 	machines.on('presence', () => chat.pingFeed?.());
 	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });

@@ -186,6 +186,17 @@ Every way of starting a chat can put it on a paired machine (`lib/machine-projec
 - **Voice** "new chat in X" also finds "X on <machine>"; with no folder named it starts in Home on the profile's default machine.
 - `/new` and forks stay on the chat's machine.
 
+## Updating agents
+
+Agents follow their build server's code (`lib/agent-update.mjs`, `agent/bundle-id.mjs`). `agent/FILES` lists the agent's files
+(also what `scripts/agent-bundle.sh` packs; the build image carries them beside `app/`). Each side hashes those files into a bundle
+id; the agent reports its own in `info`. When a machine connects with a different id, build sends its files over the end-to-end
+channel (`agent.update`). The agent checks them against the id, writes them beside its install, swaps the folders and exits with 75,
+which every service setup restarts (systemd on-failure, launchd `SuccessfulExit=false`, the Windows task's restart on failure: about a
+minute there). While a `claude` process runs on the machine the agent answers busy and build asks again every 5 minutes. An agent
+running from a git checkout refuses (update it with git); one too old to report an id needs one manual update.
+`MESH_AGENT_UPDATE=0` turns it off. Nothing new is trusted: build can already run any command on a paired machine.
+
 ## Windows agents
 
 In scope from milestone 1; the agent's tests run on all three platforms. What differs:

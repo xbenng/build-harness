@@ -19,6 +19,9 @@
 //                                   own folder (its key); symlinks are judged by where they lead.
 //   session.shelve {id}             { path }: a rewind to the first message sets the transcript (and its subagents folder) aside, under
 //                                   this agent's rewound/ folder, so the session id can start over
+//   agent.update {id, files}        { ok } | { busy } | { error }: build sends its own copy of the agent's files (agent/FILES) when this
+//                                   agent's bundle id differs; written beside the install, swapped in, then the agent exits with
+//                                   UPDATE_EXIT so its service starts the new code. Refused while a claude process runs here (busy).
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -35,6 +38,7 @@ const gzip = promisify(zlib.gzip);
 import { promises as fsp } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
 import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
+import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
 import { servePty } from './pty.mjs';
 
 export const READ_MAX = 4 << 20;
@@ -117,6 +121,11 @@ export async function completeFolders(q, home = os.homedir()) {
 	return names.sort((a, b) => a.localeCompare(b)).slice(0, 30).map((n) => ({ path: path.join(dir, n) }));
 }
 
+// the folder holding agent/, app/ and runner/ (the install's app/, or the repository), and the id of the code in it
+export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let bundleP = null; const bundleOf = () => (bundleP ||= readBundle(APP_ROOT).catch(() => null));
+export const UPDATE_EXIT = 75; // "restart me": every service setup starts a failed agent again (systemd on-failure, launchd, the task)
+
 export function info() {
 	return {
 		agent: AGENT_VERSION, proto: PROTO, node: process.versions.node, platform: process.platform, arch: process.arch,
@@ -151,7 +160,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	procs ||= new ClaudeProcs({ bin: claudeBin, log, ...procOpts }); // one per agent process: chats outlive the channel they started on
 	bridge.mux = mux;
 	const port = ctlBridge(log);
-	mux.handle('info', async () => ({ ...info(), claude: Boolean(await claudeBin), ctlPort: await port, mcp: MCP_SCRIPT, execPath: process.execPath }));
+	mux.handle('info', async () => ({ ...info(), bundle: (await bundleOf())?.id || null, claude: Boolean(await claudeBin), ctlPort: await port, mcp: MCP_SCRIPT, execPath: process.execPath }));
 	mux.handle('ping', (p) => ({ pong: p?.n ?? null, at: Date.now() }));
 	mux.handle('cwd.check', async ({ path: p }) => {
 		if (!path.isAbsolute(String(p || ''))) return { dir: false };
@@ -255,4 +264,14 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
 	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
+	mux.handle('agent.update', async ({ id, files }) => {
+		if (procs.byKey.size) return { busy: true }; // a chat is running here: build asks again later
+		if (await fsp.stat(path.join(APP_ROOT, '.git')).then(() => true, () => false)) return { error: 'this agent runs from a development checkout: update it with git' };
+		const got = (Array.isArray(files) ? files : []).map((f) => ({ path: String(f.path), data: Buffer.from(String(f.data || ''), 'base64') }));
+		if (idOf(got) !== id) return { error: 'the files do not match their id' };
+		await replaceBundle(APP_ROOT, got);
+		log(`updated to ${id}; restarting`);
+		setTimeout(() => process.exit(UPDATE_EXIT), 500).unref?.(); // after the answer has gone
+		return { ok: true };
+	});
 }
