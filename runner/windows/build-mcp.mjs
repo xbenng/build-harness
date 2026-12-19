@@ -157,13 +157,19 @@ export function findMachineProject({ projects, machines = [], machineProjects = 
 	const mach = want && want !== 'local' && want !== 'this computer' ? machines.find((x) => x.id === want) || machines.find((x) => x.name.toLowerCase() === want) || machines.find((x) => x.name.toLowerCase().startsWith(want)) : null;
 	if (want && want !== 'local' && want !== 'this computer' && !mach) throw new Error(`no machine "${machine}". Machines: this computer${machines.map((x) => `, ${x.name}`).join('')}`);
 	const label = (x) => x.machineName ? `${x.name} (on ${x.machineName})` : x.name;
-	if (mach) return { ...findProject(machineProjects.filter((x) => x.machine === mach.id).map((x) => ({ ...x })), name), machine: mach.id };
-	if (want) return { ...findProject(projects, name), machine: 'local' };
+	// not found: every machine's projects, each with its machine, so the next call can be right (not only the one machine looked in)
+	const everywhere = () => [...projects.map((x) => x.name), ...machineProjects.filter((x) => !x.offline).map(label)].join(', ');
+	const asMachine = machines.find((x) => x.name.toLowerCase() === String(name).trim().toLowerCase() || x.id === String(name).trim());
+	if (asMachine) throw new Error(`"${name}" is a machine, not a project: pass machine: "${asMachine.name}" with project "Home" or one of its projects (${machineProjects.filter((x) => x.machine === asMachine.id).slice(0, 15).map((x) => x.name).join(', ') || 'Home'})`);
+	const miss = (e) => { throw new Error(`${e.message.replace(/\. Projects: .*$/, '')}. Projects: ${everywhere()}. Or send to "auto" with a hint: the router knows where every project lives`); };
+	try { if (mach) return { ...findProject(machineProjects.filter((x) => x.machine === mach.id).map((x) => ({ ...x })), name), machine: mach.id }; } catch (e) { if (/could be/.test(e.message)) throw e; miss(e); }
+	if (want) try { return { ...findProject(projects, name), machine: 'local' }; } catch (e) { if (/could be/.test(e.message)) throw e; miss(e); }
 	try { return { ...findProject(projects, name), machine: 'local' }; } catch (e) {
 		const there = machineProjects.filter((x) => x.name.toLowerCase() === String(name).toLowerCase());
 		if (there.length === 1) return { ...there[0] };
 		if (there.length > 1) throw new Error(`project "${name}" is on several machines: ${there.map(label).join(', ')}. Pass machine`);
-		throw e;
+		if (/could be/.test(e.message)) throw e;
+		miss(e);
 	}
 }
 const LIST_ALL = 2000; // the server's cap on /api/sessions
