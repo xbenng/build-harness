@@ -9,6 +9,7 @@ export const ICONS = {
 	files: S('<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>'),
 	terminal: S('<path d="M5 7l5 5-5 5M12 18h7"/>'),
 	desktop: S('<rect x="3" y="4" width="18" height="12" rx="1.6"/><path d="M8.5 20h7M12 16v4"/>'),
+	desktopOff: S('<path d="M8 4h11.4A1.6 1.6 0 0 1 21 5.6v8.8a1.6 1.6 0 0 1-.3.9M16 16H4.6A1.6 1.6 0 0 1 3 14.4V5.6M8.5 20h7M12 16v4M4 3.5l16 16"/>'),
 	meeting: S('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.1a4.6 4.6 0 0 1 4.8 4.9"/>'),
 	bell: S('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
 	lock: S('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'),

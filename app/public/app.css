@@ -3498,7 +3498,12 @@ html.mac-app:not(.mac-fullscreen) #drawer { padding-top: var(--mac-bar); }
 html.mac-app.popout:not(.mac-fullscreen) #top, html.mac-app.popout:not(.mac-fullscreen) .bd-top { padding-left: var(--mac-lights); }
 /* Remote machines (docs/dev/remote-machines.md): the tag on a chat that runs on another computer, and Settings → Machines */
 .tag.machtag { border-style: solid; color: var(--fg); }
-.tag.machtag.off { color: var(--muted); border-style: dashed; }
+.tag.machtag.off { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.srow .l3 > .tag.machtag.off { flex: 0 1 auto; min-width: 0; max-width: 65%; }
+.machtag.off .mi { display: inline-flex; flex: none; } .machtag.off b { flex: none; font-weight: 600; }
+.machtag.off .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srow.moff .ident { filter: grayscale(1); opacity: .5; } /* a chat whose machine is offline: greyed mark and title; unread keeps its title */
+html[data-theme] .srow.moff:not(.unread) .name { color: var(--muted); }
 .mach-state, .kv .ol .mach-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: 400; color: var(--muted); }
 .mach-state .mach-dot, .kv .ol .mach-state .mach-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--muted); }
 .mach-state.on, .kv .ol .mach-state.on { color: var(--ok); }

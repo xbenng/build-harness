@@ -122,8 +122,10 @@ test('folders are checked on the machine, and an offline machine says so instead
 		await w.m.checkCwd(w.work);
 		assert.ok(w.m.info?.ctlPort > 0, 'checkCwd also learns where the agent\'s control bridge is');
 		await assert.rejects(w.m.checkCwd(path.join(w.work, 'gone')), (e) => e.status === 409 && e.code === 'NO_CWD' && /Lab PC/.test(e.message));
+		let seen; w.chat.listCache = { list: ['from before'] }; w.chat.pingFeed = () => { seen = w.chat.listCache; };
 		w.loop.stop();
 		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
+		assert.equal(seen, null, 'the pages refetch a list made after the change, not the cached one');
 		for (const mux of w.machines.links.values()) (await mux).close('test');
 		await assert.rejects(w.m.checkCwd(w.work), (e) => e.status === 503 && e.code === 'EMACHINEOFFLINE');
 	} finally { await w.done(); }
