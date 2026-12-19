@@ -26,7 +26,7 @@ const REMOTE_HREF = /^(?:[A-Za-z0-9._@-]{2,}:(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])|\/U
 const REMOTE_CODE = /^(?:(?:[A-Za-z0-9._@-]{2,}:(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])|[A-Za-z]:[\\/])[\w@+.\-/\\() ]*[\w@+.\-/\\)]|\/Users\/[\w@+.\-/]+)(?::\d+(?:-\d+)?)?$/;
 const splitRemote = (p) => { const m = REMOTE_HEAD.exec(p); return m ? { host: m[1], p: p.slice(m[0].length) } : null; };
 function joinPath(dir, rel) {
-	const r = splitRemote(dir);
+	if (WIN_PATH.test(dir)) return joinPath('pc:' + dir, rel).slice(3); const r = splitRemote(dir); // a Windows chat's own folder: C:\x, no host
 	if (r) { // same host; a Windows path keeps its drive and backslashes
 		if (WIN_PATH.test(r.p)) {
 			const abs = WIN_PATH.test(rel), segs = [];
@@ -40,7 +40,7 @@ function joinPath(dir, rel) {
 	return '/' + out.join('/');
 }
 function dirOf(p) {
-	const r = splitRemote(p);
+	if (WIN_PATH.test(p)) return dirOf('pc:' + p).slice(3); const r = splitRemote(p);
 	if (r) {
 		if (WIN_PATH.test(r.p)) { const t = r.p.replace(/[\\/]+$/, ''); const i = Math.max(t.lastIndexOf('\\'), t.lastIndexOf('/')); return `${r.host}:${i <= 2 ? t.slice(0, 2) + '\\' : t.slice(0, i)}`; }
 		return `${r.host}:${dirOf(r.p)}`;
@@ -492,7 +492,7 @@ function chatRefs() {
 	const file = (p, seq) => {
 		p = bareRef(p);
 		if (!p || p === FILES) return;
-		if (!p.startsWith('/') && !p.startsWith('~') && !splitRemote(p) && cwd) p = joinPath(cwd, p);
+		if (!/^[/~]/.test(p) && !WIN_PATH.test(p) && !splitRemote(p) && cwd) p = joinPath(cwd, p);
 		const f = out.get(p) || { path: p, how: new Set(), seq: 0 };
 		f.how.add('linked'); f.lseq = seq; out.set(p, f);
 	};
@@ -523,7 +523,7 @@ function chatRefs() {
 		const oat = (seq) => (seq || 0) / 1e15 - 1;
 		for (const f of older.files || []) {
 			let p = bareRef(String(f.path || '')); if (!p || p === FILES) continue;
-			if (!p.startsWith('/') && !p.startsWith('~') && !splitRemote(p) && cwd) p = joinPath(cwd, p);
+			if (!/^[/~]/.test(p) && !WIN_PATH.test(p) && !splitRemote(p) && cwd) p = joinPath(cwd, p);
 			const g = out.get(p); if (g) { for (const w of f.how || []) g.how.add(w); continue; }
 			out.set(p, { path: p, how: new Set(f.how || []), oat: oat(f.seq) });
 		}
@@ -536,7 +536,7 @@ function chatRefs() {
 	return { files, links: [...links.values()].map(at).sort(newest), media: [...files.filter((f) => mediaKind(f.path)), ...[...pics.values()].map(at)].sort(newest) };
 }
 const chatFiles = () => chatRefs().files;
-function relTo(cwd, p) { return cwd && p.startsWith(cwd + '/') ? p.slice(cwd.length + 1) : p.replace(/^\/home\/[^/]+(?=\/)/, '~'); }
+function relTo(cwd, p) { return cwd && (p.startsWith(cwd + '/') || p.startsWith(cwd + '\\')) ? p.slice(cwd.length + 1) : p.replace(/^\/home\/[^/]+(?=\/)/, '~'); }
 function fileRow(f, cwd, hide = 'hide') {
 	const name = f.path.split(/[\\/]/).pop() || f.path, rel = relTo(cwd, f.path), where = rel.slice(0, Math.max(0, rel.length - name.length)).replace(/[\\/]$/, '');
 	const tags = ['edited', 'wrote', 'read', 'linked'].filter((t) => f.how.has(t));

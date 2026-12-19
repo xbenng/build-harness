@@ -43,7 +43,7 @@ async function readTail(file) {
 // file + size + mtime, two entries, 15 s.
 const TAIL_TTL = 15e3, tails = [];
 export const tailStats = { reads: 0 };
-async function tail(file) {
+export async function tail(file) {
 	let st; try { st = await fs.stat(file); } catch { return ''; }
 	const key = `${file}|${st.size}|${st.mtimeMs}`, now = Date.now();
 	for (let i = tails.length - 1; i >= 0; i--) if (now - tails[i].at > TAIL_TTL) tails.splice(i, 1);
@@ -78,5 +78,32 @@ export async function guessRel(rel, { cwd, transcript, roots, projects, home }) 
 	const bases = [...new Set([cwd, cwd && path.join(cwd, '.claude', 'worktrees'), cwd && path.dirname(cwd), projects].filter((d) => d && ok(d)))];
 	const down = (await Promise.all(bases.map(kids))).flat();
 	add(await alive(down.map((d) => path.join(d, rel))));
+	return out.slice(0, 12);
+}
+
+/* The same for a chat on a paired machine (routes/files.mjs): its files are over there, so this only names candidates from build's copy of
+   the transcript, best first, and the machine's agent says which exists and may be read. Windows paths have backslashes, spaces and no
+   fixed case, so the lines are parsed instead of scanned for path characters:
+   1. absolute paths ending in rel: what its tools opened or wrote, then any in their text, each latest first
+   2. rel under another folder the chat worked in; then a longer relative path ending in rel ("docs/a.md" for "a.md"), in the chat's folder */
+const isAbs = (p) => /^(?:[A-Za-z]:[\\/]|\/|~[\\/])/.test(p), reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const relName = (rel) => { const r = String(rel || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''); return !r || isAbs(String(rel)) || r.split('/').includes('..') ? null : r; };
+export const under = (dir, rel) => { const win = /^[A-Za-z]:/.test(dir), d = dir.replace(/[\\/]+$/, ''); return win ? `${d}\\${rel.replace(/\//g, '\\')}` : `${d}/${rel}`; };
+export function guessOnMachine(text, rel, cwd) {
+	rel = relName(rel); if (!rel || !cwd) return [];
+	const win = /^[A-Za-z]:/.test(cwd), key = (p) => (win ? p.replace(/\\/g, '/').toLowerCase() : p), tailKey = '/' + key(rel), base = rel.split('/').pop();
+	const tools = [], said = [], cwds = [], longer = [], name = win ? base.toLowerCase() : base;
+	const body = rel.split('/').map(reEsc).join('[\\\\/]') + '(?![\\w-]|\\.\\w)', fl = win ? 'gi' : 'g';
+	const absRe = new RegExp(win ? `[A-Za-z]:[\\\\/](?:[^"'\`<>|*?:\\r\\n]*?[\\\\/])??${body}` : `(?<![\\w.~/-])/(?:[\\w@+.~-]+/)*${body}`, fl), relRe = new RegExp(`(?<![\\w@+.:~\\\\/-])(?:[\\w@+.-]+[\\\\/])+${body}`, fl);
+	const str = (x) => { if (!x.includes(base) && !(win && x.toLowerCase().includes(name))) return; for (const m of x.matchAll(absRe)) said.push(m[0]); for (const m of x.replace(absRe, ' ').matchAll(relRe)) if (relName(m[0])) longer.push(under(cwd, relName(m[0]))); };
+	const walk = (x, k) => { if (typeof x === 'string') { if (/^(?:file_?path|notebook_path|path)$/i.test(k || '') && isAbs(x) && key(x).endsWith(tailKey)) tools.push(x); else str(x); } else if (x && typeof x === 'object') for (const [kk, y] of Object.entries(x)) walk(y, Array.isArray(x) ? k : kk); };
+	for (const l of text.split('\n')) {
+		const c = /"cwd":"((?:[^"\\]|\\.)+)"/.exec(l); if (c) { try { const d = JSON.parse(`"${c[1]}"`); if (key(d) !== key(cwd)) cwds.push(d); } catch {} }
+		if (!(win ? l.toLowerCase() : l).includes(name)) continue;
+		let o; try { o = JSON.parse(l); } catch { continue; }
+		walk(o.message?.content); walk(o.toolUseResult);
+	}
+	const out = [], seen = new Set([key(under(cwd, rel))]); // the chat's own folder was looked in first
+	for (const p of [...tools.reverse(), ...said.reverse(), ...cwds.reverse().filter((d) => /^[A-Za-z]:/.test(d) === win && isAbs(d)).map((d) => under(d, rel)), ...longer.reverse()]) { const k = key(p); if (!seen.has(k)) { seen.add(k); out.push(p); } }
 	return out.slice(0, 12);
 }

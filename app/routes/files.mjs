@@ -9,7 +9,7 @@ import path from 'node:path';
 import { json, body, file, HttpError } from '../lib/http.mjs';
 import * as FV from '../lib/files.mjs';
 import * as RF from '../lib/remote.mjs';
-import { guessRel } from '../lib/fileguess.mjs';
+import { guessRel, guessOnMachine, relName, tail } from '../lib/fileguess.mjs';
 import { createOffice } from '../lib/office.mjs';
 import { createPdfOutline } from '../lib/pdf-outline.mjs';
 import { createPdfText } from '../lib/pdf-text.mjs';
@@ -65,6 +65,19 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		if (HIDDEN(found.real, FILE_RULES)) throw new HttpError(403, 'hidden: may hold secrets');
 		return found;
 	}
+	/* A relative name that is not in the folder of a chat on a paired machine (Thomas, 2026-12-19: a link "not found" that the files pane
+	   opened): looked for where the chat has been working, as resolveLocal does here. fileInfo asks the machine's agent, whose own rules decide
+	   what may be read. -> its fileInfo, or null. The transcript copy is kept 10 s.
+	   Only paths the chat itself names, never a search through its folder: for a chat in a Mac's home that opened Desktop, Documents and
+	   Downloads, and macOS holds each of those reads until someone answers its permission prompt. Four held reads are all of Node's file
+	   threads, so the agent then answered nothing that touches a file (2026-12-19). */
+	const held = new Map(), hold = (k, make) => { const now = Date.now(); for (const [x, e] of held) if (now - e.at > 10_000) held.delete(x); if (!held.has(k)) held.set(k, { at: now, p: make().catch(() => null) }); return held.get(k).p; };
+	async function onMachine(m, v, raw, len) {
+		const rel = relName(raw); if (!rel || !v?.cwd) return null;
+		const t = await hold(`t ${v.id}`, () => m.cache.pull(v.id)), look = (p) => m.fileInfo(p, { len }).catch(() => null);
+		for (const p of guessOnMachine(t?.file ? await tail(t.file) : '', rel, v.cwd)) { const i = await look(p); if (i) return i; }
+		return null;
+	}
 	/* Files pane (2026-11-17): POST /api/files/check {paths, session} -> { states: { <path>: {ok:true, dir?, size, mtime} | {ok:false, why, status} } }.
 	   Open previews poll it too (2026-11-24): a size or mtime other than the one they were drawn from means the file changed on disk.
 	   "Can the viewer open this" for each path the chat mentions, by the viewer's own rules: a local path costs a realpath and a
@@ -80,6 +93,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 					if (!c) continue;
 					try { const info = await m.fileInfo(ownPath(c, m), { len: 0, cwd: named ? '' : v.cwd }); return { ok: true, dir: info.type === 'd' || undefined, size: info.size, mtime: info.mtime }; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
 				}
+				if (!named) for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) { const i = c && await onMachine(m, v, c, 0); if (i) return { ok: true, dir: i.type === 'd' || undefined, size: i.size, mtime: i.mtime }; }
 				throw lastErr || new HttpError(404, 'not found');
 			}
 			if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) {
@@ -122,7 +136,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		const defaultHost = REMOTE_DEFAULTS[v?.account || DEFAULT_ACCOUNT] || null;
 		const named = machinePath(raw);
 		if (named) return serveRemote(req, res, url, raw, null, named.m, ''); // "<machine id>:<path>", from whichever chat (or none)
-		if (v?.machine && v.machine !== 'local') return serveRemote(req, res, url, raw, null, chat.machineOf(v), v.cwd); // a chat on a paired machine: its files are there (lib/remote-machine.mjs)
+		if (v?.machine && v.machine !== 'local') return serveRemote(req, res, url, raw, null, chat.machineOf(v), v.cwd, v); // a chat on a paired machine: its files are there (lib/remote-machine.mjs)
 		// another machine (host:path, bare /Users/…, C:\…): lib/remote.mjs, over ssh
 		if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) return serveRemote(req, res, url, raw, defaultHost);
 		const found = await resolveLocal(raw, v, sid);
@@ -305,24 +319,24 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	const REMOTE_DEFAULTS = Object.fromEntries(String(process.env.REMOTE_DEFAULTS || '').split(',').map((x) => x.split(':').map((y) => y.trim())).filter((x) => x[0] && x[1]));
 	// machine: a paired machine (lib/remote-machine.mjs) instead of an ssh host; its paths are plain ("<machine id>:" in front is
 	// dropped), a relative one taken in `cwd`. Its answers name files "<machine id>:<path>" (machineRef), so they open from anywhere.
-	async function serveRemote(req, res, url, raw, defaultHost, machine = null, cwd = '') {
+	async function serveRemote(req, res, url, raw, defaultHost, machine = null, cwd = '', v = null) { // v: the chat a relative path comes from
 		const wantRaw = url.searchParams.get('raw') === '1', q = (k) => url.searchParams.get(k);
-		const cands = [{ p: raw, line: 0, end: 0 }];
+		const cands = [{ p: raw, line: 0, end: 0 }], lenOf = (p) => { const x = FV.extOf(p.replace(/[\\/]+$/, '').split(/[\\/]/).pop()); return wantRaw || FV.MEDIA[x] || FV.OFFICE[x] ? 0 : FILE_MAX_TEXT + 1; }; // pictures, PDFs and office files: no bytes needed to say what they are
 		const sp = FV.splitLine(raw); if (sp.line) cands.push(sp);
-		let info = null, line = 0, end = 0, lastErr = null;
+		let info = null, line = 0, end = 0, lastErr = null, guessed;
 		for (const c of cands) {
 			const ref = machine ? { host: machine.label, p: ownPath(c.p, machine) } : RF.parseRemote(c.p, { defaultHost });
 			if (!ref) throw new HttpError(400, 'not a remote path');
-			const base = ref.p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
-			const len = wantRaw || FV.MEDIA[FV.extOf(base)] || FV.OFFICE[FV.extOf(base)] ? 0 : FILE_MAX_TEXT + 1; // pictures, PDFs and office files: no bytes needed to say what they are
+			const len = lenOf(ref.p);
 			try { info = machine ? await machine.fileInfo(ref.p, { len, cwd }) : await RF.fetchInfo(ref.host, ref.p, { len }); line = c.line; end = c.end; break; } catch (e) { lastErr = e; if (e.status !== 404) throw new HttpError(e.status || 502, e.message); }
 		}
+		if (!info && machine && v) for (const c of cands) { info = await onMachine(machine, v, c.p, lenOf(c.p)); if (info) { line = c.line; end = c.end; guessed = true; break; } }
 		if (!info) throw lastErr;
 		const { host, win, lex, real } = info;
 		if (!win && HIDDEN(lex, FILE_RULES)) throw new HttpError(403, 'hidden: may hold secrets'); // no-op unless FILE_HIDE=1
 		const name = lex.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || lex;
 		const at = machine ? machine.id : host;
-		const out = { path: `${at}:${lex}`, realpath: `${at}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end, ...(machine ? { machine: machine.id } : {}) };
+		const out = { path: `${at}:${lex}`, realpath: `${at}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end, guessed, ...(machine ? { machine: machine.id } : {}) };
 		if (info.type === 'd') {
 			if (wantRaw) throw new HttpError(400, 'that is a folder');
 			const entries = dirOrder(info.entries, url);
