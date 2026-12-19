@@ -380,6 +380,10 @@ test('the file viewer reads a remote chat\'s files on its machine, only inside t
 			try {
 				await fsp.writeFile(path.join(w2.work, 'ok.txt'), 'ok');
 				await assert.rejects(w2.m.fileInfo('/etc/hosts', { len: 10 }), (e) => e.status === 403);
+				// the temp folders are shared as on build itself (screenshots, Claude Code's scratchpad), and ~ is this user's home
+				const tmpFile = path.join(os.tmpdir(), `remote-tmp-${process.pid}.txt`); await fsp.writeFile(tmpFile, 'tmp');
+				try { assert.equal((await w2.m.fileInfo(tmpFile, { len: 10 })).data.toString(), 'tmp'); } finally { await fsp.rm(tmpFile, { force: true }); }
+				assert.equal((await w2.m.fileInfo('~', {})).type, 'd', '~ is the home folder, not a folder named ~ in the chat folder');
 			} finally { await w2.done(); }
 		}
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); await fsp.rm(w0, { recursive: true, force: true }); }

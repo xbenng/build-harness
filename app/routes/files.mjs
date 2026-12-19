@@ -68,6 +68,14 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	async function fileState(raw, v, sid, defaultHost) {
 		try {
 			if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'bad path');
+			if (v?.machine && v.machine !== 'local') { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
+				const m = chat.machineOf(v); let lastErr = null;
+				for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) {
+					if (!c) continue;
+					try { const info = await m.fileInfo(c, { len: 0, cwd: v.cwd }); return { ok: true, dir: info.type === 'd' || undefined, size: info.size, mtime: info.mtime }; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
+				}
+				throw lastErr || new HttpError(404, 'not found');
+			}
 			if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) {
 				let lastErr = null;
 				for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) {

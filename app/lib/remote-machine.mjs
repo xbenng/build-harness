@@ -325,7 +325,7 @@ export class RemoteMachine {
 	// the file viewer (routes/files.mjs serveRemote): the same shape lib/remote.mjs fetchInfo gives for an ssh host. Paths are this
 	// machine's; a relative one is taken in the chat's folder.
 	async fileInfo(p, { len = 0, cwd = '' } = {}) {
-		const abs = /^([A-Za-z]:[\\/]|\/)/.test(p) || !cwd ? p : `${cwd.replace(/[\\/]+$/, '')}${/^[A-Za-z]:/.test(cwd) ? '\\' : '/'}${p}`;
+		const abs = /^([A-Za-z]:[\\/]|\/|~([\\/]|$))/.test(p) || !cwd ? p : `${cwd.replace(/[\\/]+$/, '')}${/^[A-Za-z]:/.test(cwd) ? '\\' : '/'}${p}`;
 		const r = await this.call('file.info', { path: abs, len }).catch((e) => { throw fail(e.code === 'ENOENT' || /not found/.test(e.message) ? 404 : e.status || (e.code === 'EACCES' ? 403 : 502), e.message, e.code); });
 		return { host: this.label, win: Boolean(r.win), type: r.type, size: r.size, mtime: r.mtime, lex: r.lex, real: r.real, entries: r.entries || null, data: Buffer.from(r.data || '', 'base64') };
 	}

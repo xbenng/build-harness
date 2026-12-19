@@ -41,7 +41,9 @@ const REL = /^([^/\\\0]{1,255})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 const fail = (message, code = 'EAGENT') => Object.assign(new Error(message), { code });
 
 // Where the file viewer may look: the user's home and BUILD_AGENT_ROOTS (path-list separated), never the agent's own folder.
-export function fileRoots(env = process.env) { return [os.homedir(), ...String(env.BUILD_AGENT_ROOTS || '').split(path.delimiter).filter((p) => path.isAbsolute(p))].map((p) => path.resolve(p)); }
+// The temp folders too, as build's own viewer allows /tmp (lib/files.mjs): screenshots and Claude Code's scratchpad files live there.
+export function fileRoots(env = process.env) { return [os.homedir(), os.tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp']), ...String(env.BUILD_AGENT_ROOTS || '').split(path.delimiter).filter((p) => path.isAbsolute(p))].map((p) => path.resolve(p)); }
+const untilde = (p) => (/^~([\\/]|$)/.test(String(p || '')) ? path.join(os.homedir(), String(p).slice(1)) : p); // ~/x: in this user's home
 const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const inside = (p, root) => { const a = norm(p), r = norm(root); return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep); };
 // the roots as they really are (a symlinked home or temp folder: /var -> /private/var on macOS), compared with real paths
@@ -175,7 +177,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	});
 	const roots = realRoots(fileRoots());
 	mux.handle('file.info', async ({ path: p, len = 0 }) => {
-		const { lex, real } = await viewable(p, { roots, agentDir: dir });
+		const { lex, real } = await viewable(untilde(p), { roots, agentDir: dir });
 		const st = await fsp.stat(real);
 		const out = { lex, real, size: st.size, mtime: st.mtimeMs, win: process.platform === 'win32' };
 		if (st.isDirectory()) {
@@ -192,7 +194,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		return { ...out, type: 'f', data: buf.toString('base64') };
 	});
 	mux.handle('file.read', async ({ path: p, start = 0, end }) => {
-		const { real } = await viewable(p, { roots, agentDir: dir });
+		const { real } = await viewable(untilde(p), { roots, agentDir: dir });
 		const fh = await fsp.open(real, 'r');
 		try {
 			const size = (await fh.stat()).size, s = Math.max(0, Math.min(Number(start) || 0, size)), e = Math.min(size, end == null ? size : Number(end), s + READ_MAX);
