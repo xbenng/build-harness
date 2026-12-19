@@ -4,6 +4,7 @@
 // only where Allow API fallback is on, else a note and a wake at the reset. `mgr` = the ChatManager.
 import { randomUUID } from 'node:crypto';
 import { spareName, isSpare, limitWake, family, famName, scopedKey } from './spares.mjs';
+import { isRemote } from './machine.mjs';
 
 export function tasksRunning(l) { if (l.bgTasks.length) return true; if (l.tasks) for (const x of l.tasks.values()) if (x.background) return true; return false; }
 export const spareLabel = (SP, l) => (isSpare(l) ? `${SP.kindOf(l) === 'api' ? 'API key' : 'spare login'} "${spareName(l)}"` : `${l} login`);
@@ -11,6 +12,7 @@ export const SPARE_KEEPS = 'same folder, conversation, memory and local tools; c
 
 export async function failover(mgr, v, live) {
 	if (v.live !== live) return;
+	if (isRemote(v.machine) && v.payKey) return machineLimit(mgr, v, live); // a machine on an account none of build's profiles uses
 	const SP = mgr.spares, label = (l) => spareLabel(SP, l), model = live.model, fam = family(model);
 	// only this chat's model's own cap (Fable's weekly cap) refused it: the login itself still has room for other models (2026-12-10)
 	const scoped = fam && !SP.limitedUntil(live.payer) && SP.limitedUntil(scopedKey(live.payer, fam)) ? fam : null;
@@ -45,14 +47,33 @@ export async function failover(mgr, v, live) {
 /* A chat whose model's own weekly cap is used up on its own login (2026-12-10: work's Fable cap, Dec 13): it carries on with another
    model on the SAME login (no API billing), as Claude Code itself suggests ("Switch to another model to continue"). The pick is stored
    like one from the model menu, so the chat stays on it until Ben switches back; the note says so. */
-export async function modelFallback(mgr, v, live, fam, to, stay) {
+// who: the login that is out ({ login, label }); default the chat's profile
+export async function modelFallback(mgr, v, live, fam, to, stay, { login = v.account, label = `${v.account} login` } = {}) {
 	if (tasksRunning(live)) return stay(`Background work is still running here, so this chat stays as it is for now. ${famName(fam)}'s weekly cap is used up: pick another model, or send a message once the work is done to carry on with ${famName(family(to))}.`);
 	v.switching = true;
 	try {
-		v.emit({ t: 'note', text: `${famName(fam)}'s own weekly cap on the ${v.account} login is used up (${mgr.spares.reason(v.account, live.model) || 'until it resets'}). This chat now runs on ${famName(family(to))} on the same login, not an API key. Switch back with the model menu after the reset.` });
+		v.emit({ t: 'note', text: `${famName(fam)}'s own weekly cap on the ${label} is used up (${mgr.spares.reason(login, live.model) || 'until it resets'}). This chat now runs on ${famName(family(to))} on the same login, not an API key. Switch back with the model menu after the reset.` });
 		mgr.store.upsertSession(v.id, { model: to }); v.tried = null;
 		await live.sleep('idle');
 		await mgr.deliver(v, { id: randomUUID().slice(0, 8), hidden: true, images: [], files: [], text: `<system-reminder>Your last request was refused because this conversation's model (${famName(fam)}) hit its own weekly usage cap on this login. The conversation now runs on ${famName(family(to))}, on the same login, with the same folder, memory, history and tools. Carry on exactly where you left off with the user's latest request; there is no need to mention the switch otherwise.</system-reminder>` });
 	} catch (e) { v.tried = null; v.emit({ t: 'error', text: `Could not carry on with ${famName(family(to))}: ${e.message}` }); }
 	finally { v.switching = false; v.pushStatus(); mgr.drain(v); }
+}
+
+/* A chat on another machine signed in to a Claude account that none of build's profiles uses hit its usage limit (docs/dev/remote-machines.md,
+   "Usage limits and accounts"). A machine on one of the profiles' accounts is that profile's chat and goes through the failover above like
+   any other. This one is tracked on its own (live.payer "account:<email>"), and build's spare logins belong to its profiles, so: another
+   model on the same login when just one model's weekly cap is used up (as modelFallback does for a profile), else a note and a wake when
+   the limit resets. */
+export async function machineLimit(mgr, v, live) {
+	const SP = mgr.spares, login = live.payer, model = live.model, fam = family(model), name = mgr.machineOf(v).label;
+	const email = login.startsWith('account:') ? login.slice('account:'.length) : '';
+	const who = { login, label: `Claude login${email ? ` ${email}` : ''} on ${name}` };
+	const stay = (text) => { live.switching = false; v.tried = null; if (text) v.emit({ t: 'note', text }); return live.afterTurn(); };
+	const scoped = fam && !SP.limitedUntil(login) && SP.limitedUntil(scopedKey(login, fam)) ? fam : null;
+	const pol = SP.policyOf(v.account), to = scoped && pol.modelFallback && family(pol.modelFallback) !== fam ? pol.modelFallback : null;
+	if (to) return modelFallback(mgr, v, live, fam, to, stay, who);
+	const woke = await limitWake(SP, mgr.wakes, v, Date.now(), model, who), at = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+	const why = SP.reason(login, model) || 'until it resets';
+	return stay(`The ${who.label} is out (${why}). That account is not one of build's profiles, so no spare login is used for it (sign ${name} in to a profile's account to share its spares).${scoped ? ' Pick another model to carry on now.' : ''}${woke ? ` build wakes this chat when it resets (${at(woke)}).` : ''}`);
 }

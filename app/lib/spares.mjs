@@ -406,14 +406,15 @@ export async function checkApiKey(key, fetchImpl = fetch) {
    usage limit is woken automatically when the session or weekly limit resets, using the wake mechanism"): ChatManager.failover sets a
    wake hook (lib/wakes.mjs, by 'limit') a minute after the chat's own login resets, which tells it to carry on. One per chat: a newer
    one replaces it. -> when it fires (ms), or 0 (no reset time known, no wakes, or the hook was refused). */
-export async function limitWake(spares, wakes, v, now = Date.now(), model = null) {
-	const until = spares.resetOf(v.account, model);
+// who: the login that is out and how to name it; default the chat's profile (a remote chat passes its machine's: lib/failover.mjs machineLimit)
+export async function limitWake(spares, wakes, v, now = Date.now(), model = null, { login = v.account, label = `${v.account} login` } = {}) {
+	const until = spares.resetOf(login, model);
 	if (!wakes || !until) return 0;
-	const f = family(model), what = f && !spares.limitedUntil(v.account) && spares.limitedUntil(scopedKey(v.account, f)) ? `${famName(f)} weekly cap` : 'usage limit';
+	const f = family(model), what = f && !spares.limitedUntil(login) && spares.limitedUntil(scopedKey(login, f)) ? `${famName(f)} weekly cap` : 'usage limit';
 	for (const w of wakes.waiting(v.id)) if (w.by === 'limit') try { wakes.cancel(v.id, w.id); } catch {}
 	const at = Math.min(until + 60_000, now + 7 * 86400_000 - 60_000);
 	try {
-		await wakes.create(v.id, { at, message: `The ${v.account} login's ${what} has reset (this chat stopped on it with no spare login or API key left to carry on). Carry on exactly where you left off with the latest request.` }, { by: 'limit' });
+		await wakes.create(v.id, { at, message: `The ${label}'s ${what} has reset (this chat stopped on it with no spare login or API key left to carry on). Carry on exactly where you left off with the latest request.` }, { by: 'limit' });
 		return at;
 	} catch (e) { console.error('[spares] limit wake', e.message); return 0; }
 }

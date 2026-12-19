@@ -40,6 +40,9 @@ COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-compose /
 COPY tools/build-progress tools/build_progress.py tools/build-wake /usr/local/bin/
 RUN chmod 755 /usr/local/bin/build-progress /usr/local/bin/build-wake
 COPY app/ ./
+# build-agent's files (agent/FILES): what paired machines' agents are updated to (lib/agent-update.mjs)
+COPY agent/ /opt/build/agent/
+COPY runner/windows/build-mcp.mjs /opt/build/runner/windows/build-mcp.mjs
 
 # The public keys releases are signed with (release-keys/, docs/features/packaging.md "Signed releases"): the updater and the app's release check
 # trust exactly these, read from this fixed path (RELEASE_KEYS_DIR overrides it in tests). A new key is a new .pem here and ships with a release.

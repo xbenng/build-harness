@@ -8,7 +8,7 @@ export function boardRoutes({ board, store, UUID }) {
 	// another chat's carry its id, so its own recent_updates lists them. No caller (curl on the socket): the concierge, as before.
 	const callerOf = (x) => (UUID.test(x || '') && !store.session(x)?.concierge ? x : 'concierge');
 	return [
-		['POST', '/api/board/dispatch', async ({ req, res, who }) => { if (!who.ctl) throw new HttpError(403, 'only on the control socket'); const b = await body(req); return json(res, 200, await board.submit({ text: b.text, hint: typeof b.hint === 'string' ? b.hint : undefined, account: typeof b.account === 'string' ? b.account : undefined, model: typeof b.model === 'string' ? b.model : undefined, effort: typeof b.effort === 'string' ? b.effort : undefined, from: callerOf(b.from) })); }],
+		['POST', '/api/board/dispatch', async ({ req, res, who }) => { if (!who.ctl) throw new HttpError(403, 'only on the control socket'); const b = await body(req); return json(res, 200, await board.submit({ text: b.text, hint: typeof b.hint === 'string' ? b.hint : undefined, account: typeof b.account === 'string' ? b.account : undefined, machine: typeof b.machine === 'string' ? b.machine : undefined, model: typeof b.model === 'string' ? b.model : undefined, effort: typeof b.effort === 'string' ? b.effort : undefined, from: callerOf(b.from) })); }],
 		// buildctl send with track: true (lib/board-track.mjs; Ben, 2026-12-11): a card for work sent to a chat by name or to a new chat
 		['POST', '/api/board/track', async ({ req, res, who }) => {
 			if (!who.ctl) throw new HttpError(403, 'only on the control socket'); const b = await body(req);

@@ -1,0 +1,17 @@
+agent/FILES
+agent/bundle-id.mjs
+agent/agent.mjs
+agent/build-agent.mjs
+agent/claude-proc.mjs
+agent/handlers.mjs
+agent/pty.mjs
+agent/install.sh
+agent/install.ps1
+app/lib/mesh/channel.mjs
+app/lib/mesh/keys.mjs
+app/lib/mesh/mux.mjs
+app/lib/mesh/relay-client.mjs
+app/lib/mesh/ws.mjs
+app/lib/wsbridge.mjs
+app/lib/pty-helper.py
+runner/windows/build-mcp.mjs

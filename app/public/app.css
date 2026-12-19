@@ -3495,3 +3495,16 @@ html.mac-app:not(.mac-fullscreen) #drawer { padding-top: var(--mac-bar); }
 @media (max-width: 899px) { html.mac-app:not(.mac-fullscreen) #top, html.mac-app:not(.mac-fullscreen) .bd-top { padding-left: var(--mac-lights); } }
 @media (min-width: 900px) { html.mac-app:not(.mac-fullscreen) #app.side-hidden #top, html.mac-app:not(.mac-fullscreen) #app.side-hidden .bd-top { padding-left: var(--mac-lights); } }
 html.mac-app.popout:not(.mac-fullscreen) #top, html.mac-app.popout:not(.mac-fullscreen) .bd-top { padding-left: var(--mac-lights); }
+/* Remote machines (docs/dev/remote-machines.md): the tag on a chat that runs on another computer, and Settings → Machines */
+.tag.machtag { border-style: solid; color: var(--fg); }
+.tag.machtag.off { color: var(--muted); border-style: dashed; }
+.mach-state, .kv .ol .mach-state { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: 400; color: var(--muted); }
+.mach-state .mach-dot, .kv .ol .mach-state .mach-dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--muted); }
+.mach-state.on, .kv .ol .mach-state.on { color: var(--ok); }
+.mach-state.on .mach-dot, .kv .ol .mach-state.on .mach-dot { background: var(--ok); }
+.mach-cmd { font-family: var(--mono, ui-monospace, monospace); font-size: var(--fs-13); white-space: pre-wrap; word-break: break-all; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-8); background: var(--surface); user-select: all; -webkit-user-select: all; }
+code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
+.mach-warn { color: var(--warn); }
+.kv .ol .mach-login { display: block; }
+.kv .ol .mach-login.bad { color: var(--bad); }
+.tag.foreigntag { border-style: dashed; color: var(--warn); }

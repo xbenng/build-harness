@@ -33,7 +33,9 @@ export function loginExpiry(v) { if (v == null || v === '') return null; const t
 
 export class ClaudeLogin {
 	// env: the account's environment (CLAUDE_CONFIG_DIR for any account but the default), so each account signs in on its own
-	constructor({ bin = claudeBin(), onSignedIn, env = process.env } = {}) { this.bin = bin; this.onSignedIn = onSignedIn; this.env = env; this.flow = null; }
+	// spawn(args) / exec(args): another place to run `claude <args>` (a paired machine, lib/remote-machine.mjs): spawn gives a process,
+	// exec resolves { stdout }. Unset = this server's claude (or the host runner's in host mode), as always.
+	constructor({ bin = claudeBin(), onSignedIn, env = process.env, spawn: spawnFn = null, exec: execFn = null } = {}) { this.bin = bin; this.onSignedIn = onSignedIn; this.env = env; this.spawnFn = spawnFn; this.execFn = execFn; this.flow = null; }
 
 	// Who the box is signed in as. "loggedIn" means credentials are on disk, not that they still work:
 	// an expired login only shows when a session tries to use it.
@@ -42,6 +44,7 @@ export class ClaudeLogin {
 			let s = null; try { s = JSON.parse(stdout); } catch {}
 			return { known: Boolean(s), loggedIn: Boolean(s?.loggedIn), email: s?.email || null, plan: s?.subscriptionType || null, expiresAt: loginExpiry(s?.loginExpiresAt), pending: this.flow?.url || null };
 		};
+		if (this.execFn) return this.execFn(['auth', 'status']).then((r) => done(r.stdout), () => done(''));
 		if (runnerOn()) return runnerExec(['auth', 'status'], { timeout: 15_000, env: this.env }).then((r) => done(r.stdout)); // host mode: the host's claude
 		return new Promise((resolve) => execFile(this.bin, ['auth', 'status'], { timeout: 15_000, env: this.env }, (err, stdout) => resolve(done(stdout))));
 	}
@@ -49,7 +52,7 @@ export class ClaudeLogin {
 	// Starts `claude auth login` and resolves with the link it prints.
 	start() {
 		this.cancel();
-		const child = runnerOn() ? runnerSpawn(['auth', 'login', '--claudeai'], { env: this.env }) : spawn(this.bin, ['auth', 'login', '--claudeai'], { stdio: ['pipe', 'pipe', 'pipe'], env: this.env });
+		const child = this.spawnFn ? this.spawnFn(['auth', 'login', '--claudeai']) : runnerOn() ? runnerSpawn(['auth', 'login', '--claudeai'], { env: this.env }) : spawn(this.bin, ['auth', 'login', '--claudeai'], { stdio: ['pipe', 'pipe', 'pipe'], env: this.env });
 		const flow = (this.flow = { child, url: null, raw: '', out: '', err: '', done: null, sent: false });
 		flow.done = new Promise((resolve) => {
 			child.on('error', (e) => { flow.err += e.message; resolve(-1); });

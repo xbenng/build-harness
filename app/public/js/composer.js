@@ -132,7 +132,8 @@ async function renameChat(id, name) {
 		loadSessions();
 	} catch (e) { fail(e); }
 }
-async function newSameProject() { try { const r = await api('POST', '/api/sessions', { cwd: S.status.cwd, account: S.status.account }); await loadSessions(); go(`#/s/${r.id}`); } catch (e) { fail(e); } }
+// /new: the same folder, on the same machine
+async function newSameProject() { try { const r = await api('POST', '/api/sessions', { cwd: S.status.cwd, account: S.status.account, ...(S.status.machine ? { machine: S.status.machine } : {}) }); await loadSessions(); go(`#/s/${r.id}`); } catch (e) { fail(e); } }
 let pushing = false; // one push at a time: a quick second Enter would send the same (already gone) chip again
 async function pushQueued() {
 	const st = S.status, q = st?.queued?.[0]; if (!q || pushing) return;

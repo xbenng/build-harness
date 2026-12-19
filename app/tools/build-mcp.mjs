@@ -55,7 +55,7 @@ const chatUrl = (id) => `${ORIGIN}/#/s/${id}`;
 const linked = (id, title) => (UUID.test(id || '') && id !== process.env.CLAUDE_CODE_SESSION_ID ? { linked: { id, title: title || null, link: chatUrl(id) } } : {});
 const brief = (s = {}) => ({ title: s.title, state: s.state, model: s.model, effort: s.effort, project: s.project, account: s.account });
 // a chat build runs: its process has BUILD_PROGRESS (lib/chat.mjs); terminal, --bg and Remote Control sessions have only the session id
-const inBuild = () => UUID.test(process.env.CLAUDE_CODE_SESSION_ID || '') && Boolean(process.env.BUILD_PROGRESS);
+const inBuild = () => UUID.test(process.env.CLAUDE_CODE_SESSION_ID || '') && Boolean(process.env.BUILD_PROGRESS || process.env.BUILD_CTL_TOKEN); // BUILD_CTL_TOKEN: a chat build started on a paired machine (no BUILD_PROGRESS there; lib/remote-machine.mjs buildctl)
 const chatProp = { chat: { type: 'string', description: 'Session id of the chat to act on (the parameter is chat, not id). Omit it, or pass "this", for THIS chat (the one calling).' } };
 /* Following the work this chat starts (lib/follows.mjs; Ben, 2026-11-20): optional, decided per start. `follow` left out takes
    Ben's default (App Settings, off unless he turned it on); he can switch it on the step in this chat whatever was chosen. */
@@ -150,10 +150,26 @@ export function findProject(projects, name) {
 	if (pre.length > 1) throw new Error(`project "${name}" could be ${pre.map((x) => x.name).join(', ')}: give the full name`);
 	throw new Error(`no project "${name}". Projects: ${projects.map((x) => x.name).join(', ')}`);
 }
+// with machines (lib/machine-projects.mjs): `machine` = a paired machine's name or id, "local", "default" (the profile's default machine,
+// `def`), or empty = this computer's projects first, then a project only one machine has. Returns the project with its machine ('local' or an id).
+export function findMachineProject({ projects, machines = [], machineProjects = [] }, name, machine, def = 'local') {
+	const m = String(machine || '').trim().toLowerCase(), want = m === 'default' ? def : m;
+	const mach = want && want !== 'local' && want !== 'this computer' ? machines.find((x) => x.id === want) || machines.find((x) => x.name.toLowerCase() === want) || machines.find((x) => x.name.toLowerCase().startsWith(want)) : null;
+	if (want && want !== 'local' && want !== 'this computer' && !mach) throw new Error(`no machine "${machine}". Machines: this computer${machines.map((x) => `, ${x.name}`).join('')}`);
+	const label = (x) => x.machineName ? `${x.name} (on ${x.machineName})` : x.name;
+	if (mach) return { ...findProject(machineProjects.filter((x) => x.machine === mach.id).map((x) => ({ ...x })), name), machine: mach.id };
+	if (want) return { ...findProject(projects, name), machine: 'local' };
+	try { return { ...findProject(projects, name), machine: 'local' }; } catch (e) {
+		const there = machineProjects.filter((x) => x.name.toLowerCase() === String(name).toLowerCase());
+		if (there.length === 1) return { ...there[0] };
+		if (there.length > 1) throw new Error(`project "${name}" is on several machines: ${there.map(label).join(', ')}. Pass machine`);
+		throw e;
+	}
+}
 const LIST_ALL = 2000; // the server's cap on /api/sessions
 // default 100 rows, the first 20 in full, the rest short (Ben, 2026-12-09: 20 was too few; 100 full rows would be ~25k tokens)
 export const LIST_DEFAULT = 100, LIST_FULL = 20;
-const slimRow = (s, now) => ({ id: s.id, title: s.title, link: chatUrl(s.id), project: s.project, account: s.account, state: { running: 'working', requires_action: 'waiting' }[s.state] || s.state,
+const slimRow = (s, now) => ({ id: s.id, title: s.title, link: chatUrl(s.id), project: s.project, ...(s.machineName ? { machine: s.machineName } : {}), account: s.account, state: { running: 'working', requires_action: 'waiting' }[s.state] || s.state,
 	...(s.pinned ? { pinned: true } : {}), ...(s.sectionName ? { section: s.sectionName } : {}), ...(s.unread ? { unread: true } : {}), ...(s.archivedRow ? { archived: true } : {}), ...(s.wakes ? { wakes: s.wakes } : {}), ago: ago(s.last, now), short: true });
 export async function listChats(a, call = api, now = Date.now()) {
 	const scope = a.scope === 'archive' ? 'archive' : 'main', q = String(a.q || '').trim();
@@ -222,7 +238,7 @@ export const TOOLS = [
 	{ name: 'send', description: `DANGER-SENSITIVE: hands work or a message to ANOTHER chat, which starts working on it (spends tokens, may edit files). Only when ${USER_NAME} asked for it to go to another chat. When relaying what ${USER_NAME} said (above all by voice), include their words verbatim in quotes beside your summary, so numbers and names reach the chat unchanged. \`to\` (required) picks the target:
 - "auto": NEW work through build's task dispatcher (the board's router): it picks the project and an open chat on the same topic or starts a new one, sizes model and effort (unless you pass model/effort, or ${USER_NAME} named them), adds the board's rules (risky wording: the chat asks ${USER_NAME} on a question card before that step; chats-at-once limit; new branch) and starts it at once. Always tracked on the board. \`hint\`: an account (personal or work) or a project/chat name to steer it. Returns outcome: started (chat, title = the card's, project, newChat, url, started: { id, title, link }: give ${USER_NAME} that link) | waiting (no free slot; it starts by itself) | needs_ok | needs_answer | failed.
 - a chat's session id (from list_chats; find it with q first): that chat, as a message prefixed with a line saying it came from another chat. Cannot be this chat. \`when\` matters only if it is working. reply: true = get its WHOLE reply back: in a build chat it runs in the BACKGROUND by default (returns status sent with an ask id at once; when that chat's turn ends build posts the reply into THIS chat as a new message headed "[Background reply from build chat ...]"; carry on or end your turn, do not poll); background: false waits in this call (always from a subagent) and returns status replied | waiting | working (call get_reply with the chat and ask id to keep waiting) | queued | held | failed | unknown. Without reply it returns sent: true.
-- "new": a fresh chat in \`project\` (as in the picker: Home, Scratch or a workspace folder), optionally \`account\`, \`model\`, \`effort\`; \`text\` is its first message. Only when ${USER_NAME} asks for a new or separate chat; otherwise "auto". Returns id, url, project and started: { id, title, link }.
+- "new": a fresh chat in \`project\` (as in the picker: Home, Scratch or a workspace folder, or a paired machine's project with \`machine\`), optionally \`account\`, \`machine\`, \`model\`, \`effort\`; \`text\` is its first message. Only when ${USER_NAME} asks for a new or separate chat; otherwise "auto". Returns id, url, project and started: { id, title, link }.
 track: true (a chat id or "new") puts the work on the task board too: a card that moves on the chat's closing status line (the chat is told to end with one), a push to ${USER_NAME} when it finishes, and an entry in recent_updates. Use it for work ${USER_NAME} will want to hear the outcome of; leave it out for a quick note or question. "auto" is always tracked.`,
 		input: {
 			to: { type: 'string', description: '"auto" (the router), a chat\'s session id (from list_chats), or "new" (with project)' },
@@ -235,6 +251,7 @@ track: true (a chat id or "new") puts the work on the task board too: a card tha
 			project: { type: 'string', description: 'with to "new": project name as in the picker (case-insensitive; a unique prefix works)' },
 			account: { type: 'string', enum: ['personal', 'work'], description: 'with to "new": which profile runs it (default: build\'s default account); with "auto" it pins the account' },
 			hint: { type: 'string', description: 'with to "auto": a project or chat name to steer the router' },
+			machine: { type: 'string', description: 'with "auto" or "new", only when paired machines exist: the computer the chat runs on: a machine\'s name, "local" (this computer, where build runs) or "default" (the profile\'s default machine). Leave it out unless asked: "auto" then picks the machine of the project or of similar recent chats, else the default; "new" takes this computer\'s project of that name, else the one machine that has it. list_chats shows each chat\'s machine' },
 			model: { type: 'string', description: 'with "auto" or "new": opus, sonnet, haiku, fable, a full id, or "default"; omit to let the router size it ("auto") or take the profile default ("new")' },
 			effort: { type: 'string', description: 'with "auto" or "new": low, medium, high, xhigh, max, or "default"' },
 			...followProp },
@@ -246,16 +263,16 @@ track: true (a chat id or "new") puts the work on the task board too: a card tha
 			if (to === 'auto') {
 				if (a.track === false) throw new Error('to "auto" is always tracked (the board card is how the router works); leave track out');
 				only(['reply', 'background', 'timeout_s', 'when'], 'to: a chat id'); only(['project'], 'to "new" (for "auto" pass a project name as hint)');
-				const r = await api('POST', '/api/board/dispatch', { text, hint: a.hint, account: a.account, model: a.model, effort: a.effort, from: me || undefined });
+				const r = await api('POST', '/api/board/dispatch', { text, hint: a.hint, account: a.account, machine: a.machine, model: a.model, effort: a.effort, from: me || undefined });
 				const follow = r.card && r.outcome !== 'failed' ? await offerFollow(a, { card: r.card, ...(r.chat ? { target: r.chat } : {}), tool: 'dispatch', title: r.title }) : undefined;
 				return { ...(follow ? { follow } : {}), to: 'auto', tracked: Boolean(r.card), ...r };
 			}
 			if (to === 'new') {
 				if (!a.project) throw new Error('to "new" needs project (as in the picker: Home, Scratch, or a workspace folder)');
 				only(['reply', 'background', 'timeout_s', 'when'], 'to: a chat id'); only(['hint'], 'to "auto"');
-				const { projects } = await api('GET', '/api/projects');
-				const p = findProject(projects, a.project);
-				const { id, status } = await api('POST', '/api/sessions', { cwd: p.path, ...(a.account ? { account: a.account } : {}) });
+				const all = await api('GET', '/api/projects');
+				const p = findMachineProject(all, a.project, a.machine, all.newMachines?.[a.account || Object.keys(all.newMachines || {})[0]] || 'local');
+				const { id, status } = await api('POST', '/api/sessions', { cwd: p.path, ...(a.account ? { account: a.account } : {}), ...(p.machine !== 'local' ? { machine: p.machine } : {}) });
 				if (a.model) await api('PATCH', `/api/sessions/${id}`, { model: String(a.model) });
 				if (a.effort) await api('PATCH', `/api/sessions/${id}`, { effort: String(a.effort) });
 				// the chat exists now: a card that cannot be made leaves the work untracked rather than an empty chat behind
@@ -269,7 +286,7 @@ track: true (a chat id or "new") puts the work on the task board too: a card tha
 				return { ...(follow ? { follow } : {}), to: 'new', id, url: link, ...brief(st), project: st?.project || p.name, ...(t ? { tracked: true, card: t.card } : {}), ...(trackError ? { tracked: false, trackError } : {}), started: { id, title, link } };
 			}
 			if (!UUID.test(to)) throw new Error('to must be "auto", "new", or a chat\'s session id (find it with list_chats q)');
-			only(['project', 'hint', 'model', 'effort', 'account'], 'to "auto" or "new" (a chat keeps its own folder, account and model)');
+			only(['project', 'hint', 'model', 'effort', 'account', 'machine'], 'to "auto" or "new" (a chat keeps its own folder, account, machine and model)');
 			if (!a.reply) only(['background', 'timeout_s'], 'reply: true');
 			const id = to; if (id === me) throw new Error('that is this chat; just do the work');
 			const t = a.track ? await api('POST', '/api/board/track', { session: id, text, from: me }) : null;

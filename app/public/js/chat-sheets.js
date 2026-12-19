@@ -9,7 +9,7 @@ import { identicon, identUrl, MARKS } from '/js/marks.js';
 import { discloseRow } from '/js/sheets.js';
 import { icon } from '/js/icons.js';
 import { wakeCards } from '/js/wake-marks.js';
-import { folderComplete, pickNewFolder } from '/js/folder-pick.js';
+import { folderComplete, pickNewFolder } from '/js/folder-pick.js'; import { onRow, machineItems, machineFolders, machineComplete, machineLabel } from '/js/machine-pick.js';
 export function initChatSheets(ctx) {
 const { thumbTiles, moveToSection, branchNav, moveChat, cancelMove, S, $app, $input, go, BD, CTRL, togglePinProject, MODES, PK, openSheet, closeSheet, optBtn, keyList, radioList, appSettingsSheet, archive, unarchive, contextView, followingBox,
 	loadBoard, loadSessions, markBox, messageActions, openTermHere, pickedModel, renameChat, sendText, setStatus, subagentSheet, taskOutputSheet, toggleMeeting, bellSheet, toggleFiles, deskSheet, popOut, fine, POPOUT, openViewer, togglePin, popTarget } = ctx;
@@ -75,9 +75,9 @@ function newChat() { $app.classList.remove('drawer-open'); thoughtSheet(S.accoun
 async function projectSheet(o) {
 	if (!o || o instanceof Event) o = {};
 	$app.classList.remove('drawer-open');
-	let projects, root, defaults; try { ({ projects, root, defaults = {} } = await api('GET', '/api/projects')); } catch (e) { return fail(e); }
-	let account = S.account || S.defaultAccount;
-	const start = async (p) => { if (p.inert) return; try { const r = await api('POST', '/api/sessions', { cwd: p.path, account, ...(p.create ? { create: true } : {}) }); if (o.text) try { localStorage.setItem(`draft:${r.id}`, o.text); } catch {} closeSheet(); await loadSessions(); go(`#/s/${r.id}`); setTimeout(() => $input.focus(), 250); } catch (e) { fail(e); } };
+	let projects, root, defaults, machines, machineProjects, newMachines; try { ({ projects, root, defaults = {}, machines = [], machineProjects = [], newMachines = {} } = await api('GET', '/api/projects')); } catch (e) { return fail(e); }
+	let account = S.account || S.defaultAccount, machine = o.machine || newMachines[account] || 'local'; // paired machines (js/machine-pick.js): the profile's default machine first
+	const start = async (p) => { if (p.inert) return; try { const r = await api('POST', '/api/sessions', { cwd: p.path, account, ...(machine !== 'local' ? { machine } : p.create ? { create: true } : {}) }); if (o.text) try { localStorage.setItem(`draft:${r.id}`, o.text); } catch {} closeSheet(); await loadSessions(); go(`#/s/${r.id}`); setTimeout(() => $input.focus(), 250); } catch (e) { fail(e); } };
 	// Sean, 2026-09-30: with a project chip selected in the drawer, a new session goes straight into that project. "All" still asks.
 	const chosen = S.project && projects.find((p) => p.name === S.project);
 	const askAccount = S.accounts.length > 1 && !S.account;
@@ -88,13 +88,15 @@ async function projectSheet(o) {
 	// into the thought box with what was typed, for the chosen account. A lone word that matches nothing leaves only this row, and
 	// Enter opens the box with the word in it. Nothing is ever posted from the list itself. ⌫ in the emptied box returns to the list.
 	const THOUGHT = { name: 'Quick thought', desc: 'to the concierge: it answers, saves, or hands it to a chat', thought: true, pin: true, typed: (t) => `“${trunc(t, 60)}” to the concierge` };
-	const pickAccount = () => keyList({ title: 'New chat as…', items: [...S.accounts.map((a) => ({ name: a, desc: a === S.defaultAccount ? 'default account' : '', value: a })), THOUGHT], sel: Math.max(0, S.accounts.indexOf(account)), onPick: (a) => { if (a.thought) return thoughtSheet(); account = a.value; pickProject(); }, onBack: o.back || null,
+	const pickAccount = () => keyList({ title: 'New chat as…', items: [...S.accounts.map((a) => ({ name: a, desc: a === S.defaultAccount ? 'default account' : '', value: a })), THOUGHT], sel: Math.max(0, S.accounts.indexOf(account)), onPick: (a) => { if (a.thought) return thoughtSheet(); account = a.value; machine = o.machine || newMachines[account] || 'local'; pickProject(); }, onBack: o.back || null,
 		onType: (ch) => thoughtSheet(null, ch, () => pickAccount()) });
 	// Just start typing on the first list (Ben, 2026-11-19: "let's make it so that typing goes straight to quick thought instead of
 	// through to home"; it used to start a chat in Home with the text in its box, 2026-11-16): the Quick thought box opens with what
 	// was typed (its textarea takes the following keys at once), and Add sends it to the concierge. ⌫ in the emptied box comes back.
 	const toThought = (text = '') => thoughtSheet(askAccount ? account : S.account, text, () => pickProject());
+	const chooseMachine = () => { const items = machineItems(machines, machine, newMachines[account] || 'local'); keyList({ title: 'Run the chat on…', items, sel: Math.max(0, items.findIndex((it) => it.value === machine)), onPick: (it) => { machine = it.value; pickProject(); }, onBack: () => pickProject() }); };
 	const pickProject = (typed = '') => {
+		if (machine !== 'local') return keyList({ title: `New chat on ${machineLabel(machines, machine)} in…`, items: [THOUGHT, ...machineFolders(machineProjects, machine, S.sessions), onRow(machines, machine)], sel: typed ? 0 : 1, onPick: (p, text) => (p.thought ? toThought(text) : p.pickMachine ? chooseMachine() : start(p)), filter: true, placeholder: 'A folder, a path on that machine, or a quick thought', onBack: askAccount ? pickAccount : o.back || null, initial: typed, onMiss: toThought, hintExtra: 'or type a thought', fuzzy: true, complete: machineComplete(machine) });
 		if (chosen) return start(chosen);
 		const recent = new Map(); for (const s of S.sessions) if (s.account === account && !recent.has(s.cwd)) recent.set(s.cwd, s.last);
 		projects.sort((a, b) => (recent.get(b.path) || 0) - (recent.get(a.path) || 0));
@@ -105,7 +107,7 @@ async function projectSheet(o) {
 		const CHANGE = { name: d ? 'Change default folder' : 'Set a default folder', desc: 'where new chats start when you do not pick one (also in Settings)', setDefault: true };
 		const change = () => pickNewFolder({ account, many: S.accounts.length > 1, projects, root, current: d?.path || '', keyList, TAB: '', done: () => projectSheet(o), onBack: () => pickProject() });
 		// the thought row comes first (easy to reach on a phone) but the default (or most recent) folder stays the one Enter picks
-		keyList({ title: S.accounts.length > 1 ? `New ${account} chat in…` : 'New chat in…', items: [THOUGHT, ...rows, CHANGE], sel: typed ? 0 : 1, onPick: (p, text) => (p.thought ? toThought(text) : p.setDefault ? change() : start(p)), filter: true, placeholder: 'A folder, a path, or a quick thought', onBack: askAccount ? pickAccount : o.back || null, initial: typed, onMiss: toThought, hintExtra: 'or type a thought', fuzzy: true,
+		keyList({ title: S.accounts.length > 1 ? `New ${account} chat in…` : 'New chat in…', items: [THOUGHT, ...rows, CHANGE, ...(machines.length ? [onRow(machines, machine)] : [])], sel: typed ? 0 : 1, onPick: (p, text) => (p.thought ? toThought(text) : p.pickMachine ? chooseMachine() : p.setDefault ? change() : start(p)), filter: true, placeholder: 'A folder, a path, or a quick thought', onBack: askAccount ? pickAccount : o.back || null, initial: typed, onMiss: toThought, hintExtra: 'or type a thought', fuzzy: true,
 			complete: folderComplete((r) => ({ name: `New folder ${r.base}`, desc: 'made when the chat starts', path: r.base, create: true })) });
 	};
 	// "Everyone" selected: ask which Claude account first

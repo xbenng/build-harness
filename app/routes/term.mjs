@@ -15,7 +15,14 @@ export function termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_N
 		['POST', '/api/term', async ({ req, res }) => {
 			const b = await body(req);
 			let cwd = typeof b.cwd === 'string' ? b.cwd : null, account = typeof b.account === 'string' && ACCOUNTS.some((a) => a.name === b.account) ? b.account : null;
-			if (UUID.test(b.session || '')) { const v = await chat.view(b.session).catch(() => null); if (v) { cwd = v.cwd; account = v.account; } }
+			let far = null; // a chat on another machine: its shell is there, never here (lib/remote-term.mjs)
+			if (UUID.test(b.session || '')) { const v = await chat.view(b.session).catch(() => null); if (v) { cwd = v.cwd; account = v.account; if (v.machine && v.machine !== 'local') far = chat.machineOf(v); } }
+			if (far) {
+				if (!far.termCommand) throw new HttpError(409, far.online === false ? 'That chat\'s machine is not paired with build any more.' : 'No terminal for that machine.');
+				const command = await far.termCommand(cwd, { cols: Number(b.cols) || 100, rows: Number(b.rows) || 30 });
+				const name = await terms.create({ cwd: RESTRICT || HOME, account, label: `${far.label}: ${cwd}`, cols: Number(b.cols) || 100, rows: Number(b.rows) || 30, command, env: {} });
+				return json(res, 201, { name, terms: await terms.list() });
+			}
 			if (cwd) cwd = path.resolve(cwd.replace(/^~(?=\/|$)/, HOME));
 			if (RESTRICT && cwd && !(cwd === RESTRICT || cwd.startsWith(RESTRICT + path.sep))) cwd = RESTRICT;
 			let label = typeof b.label === 'string' ? b.label : null, command = null, env = {};

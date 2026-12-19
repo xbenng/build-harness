@@ -138,15 +138,21 @@ export async function runCommand(voice, v, cmd, rec = {}, { caps, held = false }
 			return row ? open(row, 'Going back to') : { say: 'That chat is not in the list any more.' };
 		}
 		case 'new': {
-			const all = voice.projects(), home = all.find((p) => p.name === 'Home') || all[0]; // the same folder the app's quick-start takes
+			// this computer's folders, then each online paired machine's as "<name> on <machine>" (lib/machine-projects.mjs); no folder named: Home on
+			// the machine this profile's new chats start on
+			const mp = voice.chat.machineProjects, mine = (mp?.list() || []).filter((x) => !x.offline);
+			const all = [...voice.projects(), ...mine.map((x) => ({ ...x, name: `${x.name} on ${x.machineName}` }))];
+			const def = (await voice.chat.newMachineFor?.(voice.account)) || 'local';
+			const home = (def !== 'local' && all.find((x) => x.machine === def && x.path === mine.find((y) => y.machine === def && y.name === 'Home')?.path)) || all.find((x) => x.name === 'Home') || all[0]; // the same folder the app's quick-start takes
 			let p = home;
 			if (arg) { const r = resolveProject(arg, all); if (r.status === 'ambiguous') return { say: `Which folder? I found ${andList(r.candidates.map((c) => c.name))}.` }; if (r.status === 'none') return { say: `I could not find a folder called ${clip(arg, 40)}. No chat was made.` }; p = r.best; }
 			if (!p) return { say: 'There is no folder to start a chat in.' };
-			const n = await voice.chat.create({ cwd: p.path, account: voice.account });
+			if (p.machine) { const m = voice.chat.paired?.get(p.machine); if (!m) return { say: 'That machine is not paired any more.' }; try { await m.checkCwd(p.path); } catch (e) { return { say: clip(e.message, 160) }; } }
+			const n = await voice.chat.create({ cwd: p.path, account: voice.account, ...(p.machine ? { machine: p.machine } : {}) });
 			rec.project = p.name; // which folder a spoken new chat went to (concierge friction #1: watch the routing)
 			const first = args[1] || cmd.words ? firstWords(text, args[1] || cmd.words) : ''; // "new chat about the camera": that is its first message, in his words as heard
 			if (first) await voice.chat.message(n, { text: first, via: viaOf(rec) });
-			return open({ id: n.id, title: 'a new chat' + (p === home ? '' : ` in ${p.name}`) + (first ? ` about ${clip(first, 40)}` : '') }, 'Starting');
+			return open({ id: n.id, title: 'a new chat' + (p === home ? (p.machine ? ` on ${p.machineName}` : '') : ` in ${p.name}`) + (first ? ` about ${clip(first, 40)}` : '') }, 'Starting');
 		}
 		case 'status': {
 			const rows = await chatRows(voice), w = args[0] === 'waiting' ? [] : rows.filter((x) => x.state === 'running'), a = rows.filter((x) => x.state === 'requires_action');

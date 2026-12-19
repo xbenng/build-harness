@@ -68,6 +68,14 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	async function fileState(raw, v, sid, defaultHost) {
 		try {
 			if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'bad path');
+			if (v?.machine && v.machine !== 'local') { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
+				const m = chat.machineOf(v); let lastErr = null;
+				for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) {
+					if (!c) continue;
+					try { const info = await m.fileInfo(c, { len: 0, cwd: v.cwd }); return { ok: true, dir: info.type === 'd' || undefined, size: info.size, mtime: info.mtime }; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
+				}
+				throw lastErr || new HttpError(404, 'not found');
+			}
 			if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) {
 				let lastErr = null;
 				for (const c of [raw, FV.splitLine(raw).line ? FV.splitLine(raw).p : null]) {
@@ -106,6 +114,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		const sid = url.searchParams.get('session') || '';
 		const v = UUID.test(sid) ? await chat.view(sid).catch(() => null) : null;
 		const defaultHost = REMOTE_DEFAULTS[v?.account || DEFAULT_ACCOUNT] || null;
+		if (v?.machine && v.machine !== 'local') return serveRemote(req, res, url, raw, null, chat.machineOf(v), v.cwd); // a chat on a paired machine: its files are there (lib/remote-machine.mjs)
 		// another machine (host:path, bare /Users/…, C:\…): lib/remote.mjs, over ssh
 		if (RF.parseRemote(FV.splitLine(raw).p, { defaultHost }) || RF.parseRemote(raw, { defaultHost })) return serveRemote(req, res, url, raw, defaultHost);
 		const found = await resolveLocal(raw, v, sid);
@@ -282,23 +291,24 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	/* Files on other machines over plain ssh (lib/remote.mjs): host:/abs, host:~/x, host:C:\x, bare /Users/... (the session's
 	   account picks the Mac), same JSON as local plus host. Read-only; no folder restriction; HIDDEN only with FILE_HIDE=1. */
 	const REMOTE_DEFAULTS = Object.fromEntries(String(process.env.REMOTE_DEFAULTS || '').split(',').map((x) => x.split(':').map((y) => y.trim())).filter((x) => x[0] && x[1]));
-	async function serveRemote(req, res, url, raw, defaultHost) {
+	// machine: a paired machine (lib/remote-machine.mjs) instead of an ssh host; its paths are plain, a relative one taken in `cwd`
+	async function serveRemote(req, res, url, raw, defaultHost, machine = null, cwd = '') {
 		const wantRaw = url.searchParams.get('raw') === '1';
 		const cands = [{ p: raw, line: 0, end: 0 }];
 		const sp = FV.splitLine(raw); if (sp.line) cands.push(sp);
 		let info = null, line = 0, end = 0, lastErr = null;
 		for (const c of cands) {
-			const ref = RF.parseRemote(c.p, { defaultHost });
+			const ref = machine ? { host: machine.label, p: c.p } : RF.parseRemote(c.p, { defaultHost });
 			if (!ref) throw new HttpError(400, 'not a remote path');
 			const base = ref.p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
 			const len = wantRaw || FV.MEDIA[FV.extOf(base)] || FV.OFFICE[FV.extOf(base)] ? 0 : FILE_MAX_TEXT + 1; // an office file is converted only on this machine: no bytes needed to say so
-			try { info = await RF.fetchInfo(ref.host, ref.p, { len }); line = c.line; end = c.end; break; } catch (e) { lastErr = e; if (e.status !== 404) throw e; }
+			try { info = machine ? await machine.fileInfo(ref.p, { len, cwd }) : await RF.fetchInfo(ref.host, ref.p, { len }); line = c.line; end = c.end; break; } catch (e) { lastErr = e; if (e.status !== 404) throw new HttpError(e.status || 502, e.message); }
 		}
 		if (!info) throw lastErr;
 		const { host, win, lex, real } = info;
 		if (!win && HIDDEN(lex, FILE_RULES)) throw new HttpError(403, 'hidden: may hold secrets'); // no-op unless FILE_HIDE=1
 		const name = lex.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || lex;
-		const out = { path: `${host}:${lex}`, realpath: `${host}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end };
+		const out = { path: machine ? lex : `${host}:${lex}`, realpath: machine ? real : `${host}:${real}`, rpath: lex, host, win, name, size: info.size, mtime: info.mtime, line, end };
 		if (info.type === 'd') {
 			if (wantRaw) throw new HttpError(400, 'that is a folder');
 			const entries = dirOrder(info.entries, url);
@@ -323,7 +333,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		if (win && info.size && rr.stop - rr.start + 1 > RF.WIN_MAX) throw new HttpError(413, 'too big to fetch from a Windows host (50 MB limit)');
 		res.writeHead(rr.status, rr.headers);
 		if (req.method === 'HEAD' || !info.size) return res.end();
-		await RF.pipeBytes(host, lex, win, rr.start, rr.stop, res).catch(() => res.destroy());
+		await (machine ? machine.pipeBytes(lex, rr.start, rr.stop, res) : RF.pipeBytes(host, lex, win, rr.start, rr.stop, res)).catch(() => res.destroy());
 	}
 
 	return [

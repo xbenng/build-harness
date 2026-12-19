@@ -4,7 +4,7 @@
 import { $, h, api, ago, toast, fail, userRe, fitHeight } from '/js/core.js';
 import { headPill, onApi, usd } from '/js/apicost.js';
 import { noteMark, headIdent, headFolder, folderColor } from '/js/marks.js';
-import { tagPair } from '/js/row-parts.js'; import { ctxGauge, ctxTok, ctxFor } from '/js/activity.js';
+import { tagPair, foreignTag } from '/js/row-parts.js'; import { ctxGauge, ctxTok, ctxFor } from '/js/activity.js';
 import { bareModel, shortModel as shortModelOf, headLabel } from '/js/model-label.js'; import { icon } from '/js/icons.js'; import { headWake } from '/js/wake-marks.js';
 export function initSession(ctx) {
 const { app, S, $app, $log, $input, fine, go, focusBox, syncPopwin, syncTabTitle, acctTag, chatAccent,
@@ -262,7 +262,7 @@ function setStatus(st) {
 	// the context share turns amber at 75 % and red at 90 %. The chip in the message box and the line under it are gone.
 	const g = ctxGauge(ctxFor(st.context, st.compact)), pct = g?.pct; // the share of the auto-compact point (js/activity.js ctxGauge), coloured as the usage bars' pace
 	// the profile (Ben, 2026-11-18, only with more than one) and the folder first, as the sidebar rows' chip (2026-12-01); then the state
-	const acct = S.accounts.length > 1 && st.account ? acctTag(st.account) : null, pn = S.projectName || '', where = acct || pn ? Object.assign(tagPair(acct, pn, pn ? folderColor(pn) : null), { title: [acct ? `Profile (Claude account): ${st.account}` : null, pn ? `Folder: ${pn}` : null].filter(Boolean).join('. ') }) : ''; if (where) { where.classList.add('s0'); where.querySelector('.projtag')?.classList.toggle('short', pn.length <= 8); } // a short folder name: its own width, no 8ch floor (app.css)
+	const acct = foreignTag(st) || (S.accounts.length > 1 && st.account ? acctTag(st.account) : null), pn = S.projectName || '', where = acct || pn ? Object.assign(tagPair(acct, pn, pn ? folderColor(pn) : null), { title: [st.foreignAccount ? acct.title : acct ? `Profile (Claude account): ${st.account}` : null, pn ? `Folder: ${pn}` : null].filter(Boolean).join('. ') }) : ''; if (where) { where.classList.add('s0'); where.querySelector('.projtag')?.classList.toggle('short', pn.length <= 8); } // a short folder name: its own width, no 8ch floor (app.css)
 	headFolder(folderColor(pn || row?.project || 'Home')); // the folder's glow and edge on the header's identicon, as on its sidebar row (Home chats are "Home" there too)
 	const hm = headModel(st.model, st.effort); $('sub').dataset.state = st.state; cardInfo.dflt = Boolean(hm.isDefault);
 	$('sub').replaceChildren(where, h('span', { class: 's1' }),

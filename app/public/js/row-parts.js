@@ -15,8 +15,15 @@ export function rowParts({ S, fine, acctTag, unarchive }) {
 		return h('span', { class: 'tslot' }, h('span', { class: 'when' }, ago(s.last)), btn);
 	}
 	// the profile and the folder as ONE quiet chip, "personal / build-harness", each word in its own colour (the tags keep their classes and styles)
-	function whereTag(s, fc) { const a = S.accounts.length > 1 && s.account ? acctTag(s.account) : null; if (a) a.title = `Profile: ${s.account}`; return tagPair(a, s.project || 'Home', fc); } // the profile shows as a dot here (app.css), so its name is the tooltip
+	function whereTag(s, fc) { const a = foreignTag(s) || (S.accounts.length > 1 && s.account ? acctTag(s.account) : null); if (a && !s.foreignAccount) a.title = `Profile: ${s.account}`; return tagPair(a, s.project || 'Home', fc); } // the profile shows as a dot here (app.css), so its name is the tooltip
 	return { timeSlot, whereTag };
+}
+// A chat on a machine signed in to a Claude account none of build's profiles uses (docs/dev/remote-machines.md, "Usage limits and
+// accounts"): its own account in place of a profile, on every install (with one profile too), since its limits and spares are not that
+// profile's. s: a chat row or a chat's status ({ foreignAccount, machineName }); null for any other chat.
+export function foreignTag(s) {
+	if (!s?.foreignAccount) return null;
+	return h('span', { class: 'tag foreigntag', title: `Claude account on ${s.machineName || 'its machine'}: ${s.foreignAccount}, not one of build's profiles (its usage limits are its own, with no spare logins)` }, s.foreignAccount);
 }
 // the chip itself: a profile tag (or null) and the folder name in its colour; the chat header uses it too (session.js, Ben 2026-12-01: "make the top bar use the same pill style")
 export function tagPair(acct, project, fc) {

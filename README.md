@@ -169,6 +169,28 @@ Everything is in `.env` (see [.env.example](.env.example) for every setting). Th
 The task board reads optional per-project notes from `DATA_DIR/projects.json`; start from
 [app/projects.sample.json](app/projects.sample.json).
 
+## Other machines (remote machines)
+
+build can run chats on other computers, Linux, macOS or Windows, behind any firewall: each runs **build-agent**, and build and the
+agents meet at a small **build-relay** you host on a public server. Everything between build and a machine is end-to-end encrypted
+with post-quantum keys (ML-KEM-768 + X25519, ML-DSA-65); the relay cannot read or change it. A chat there uses that computer's files,
+tools and Claude login; build shows it in the same list, with the machine's name on it. Design: [docs/dev/remote-machines.md](docs/dev/remote-machines.md).
+
+1. **The relay** (a host with a public name and ports 80/443): `RELAY_DOMAIN=relay.example.com docker compose -f compose.relay.yaml up -d`.
+2. **build**: set `MESH_RELAY=https://relay.example.com` in `.env` and restart. Settings → Machines shows this server's key and the
+   `build-relay add-owner …` line: run it on the relay host (`docker compose -f compose.relay.yaml exec relay node relay/build-relay.mjs add-owner …`), then restart the relay.
+3. **Each machine**: Settings → Machines → Add a machine asks for a name, then gives a one-line command for Linux/macOS and one
+   for PowerShell on Windows, with the name and a one-time key filled in. Run it on that machine as the user the chats should run
+   as: it downloads the agent from this server through the relay (checking its SHA-256), pairs it and starts it at every login (systemd user service, launchd agent, or a scheduled task;
+   on Windows it installs Node with winget first if needed). Claude Code must be installed and signed in there. It also gives the bare `build-agent pair …` command, for a machine
+   where the agent is already installed (`scripts/agent-bundle.sh` makes the same bundle by hand). A machine you remove in build stops its agent for good. Agents update themselves to this server's agent code when they connect
+   and no chat is running there (`MESH_AGENT_UPDATE=0` turns that off).
+
+Then New chat on a machine (Settings → Machines) starts a chat in a folder there. Chats survive a dropped connection; the terminal and
+the file viewer of such a chat are on that machine. Not on another machine (yet): run_script, secret forms and the vault (they act on
+build's own computer), the terminal on Windows machines. Move works within a machine (to another folder there), not to
+another machine or account.
+
 ## Scheduled jobs
 
 The **Jobs** view (sidebar → Views → Jobs) runs things on a schedule, with no cron or systemd needed: build keeps the clock

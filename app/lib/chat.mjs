@@ -30,10 +30,10 @@ import { MemLog, isMemoryPath } from './memlog.mjs';
 import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
 import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
 import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from './voice-heard.mjs';
-import { chatSpawner, runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
+import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs';
-import { baseEnv } from './bootenv.mjs'; import { assertCwd } from './cwd-check.mjs';
+import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
@@ -71,9 +71,9 @@ setAccountDir(acctDir);
 export function accountEnv(name) { const env = baseEnv(); delete env.CLAUDE_CONFIG_DIR; const d = acctDir(name); if (d) env.CLAUDE_CONFIG_DIR = d; return env; }
 const execFileP = promisify(execFile);
 let sdkChain = Promise.resolve();
-export function inAccount(name, fn) {
+export function inAccount(name, fn, dir) { // dir: another config folder instead of the profile's (a remote machine's transcript cache, lib/remote-machine.mjs)
 	const run = sdkChain.then(async () => {
-		const prev = process.env.CLAUDE_CONFIG_DIR; const d = acctDir(name);
+		const prev = process.env.CLAUDE_CONFIG_DIR; const d = dir ?? acctDir(name);
 		if (d) process.env.CLAUDE_CONFIG_DIR = d; else delete process.env.CLAUDE_CONFIG_DIR;
 		try { return await fn(); } finally { if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev; }
 	});
@@ -124,8 +124,8 @@ export function evictable(v) {
 	return !v.live && !v.subs.size && v.taps.size <= (v.awayTap ? 1 : 0) && !v.queued.length && !v.starting && !v.waking && !v.moving && !v.closing && !v.askWaits?.size;
 }
 export class View {
-	constructor(mgr, id, cwd, account = DEFAULT_ACCOUNT) {
-		this.mgr = mgr; this.id = id; this.cwd = cwd; this.account = account;
+	constructor(mgr, id, cwd, account = DEFAULT_ACCOUNT, machine = 'local') {
+		this.mgr = mgr; this.id = id; this.cwd = cwd; this.account = account; this.machine = machine || 'local'; // machine: lib/machine.mjs
 		this.epoch = randomUUID().slice(0, 8); // changes whenever the log is rebuilt; tells clients to start over
 		this.events = []; this.seq = 0; this.floor = 0;
 		this.subs = new Set(); this.live = null; this.loaded = false; this.loading = null;
@@ -158,7 +158,7 @@ export class View {
 		const meta = this.mgr.store.session(this.id) || {};
 		const live = this.live;
 		return {
-			id: this.id, cwd: this.cwd, account: this.account, epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
+			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label, ...(this.mgr.machineOf(this).foreignAccount ? { foreignAccount: this.mgr.machineOf(this).foreignAccount } : {}) } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
 			state: live ? live.state() : 'asleep',
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)
@@ -230,7 +230,7 @@ export class Live {
 		// progress bars (Ben, 2026-11-16): every command this session starts inherits the file build watches (see ChatManager.pollProgress)
 		const env = accountEnv(view.account), pfile = view.mgr.progressFile(view.id);
 		// who pays (lib/spares.mjs): the profile's own login, or a spare's token over the same config folder (same tools)
-		chatEnv(env, view.pay); this.payer = view.pay?.login || view.account; // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
+		chatEnv(env, view.pay); this.payer = isRemote(view.machine) && view.payKey ? view.payKey : view.pay?.login || view.account; // a remote chat is its machine's account's profile chat; an account no profile uses is tracked on its own (payKey) // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
 		this.local = isLocal(this.model) && startLocal(this, env, view); this.env = env; this.compact = startCompact(meta, this.mgr.compactPrefs, env); // compact: where this process compacts (lib/compaction.mjs, read once at start) // a local model: its own server, no Anthropic login (lib/local-llm.mjs). run_script's commands (lib/script.mjs) get the same env as Claude's own
 		try { mkdirSync(path.dirname(pfile), { recursive: true }); writeFileSync(pfile, ''); view.progOff = 0; view.bars = new Map(); env.BUILD_PROGRESS = pfile; env.PYTHONPATH = [path.join(HOME, '.local/lib/build'), env.PYTHONPATH].filter(Boolean).join(':'); if (!String(env.PATH || '').split(':').includes(path.join(HOME, '.local/bin'))) env.PATH = `${path.join(HOME, '.local/bin')}:${env.PATH || ''}`; } catch (e) { console.error('progress file', e.message); }
 		// the system prompt (lib/prompts.mjs): the segments of this kind of chat plus its own prompt, read now; promptStale() compares
@@ -258,12 +258,12 @@ export class Live {
 			// control tools should be accessible from all chats"); the concierge differs only by its prompt. Same name as the personal
 			// profile's user-level entry, so a chat has one buildctl, this one, bound to build's socket and to this chat's id.
 			// … plus the question-card tools (lib/asktools.mjs: wait_for_answer, cancel_question), always on and auto-allowed
-			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
+			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(isRemote(view.machine) ? this.mgr.machineOf(view).buildctl(view, env, this) : onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
 			allowedTools: [...ASK_TOOLS, ...WAKE_TOOLS, ...DESK_TOOLS, ...VAULT_TOOLS, ...(this.local ? searchTools().length ? SEARCH_TOOLS : [] : [])], ...(this.local ? LOCAL_OPTIONS : { disallowedTools: BUILD_DISALLOWED }), // local: build's own MCP servers only (+ web_search: lib/searchtool.mjs), see lib/local-llm.mjs
 			canUseTool: (name, input, opts) => this.canUseTool(name, input, opts),
 			hooks: { PreToolUse: [{ hooks: [(input) => this.dangerHook(input)] }] },
 			// own systemd scope, outside build.service's memory cap (lib/scope.mjs; Ben, 2026-11-17)
-			spawnClaudeCodeProcess: chatSpawner(view.id, { host: onHost(view), hostCwd: resume ? view.hostCwd : undefined }), // undefined when off: the SDK's own spawn; host mode: per chat (lib/host-chat.mjs), a resume starts in the folder spelling its transcript has
+			spawnClaudeCodeProcess: this.mgr.machineOf(view).spawner(view.id, { host: onHost(view), hostCwd: resume ? view.hostCwd : undefined, pay: view.pay }), // undefined when off: the SDK's own spawn; host mode: per chat (lib/host-chat.mjs), a resume starts in the folder spelling its transcript has
 			stderr: (s) => { noteStderr(this, s); if (/error|fatal/i.test(s)) console.error(`[claude ${view.id.slice(0, 8)}]`, s.trim().slice(0, 400)); }
 		};
 		const self = this;
@@ -621,7 +621,7 @@ export class Live {
 			this.mgr.store.upsertSession(v.id, { context, ran: this.model }); // `ran`, never `model`: that slot is Sean's pick from the sheet alone
 		} catch {}
 		try {
-			const info = await inAccount(v.account, () => getSessionInfo(v.id, { dir: v.cwd }));
+			const info = await this.mgr.sdk(v, (o) => getSessionInfo(v.id, o));
 			const meta = this.mgr.store.session(v.id) || {};
 			const title = info?.customTitle || info?.summary;
 			// the live CLI keeps writing its own ai-title; a name Sean chose wins, here and in the transcript
@@ -630,7 +630,7 @@ export class Live {
 			// (getSessionInfo's customTitle is also Claude Code's auto title, so only a custom-title line counts as a rename)
 			const named = userTitle(transcriptPath(v.id, v.cwd, v.account));
 			if (meta.titleByUser) {
-				if (!named && meta.title) await inAccount(v.account, () => renameSession(v.id, meta.title, { dir: v.cwd })).catch(() => {});
+				if (!named && meta.title) await this.mgr.sdk(v, (o) => renameSession(v.id, meta.title, o)).catch(() => {});
 				else if (named && named !== meta.title) this.mgr.store.upsertSession(v.id, { title: named, titleAuto: false });
 			} else if (named) this.mgr.store.upsertSession(v.id, { title: named, titleByUser: true, titleAuto: false });
 			else if (title && !isAppSession(v.id)) this.mgr.store.upsertSession(v.id, { title }); // app sessions: summary is just the last prompt
@@ -917,7 +917,7 @@ export class ChatManager {
 		this.store = store; this.dataDir = dataDir; this.hues = new HueBag(store); // a new chat's colour (lib/marks.mjs)
 		this.prompts = new Prompts(dataDir); // the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
 		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); // spare logins that pay when a chat's own login hits a usage limit
-		this.views = new Map(); this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
+		this.views = new Map(); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
 		// SESSION_INDEX=0 goes back to the SDK's listSessions on every refresh (test/session-index-compare.mjs shows the two agree)
 		// onFound: a chat with no folder in its first 64 KB was read further in the background (lib/cwd-scan.mjs)
 		this.index = process.env.SESSION_INDEX === '0' ? null : new SessionIndex({ configDir: (name) => acctDir(name) || path.join(HOME, '.claude'), infoFor: (_a, id) => getSessionInfo(id), onFound: () => { this.listCache = this.listing = null; this.pingFeed(); } }); this.hostHistory = hostHistoryFrom(path.join(acctDir(DEFAULT_ACCOUNT) || path.join(HOME, '.claude'), 'projects')).start(hostHistoryConfig().scanMs); // a Windows host's Claude Code history, linked into the first profile's projects (lib/host-history.mjs; off unless configured)
@@ -1010,8 +1010,8 @@ export class ChatManager {
 		// A loaded view nobody is using is a snapshot of the transcript: when the file has changed size since (a terminal, Remote Control
 		// or `claude -p` session wrote to it), its log is read again in place under a new epoch, as a rewind does, so the chat never
 		// opens stale. Before prefetch (2026-11-17) this could only happen within 10 minutes of closing a chat.
-		if (v && v.loaded && evictable(v) && v.diskSize != null && this.diskSize(v) !== v.diskSize) {
-			v.events = []; v.replayCards.clear(); v.partial = null; v.epoch = randomUUID().slice(0, 8); v.floor = 0; v.loaded = false; v.loading = null;
+		if (v && v.loaded && evictable(v) && (v.historyMissing ? this.machineOf(v).online : v.diskSize != null && this.diskSize(v) !== v.diskSize)) { // historyMissing: its machine was offline when it loaded (lib/machines-wire.mjs)
+			v.events = []; v.replayCards.clear(); v.partial = null; v.epoch = randomUUID().slice(0, 8); v.floor = 0; v.loaded = false; v.loading = null; v.historyMissing = false;
 		}
 		if (!v) {
 			const list = await this.sessions();
@@ -1026,7 +1026,7 @@ export class ChatManager {
 				const info = list.find((s) => s.sessionId === id);
 				const cwd = meta?.cwd || info?.cwd;
 				if (!cwd) return null;
-				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT);
+				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine || info?.machine); if (meta && !meta.machine && isRemote(info?.machine)) this.adoptMachine(id, info.machine);
 				v.sdkTitle = info?.customTitle || info?.summary || info?.firstPrompt || null;
 				// messages that were waiting when the server stopped: shown again, never sent behind Sean's back
 				v.queued = (meta?.queued || []).map((q) => ({ id: q.id, text: q.text, images: q.images || [], files: q.files || [], at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(VIA.has(q.via) ? { via: q.via } : {}), ...injItem(q.src, q.srcChats), ...(q.qt?.lead ? { qt: q.qt } : {}), reason: q.reason === UNSENT.restart ? UNSENT.restart : q.system && (q.reason === UNSENT.after || q.reason === UNSENT.slot) ? (this.restartBlocks(v) ? UNSENT.restart : UNSENT.after) : UNSENT.held }));
@@ -1045,7 +1045,7 @@ export class ChatManager {
 	async subagent(v, agentId, run = null) {
 		// a workflow's agent lives under subagents/workflows/<run>/: read it pinned to that run (lib/workflow-watch.mjs); only the two ids come from the page. No sync directory scan: the memo, else an async lookup
 		const msgs = run ? await readAgentMessages(sessionFolder(this.pathMemo?.get(v.id) || await transcriptPathAsync(v.id, v.cwd, v.account)), run, agentId).catch(() => [])
-			: await inAccount(v.account, () => getSubagentMessages(v.id, agentId, { dir: v.cwd })).catch(() => []);
+			: await this.sdk(v, (o) => getSubagentMessages(v.id, agentId, o)).catch(() => []);
 		const stand = { replayCards: new Map(), mgr: this };
 		// its lines carry the parent's tool-use id, which normalize() reads as "inside a subagent" and would drop the prompt: clear it
 		const events = []; for (const m of msgs) for (const ev of normalize({ ...m, parent_tool_use_id: null }, stand, { live: false })) events.push(ev);
@@ -1057,7 +1057,7 @@ export class ChatManager {
 
 	async loadHistory(v) {
 		try {
-			const readAt = Date.now(); let msgs = await inAccount(v.account, () => getSessionMessages(v.id, { dir: v.cwd })); // readAt: cards opened during the read are not judged (lib/stale-cards.mjs)
+			const readAt = Date.now(); let msgs = await this.sdk(v, (o) => getSessionMessages(v.id, o)); // readAt: cards opened during the read are not judged (lib/stale-cards.mjs)
 			// A rewind only reaches the transcript once the next message is sent. Until then the point lives
 			// in meta.json, so an evicted view or a restart shows (and resumes from) the rewound state.
 			const cutAt = this.store.session(v.id)?.resumeAt;
@@ -1072,7 +1072,7 @@ export class ChatManager {
 			v.replayCards.clear(); if (this.openAsks(v.id)) withdrawStale(this, v, msgs, { before: readAt }); // an open card whose posted result is not in this chain (a rewound turn, a process that died first): withdrawn (lib/stale-cards.mjs)
 			// updates on followed work that Claude has not been told yet (they ride with the next message): not in the transcript yet
 			for (const n of this.store.session(v.id)?.followNotes || []) if (n.items) v.emit({ t: 'follow', items: n.items });
-		} catch (err) { if (!/not found|ENOENT/i.test(String(err?.message))) console.error('history', v.id, err?.message); }
+		} catch (err) { if (isRemote(v.machine) && !this.machineOf(v).online) v.historyMissing = true; else if (!/not found|ENOENT/i.test(String(err?.message))) console.error('history', v.id, err?.message); } // a machine still offline (build just restarted): read again once it is back
 		v.diskSize = this.diskSize(v);
 		v.histSeq = v.seq; // everything up to here was replayed from the transcript: its `at` is the load time, not when it happened (lib/viz.mjs)
 		v.loaded = true;
@@ -1082,14 +1082,14 @@ export class ChatManager {
 	// the model a new chat on this profile starts on: the profile's own pick ('' = Claude Code's default), else the one-for-all pick
 	modelFor(account) { return (Object.hasOwn(this.newModels, account) ? this.newModels[account] : this.newModel) || null; }
 
-	async create({ cwd, account = DEFAULT_ACCOUNT, meta = {} }) { // meta: more store entries from the start (a meeting host's meetingOnly, lib/meeting-host.mjs)
+	async create({ cwd, account = DEFAULT_ACCOUNT, machine = 'local', meta = {} }) { // meta: more store entries from the start (a meeting host's meetingOnly, lib/meeting-host.mjs)
 		if (!ACCOUNTS.some((a) => a.name === account)) throw Object.assign(new Error('unknown account'), { status: 400 });
 		if (this.mayRun && !this.mayRun(cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 });
 		const id = randomUUID();
 		const autoHue = meta.meetingOnly ? null : this.newHue(id);
 		// the model picked for new chats in App Settings (Ben, 2026-11-17), stored as this chat's own pick so it shows in its sheet; unset = Claude Code's default
 		this.store.upsertSession(id, { cwd, account, origin: 'build', createdAt: Date.now(), seenAt: Date.now(), ...(this.modelFor(account) ? { model: this.modelFor(account) } : {}), ...(autoHue != null ? { autoHue } : {}), ...meta });
-		const v = new View(this, id, cwd, account); v.loaded = true;
+		if (isRemote(machine)) this.store.upsertSession(id, { machine }); const v = new View(this, id, cwd, account, machine); v.loaded = true;
 		this.views.set(id, v);
 		if (!meta.meetingOnly) { this.listCache = this.listing = null; this.pingFeed(); } // a meeting host is in no list
 		return v;
@@ -1111,7 +1111,7 @@ export class ChatManager {
 	// still loads, but Claude Code loads no claude.ai connectors and no claude.ai-synced skills (anthropic-skills:*)
 	// the model a chat's next process runs: its pick (newer than a process being replaced), else the live one's, else the last it ran
 	chatModel(v) { const meta = this.store.session(v.id) || {}; return meta.model || v.live?.model || meta.ran || null; }
-	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model)) { v.pay = null; return; } // a local chat uses no login at all (lib/local-llm.mjs)
+	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model) || (isRemote(v.machine) && v.payKey)) { v.pay = null; return; } // a remote chat on an account no profile uses: no spare pays for it // a local chat uses no login at all (lib/local-llm.mjs)
 		const own = v.account, model = this.chatModel(v), pick = this.spares.choose(own, v.tried || undefined, { model }), was = v.pay?.login || own;
 		v.pay = pick.login === own ? null : pick;
 		if (!v.switching && pick.login !== was) {
@@ -1124,7 +1124,7 @@ export class ChatManager {
 	   per token; the next message goes to the own login, and a refusal there stops the chat with a note instead (2026-12-10). */
 	payerStale(v) {
 		const live = v.live;
-		if (!live || live.local || busyWhy(live, { deep: true }) || v.queued.length) return false;
+		if (!live || live.local || (isRemote(v.machine) && v.payKey) || busyWhy(live, { deep: true }) || v.queued.length) return false; // an unmatched remote account has no spares to move to
 		const want = this.spares.choose(v.account, v.tried || undefined, { model: live.model || this.chatModel(v), quiet: true });
 		return want.login !== live.payer && (!want.none || this.spares.kindOf(live.payer) === 'api');
 	}
@@ -1137,17 +1137,19 @@ export class ChatManager {
 		return this.prompts.compose(live.promptKind, this.store.session(v.id) || {}, { convo: live.promptConvo }) !== live.promptText;
 	}
 	failover(v, live) { return failover(this, v, live); } // lib/failover.mjs
+	// the computer a chat runs on (lib/machine.mjs): this one, or a paired machine (this.paired: lib/remote-machine.mjs, set by server.mjs); sdk(): an SDK transcript reader run against it
+	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.paired?.get(v.machine) || new MissingMachine(v.machine); } adoptMachine(id, machine, v = this.views.get(id)) { return adoptMachine(this, id, machine, v); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
 
 	async wake(v, { resumeAt } = {}) {
-		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await assertCwd(v.cwd); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
+		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
 		// the previous process on this transcript must be gone first (see Live.sleep)
-		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
+		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT && !isRemote(v.machine)) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
 		const fresh = v.freshNext; v.freshNext = false; // fresh: the transcript was missing, this process starts a new session under the same id (lib/fresh-start.mjs)
-		const found = !fresh && Boolean(await inAccount(v.account, () => getSessionInfo(v.id, { dir: v.cwd })).catch(() => null));
+		const found = !fresh && Boolean(await this.sdk(v, (o) => getSessionInfo(v.id, o)).catch(() => null));
 		resumeAt ??= this.store.session(v.id)?.resumeAt || undefined; // a rewind that has not been written yet
 		this.choosePayer(v);
-		const onDisk = await hostStart(v, this.store.session(v.id), found, { fresh, env: accountEnv(v.account), configDir: acctDir(v.account) || path.join(HOME, '.claude'), find: () => this.hostHistory.transcript(v.id, v.cwd), upsert: (p) => this.store.upsertSession(v.id, p) }); // host mode, per chat (lib/host-chat.mjs)
-		v.live = new Live(v, { resume: onDisk, resumeAt }); if (onDisk && found && !v.hostCwd) checkOnStart(this, v, { resumeAt, read: () => inAccount(v.account, () => getSessionMessages(v.id, { dir: v.cwd })) }); // open cards it will not have (lib/stale-cards.mjs); not a Windows host's chat, whose transcript lives there
+		const onDisk = isRemote(v.machine) ? ((v.hostRun = false), found) : await hostStart(v, this.store.session(v.id), found, { fresh, env: accountEnv(v.account), configDir: acctDir(v.account) || path.join(HOME, '.claude'), find: () => this.hostHistory.transcript(v.id, v.cwd), upsert: (p) => this.store.upsertSession(v.id, p) }); // host mode, per chat (lib/host-chat.mjs)
+		v.live = new Live(v, { resume: onDisk, resumeAt }); if (onDisk && found && !v.hostCwd) checkOnStart(this, v, { resumeAt, read: () => this.sdk(v, (o) => getSessionMessages(v.id, o)) }); // open cards it will not have (lib/stale-cards.mjs); not a Windows host's chat, whose transcript lives there
 		this.store.upsertSession(v.id, { cwd: v.cwd, account: v.account, origin: this.store.session(v.id)?.origin || 'adopted' });
 		v.pushStatus();
 		return v.live;
@@ -1228,7 +1230,7 @@ export class ChatManager {
 		// pdfinfo makes saving a file async: take a place in line first, so a later text message cannot be delivered before this one
 		const prev = v.prepChain; let release; v.prepChain = new Promise((r) => { release = r; });
 		let storedFiles;
-		try { storedFiles = files.length ? await Promise.all(files.map((f, i) => this.saveFile(v.id, f, i))) : []; await prev; } finally { release(); }
+		try { storedFiles = files.length ? await Promise.all(files.map((f, i) => this.saveFile(v.id, f, i).then((s) => this.machineOf(v).place(v.id, s)))) : []; await prev; } finally { release(); }
 		const item = { id: randomUUID().slice(0, 8), text, images: stored, files: storedFiles, reason: null, at: Date.now(), ...(system ? { system: true } : {}), ...(!system && VIA.has(via) ? { via } : {}), ...injItem(src, srcChats), ...(qt?.lead ? { qt } : {}) };
 		const busy = v.live?.working || v.starting;
 		const hold = (reason) => { item.reason = reason; v.queued.push(item); v.saveQueue(); v.pushStatus(); return { queued: true }; };
@@ -1522,7 +1524,7 @@ export class ChatManager {
 	}
 	async rename(v, title, { stale } = {}) {
 		this.guard(v); // before the first message there is no transcript to rename yet: keep the name, apply it after the first turn
-		return queuedRename(this, v, { stale, write: () => inAccount(v.account, () => renameSession(v.id, title, { dir: v.cwd })).catch((e) => { if (!/not found/i.test(String(e?.message))) throw e; }),
+		return queuedRename(this, v, { stale, write: () => this.sdk(v, (o) => renameSession(v.id, title, o)).catch((e) => { if (!/not found/i.test(String(e?.message))) throw e; }),
 			done: () => { this.store.upsertSession(v.id, { title, titleByUser: true, titleAuto: false }); this.listCache = this.listing = null; v.pushStatus(); mirrorAgentName(v.id, v.cwd, v.account, title); } });
 	}
 
@@ -1530,7 +1532,7 @@ export class ChatManager {
 	// (the point to resume from). A message from before a compaction is no longer in the
 	// active chain, and slash commands are not stored as messages at all: both are refused.
 	async point(v, userUuid) {
-		const msgs = await inAccount(v.account, () => getSessionMessages(v.id, { dir: v.cwd }));
+		const msgs = await this.sdk(v, (o) => getSessionMessages(v.id, o));
 		const i = msgs.findIndex((m) => m.uuid === userUuid);
 		if (i < 0 || ownText(msgs[i]) === null) throw Object.assign(new Error('That message cannot be gone back to: it is from before the conversation was compacted, or it was a command.'), { status: 409 });
 		return { userUuid, keepUuid: i > 0 ? msgs[i - 1].uuid : null, text: qtBody(ownText(msgs[i]) || ''), kept: msgs.slice(0, i), at: Date.parse(msgs[i].timestamp) }; // rewind puts his words back in the box, not a Quick thought's wrapper
@@ -1542,7 +1544,7 @@ export class ChatManager {
 	   "cwd" rewritten when the folder changes (Claude Code goes back to the recorded directory on resume), and build's record
 	   updated. Claude is told with the next message (meta.movedNote, like CONVO_BRIEF). Never while Claude is busy. */
 	async move(v, { cwd, account, by = 'user', queued = false, prepare = null } = {}) {
-		this.guard(v);
+		this.guard(v); const far = isRemote(v.machine) ? this.machineOf(v) : null; if (far && account && account !== v.account) throw Object.assign(new Error('A chat on another machine runs on that machine\'s own Claude login, so it cannot move to another account.'), { status: 409 }); // a paired machine: the agent moves it there (moveSession)
 		const to = this.moveTarget(v, { cwd, account });
 		if (to.cwd === v.cwd && to.account === v.account) return { id: v.id, ...to, moved: false };
 		if (!this.movable(v)) throw Object.assign(new Error('Claude is still busy in this session. Stop it first, then move it.'), { status: 409 });
@@ -1551,9 +1553,9 @@ export class ChatManager {
 		await prepare?.(); await v.live?.sleep('idle'); // prepare: a new folder (lib/folders.mjs), made only now that the move goes ahead
 		const from = { cwd: v.cwd, account: v.account }, planned = this.store.session(v.id)?.pendingMove?.at; // a plan made while this runs survives it
 		const projectsOf = (a) => path.join(acctDir(a) || path.join(HOME, '.claude'), 'projects');
-		const src = transcriptPath(v.id, from.cwd, from.account); if (to.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(to.cwd);
+		const src = far ? 'remote' : transcriptPath(v.id, from.cwd, from.account); if (!far && to.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(to.cwd);
 		const destDir = path.join(projectsOf(to.account), to.cwd.replace(/[^a-zA-Z0-9]/g, '-')), dest = path.join(destDir, `${v.id}.jsonl`);
-		if (src && src !== dest) {
+		if (far) { if (to.cwd !== from.cwd) await far.moveSession(v.id, from.cwd, to.cwd); } else if (src && src !== dest) {
 			if (existsSync(dest)) throw Object.assign(new Error('A conversation with this id is already there.'), { status: 409 });
 			mkdirSync(destDir, { recursive: true });
 			if (to.cwd !== from.cwd) {
@@ -1586,7 +1588,7 @@ export class ChatManager {
 	moveTarget(v, { cwd, account } = {}) {
 		const to = { cwd: cwd || v.cwd, account: account || v.account };
 		if (!ACCOUNTS.some((a) => a.name === to.account)) throw Object.assign(new Error('unknown account'), { status: 400 });
-		if (this.mayRun && !this.mayRun(to.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 });
+		if (this.mayRun && !isRemote(v.machine) && !this.mayRun(to.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); // a paired machine's folder: checked there (moveSession)
 		return to;
 	}
 	movable(v) { return !v.starting && !busyWhy(v.live, { deep: true }); }
@@ -1638,7 +1640,7 @@ export class ChatManager {
 
 	async fork(v, { userUuid, kind = 'fork', title: named = '', meta: extra = null } = {}) { // kind 'side': a side chat (lib/sidechats.mjs), no branch family, `extra` = its store meta
 		this.guard(v);
-		if (!(await inAccount(v.account, () => getSessionInfo(v.id, { dir: v.cwd })).catch(() => null))) throw Object.assign(new Error('There is nothing to fork yet. Send a first message.'), { status: 409 });
+		if (!(await this.sdk(v, (o) => getSessionInfo(v.id, o)).catch(() => null))) throw Object.assign(new Error('There is nothing to fork yet. Send a first message.'), { status: 409 });
 		const at = userUuid ? await this.point(v, userUuid) : null;
 		if (at && !at.keepUuid && kind === 'fork') throw Object.assign(new Error('That is the first message. Start a new session instead.'), { status: 400 });
 		const meta = this.store.session(v.id) || {};
@@ -1650,12 +1652,12 @@ export class ChatManager {
 		if (forkedAt < 0) throw Object.assign(new Error('That message is not in this chat\'s loaded history. Reopen the chat and try again.'), { status: 409 });
 		let id, autoHue = null;
 		if (at && !at.keepUuid) { // the first message: nothing before it to copy, the branch starts empty
-			const nv = await this.create({ cwd: v.cwd, account: v.account }); id = nv.id;
+			const nv = await this.create({ cwd: v.cwd, account: v.account, machine: v.machine }); id = nv.id; // on the same machine
 		} else {
-			const res = await inAccount(v.account, () => forkSession(v.id, { dir: v.cwd, title, ...(at ? { upToMessageId: at.keepUuid } : {}) }));
+			const res = await this.sdk(v, (o) => forkSession(v.id, { ...o, title, ...(at ? { upToMessageId: at.keepUuid } : {}) }));
 			id = res.sessionId; if (kind !== 'side') autoHue = this.newHue(id); // a side chat is in no list: no colour from the bag
 		}
-		const side = kind === 'side'; this.store.upsertSession(id, { cwd: v.cwd, account: v.account, origin: 'build', title, createdAt: Date.now(), lastUserAt: Date.now(), seenAt: Date.now(), model: meta.model, effort: meta.effort, ran: meta.ran, mode: meta.mode, ...(side ? {} : { parentId: v.id, forkedAt, family }), costTotal: side ? null : meta.costTotal || null, ...(autoHue != null ? { autoHue } : {}), ...extra }); // a side chat is no branch: no parentId/family, so branches() never counts it
+		const side = kind === 'side'; this.store.upsertSession(id, { cwd: v.cwd, account: v.account, ...(isRemote(v.machine) ? { machine: v.machine } : {}), origin: 'build', title, createdAt: Date.now(), lastUserAt: Date.now(), seenAt: Date.now(), model: meta.model, effort: meta.effort, ran: meta.ran, mode: meta.mode, ...(side ? {} : { parentId: v.id, forkedAt, family }), costTotal: side ? null : meta.costTotal || null, ...(autoHue != null ? { autoHue } : {}), ...extra }); // a side chat is no branch: no parentId/family, so branches() never counts it
 		if (!meta.family && !side) this.store.upsertSession(v.id, { family });
 		this.listCache = this.listing = null; this.pingFeed();
 		return { id, text: at?.text || '', forkedAt };
@@ -1730,7 +1732,7 @@ export class ChatManager {
 	// file, and the next message starts the same session id over. Same URL, same name if Sean gave it one.
 	async shelveTranscript(v) {
 		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } // a live process would recreate the file
-		const src = transcriptPath(v.id, v.cwd, v.account);
+		if (isRemote(v.machine)) return this.machineOf(v).shelve(v.id); const src = transcriptPath(v.id, v.cwd, v.account); // a remote chat's transcript is set aside on its machine
 		if (!src) return null;
 		const dir = path.join(this.dataDir, 'rewound'); mkdirSync(dir, { recursive: true });
 		const dest = path.join(dir, `${v.id}.${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
@@ -1812,7 +1814,7 @@ export class ChatManager {
 		if (this.listing) return this.listing; // (an invalidation drops it, so a scan that began before a rename is not shared after it)
 		const run = (async () => {
 			const list = [];
-			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); // qtFlat: a Quick thought's title is his words, not its wrapper
+			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.paired?.rows) { const here = new Set(list.map((x) => x.sessionId)); for (const s of await this.paired.rows(DEFAULT_ACCOUNT).catch(() => [])) if (!here.has(s.sessionId)) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); } // paired machines' chats, `machine` on each (lib/remote-machine.mjs); a session this computer also has stays this computer's // qtFlat: a Quick thought's title is his words, not its wrapper
 			if (this.listing === run) this.listCache = { at: Date.now(), list };
 			return list;
 		})().finally(() => { if (this.listing === run) this.listing = null; });
@@ -1826,7 +1828,7 @@ export class ChatManager {
 		const rows = [];
 		const storeHasChats = Object.values(this.store.data.sessions).some((m) => m?.origin); // see jobOf
 		const push = (id, info, meta) => {
-			const v = this.views.get(id);
+			const v = this.views.get(id); if (meta && !meta.machine && isRemote(info?.machine)) this.adoptMachine(id, info.machine, v); // a found chat on a paired machine: its machine is kept (lib/machine-adopt.mjs)
 			const cwd = meta?.cwd || info?.cwd || '';
 			// the last real message, not the file's mtime: Claude Code appends bookkeeping (cost-state when a process exits,
 			// session-owner/bridge-session from Remote Control) that bumped idle chats to the top (Ben, 2026-11-16, sec-audit)
@@ -1834,9 +1836,9 @@ export class ChatManager {
 			// messages waiting to go out (a free slot, the update restart, not sent): shown on the row, and they count as activity,
 			// so a chat he just wrote to is at the top of Recent even though nothing reached its transcript yet (Ben, 2026-11-17)
 			const waiting = v ? v.queued : meta?.queued || [], job = jobOf(info, this.store.data.sessions[id], cwd, storeHasChats);
-			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.createdAt || 0, ...waiting.map((q) => q.at || 0));
+			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.origin === 'build' ? meta?.createdAt || 0 : 0, ...waiting.map((q) => q.at || 0)); // createdAt only for chats build started: an entry made when build first saw a chat (a newly paired machine's) is stamped then
 			rows.push({
-				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id),
+				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((m) => (m ? { machine: m.id, machineName: m.label, offline: !m.online, ...(m.foreignAccount ? { foreignAccount: m.foreignAccount } : {}) } : {}))(isRemote(meta?.machine || info?.machine) ? this.machineOf({ machine: meta?.machine || info?.machine }) : null), // a chat on a paired machine (docs/dev/remote-machines.md)
 				// App sessions keep their claude.ai title on claude.ai only; the SDK's summary then falls back to the LAST prompt,
 				// which changes every turn. The first prompt is stable and recognisable (Ben, 2026-11-06).
 				title: jobTitle(meta?.titleByUser ? null : job, info, (meta?.titleByUser && this.namedTitle(id, meta, info)) || info?.customTitle || (isAppSession(id) ? info?.firstPrompt || info?.summary : meta?.title || info?.summary || info?.firstPrompt) || 'New chat'),
@@ -1864,7 +1866,7 @@ export class ChatManager {
 		for (const info of all) if (!this.store.data.sessions[info.sessionId]?.origin) {
 			// Sidecar containers share ~/.claude, so their headless runs land here with a cwd
 			// (/work) that does not exist on the host. They are not Sean's conversations.
-			if (!info.cwd || !(onNas(info.cwd) ? this.cwdOk.has(info.cwd) : existsSync(info.cwd))) continue; // image-first sessions have no cwd (see CLAUDE.md)
+			if (!info.cwd || !(info.machine || (onNas(info.cwd) ? this.cwdOk.has(info.cwd) : existsSync(info.cwd)))) continue; // a paired machine's folder is checked there, when it starts // image-first sessions have no cwd (see CLAUDE.md)
 			push(info.sessionId, info, null);
 		}
 		// Ben, 2026-11-06: every existing session (terminal, Remote Control, headless, both accounts) is in the main list,

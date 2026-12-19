@@ -1,0 +1,32 @@
+# build-relay on a publicly reachable host (docs/dev/remote-machines.md): build servers and their machines' build-agents both connect
+# out to it on 443, so neither needs an open port. It forwards end-to-end encrypted channels and cannot read them.
+#
+#   RELAY_DOMAIN=relay.example.com docker compose -f compose.relay.yaml up -d
+#   docker compose -f compose.relay.yaml exec relay node relay/build-relay.mjs add-owner <key from build: Settings, Machines>
+#   docker compose -f compose.relay.yaml restart relay
+#
+# Point RELAY_DOMAIN's DNS at this host first; Caddy gets the certificate on first start (ports 80 and 443 must be reachable).
+services:
+  relay:
+    build: { context: ., dockerfile: relay/Dockerfile }
+    restart: unless-stopped
+    volumes:
+      - relay-data:/var/lib/build-relay
+    expose: ["8101"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN to the relay's public name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./relay/Caddyfile:/etc/caddy/Caddyfile:ro
+      - relay-caddy-data:/data
+      - relay-caddy-config:/config
+    depends_on: [relay]
+volumes:
+  relay-data:
+  relay-caddy-data:
+  relay-caddy-config:

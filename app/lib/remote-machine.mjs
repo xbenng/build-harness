@@ -1,0 +1,419 @@
+// A paired machine as a Machine (lib/machine.mjs; docs/dev/remote-machines.md): the same calls LocalMachine answers from this
+// disk, answered by that machine's build-agent over the end-to-end channel (lib/machines.mjs connect()).
+//
+//   spawner()  a RemoteProcess per claude start: the SDK's process object (stdin/stdout/stderr, kill, exit), carried on a `claude`
+//              stream with the host runner's frame letters, so it behaves like RunnerProcess (lib/runner.mjs)
+//   checkCwd() asks the machine whether the folder exists
+//   sdk()      runs an SDK transcript reader against a read-through cache of the machine's transcripts (TranscriptCache): the
+//              session's file is fetched when it is read (only what grew since the last read), checked against the remote size every
+//              time, and anything the reader wrote (a rename's title line, a fork's new file) is sent back to the machine. Nothing is
+//              synced in the background; an offline machine makes these calls fail with status 503, never serve a stale copy as current.
+//   put()      an attachment, saved on the machine; resolves the path there
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { Readable, Writable } from 'node:stream';
+import { promises as fsp } from 'node:fs';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
+import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
+import { SessionIndex } from './session-index.mjs';
+import { claudeArgs } from './runner.mjs';
+import { lastMessageAt } from './transcripts.mjs';
+import { ctlTokens } from './ctl-tokens.mjs';
+import { remoteTermCommand } from './remote-term.mjs';
+import { ClaudeLogin } from './login.mjs';
+import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
+
+const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
+const READ_MAX = 4 << 20;
+const gunzip = promisify(zlib.gunzip);
+export const LIST_MAX = 300;
+export const WHOAMI_MS = 10 * 60_000;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
+const ENDS_BATCH = 32;
+
+// The first and last 64 KB of a transcript (what getSessionInfo reads) at their places in a sparse file of the transcript's size and
+// mtime: enough for the chat list's rows, and never mistaken for the transcript (these live in their own folder, `list/`).
+async function writeEnds(file, e, mtimeMs) {
+	const unz = async (b64) => { const b = Buffer.from(b64 || '', 'base64'); return e.gz && b.length ? gunzip(b) : b; };
+	const [head, tail] = await Promise.all([unz(e.head), unz(e.tail)]);
+	await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+	const fh = await fsp.open(file, 'w', 0o600);
+	try {
+		await fh.truncate(e.size);
+		if (head.length) await fh.write(head, 0, head.length, 0);
+		if (tail.length) await fh.write(tail, 0, tail.length, e.size - tail.length);
+	} finally { await fh.close(); }
+	const t = new Date(mtimeMs); await fsp.utimes(file, t, t);
+}
+// What a chat's environment may carry to another machine: Claude Code's and the SDK's own switches and the chat's control token.
+// Not config locations or anything describing this server (PATH, HOME, ...), and no credential from this server's environment: a spare
+// login's token or API key goes only when that spare pays for the chat (payEnv), as it would for a chat here. The channel is end-to-end
+// encrypted, and the agent keeps it in that one process's environment, never on disk.
+export const payEnv = (pay) => (!pay?.token ? {} : pay.kind === 'api' ? { ANTHROPIC_API_KEY: pay.token } : { CLAUDE_CODE_OAUTH_TOKEN: pay.token });
+const PASS = /^(CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_AGENT_|MCP_|DISABLE_|ENABLE_|MAX_THINKING_TOKENS$|BASH_(DEFAULT|MAX)_TIMEOUT_MS$|BUILD_CTL_TOKEN$)/;
+export const remoteEnv = (env) => Object.fromEntries(Object.entries(env || {}).filter(([k, v]) => typeof v === 'string' && PASS.test(k)));
+
+/* ---------- a claude process on another machine ---------- */
+// Frames: a letter, a u32 sequence number, a body (agent/claude-proc.mjs has the protocol). The connection to the machine may drop
+// while claude works: the process keeps running there, and this reconnects (backoff 1 s doubling to 15 s, for up to resumeMs) and
+// resumes the stream from the last output frame it has, sending again any input the agent had not confirmed. Only when that fails
+// (the agent restarted, the output it kept was lost, or the machine stayed away) does the process end here, as a failure.
+export const RESUME_MS = 10 * 60_000;
+const ACK_BYTES = 256 << 10;
+function rframe(letter, seq, body = Buffer.alloc(0)) {
+	const h = Buffer.alloc(5); h.write(letter, 0, 'latin1'); h.writeUInt32BE(seq >>> 0, 1);
+	return Buffer.concat([h, Buffer.isBuffer(body) ? body : Buffer.from(String(body))]);
+}
+
+export class RemoteProcess extends EventEmitter {
+	// connect(): resolves the machine's Mux (a new one after a drop); onEnd(): the process is over (RemoteMachine forgets it)
+	constructor(connect, header, { resumeMs = RESUME_MS, onEnd = () => {} } = {}) {
+		super();
+		this.pid = undefined; this.exitCode = null; this.signalCode = null; this.killed = false; this.proto = 0;
+		this.spawnfile = 'claude'; this.spawnargs = ['claude', ...header.args];
+		this.key = crypto.randomBytes(16).toString('hex');
+		this._connect = connect; this._resumeMs = resumeMs; this._onEnd = onEnd;
+		this._done = false; this._started = false; this._stream = null; this._signals = [];
+		this._inSeq = 0; this._inBuf = []; this._outSeq = 0; this._unacked = 0; this.reconnects = 0;
+		this.stdout = new Readable({ read: () => {} });
+		this.stderr = new Readable({ read: () => {} });
+		this.stdin = new Writable({
+			write: (chunk, _enc, cb) => { this._input('I', chunk); cb(); },
+			final: (cb) => { this._input('E'); cb(); },
+			destroy: (err, cb) => cb(err)
+		});
+		connect().then((mux) => this._attach(mux.open('claude', { ...header, key: this.key })), (e) => this._fail(e));
+	}
+	_input(letter, body) {
+		if (this._done) return;
+		const f = rframe(letter, ++this._inSeq, body);
+		this._inBuf.push({ seq: this._inSeq, f });
+		if (this._stream && !this._stream.closed) this._stream.write(f);
+	}
+	_attach(s) {
+		if (this._done) return s.reset('already over');
+		this._stream = s;
+		s.on('data', (d) => this._frame(d));
+		s.once('close', (err) => { if (this._stream === s) { this._stream = null; if (!this._done) void this._resume(err); } });
+		if (!this.reconnects) for (const b of this._inBuf) s.write(b.f); // input written before the stream opened
+	}
+	async _resume(why) {
+		const until = Date.now() + this._resumeMs;
+		let wait = 1000;
+		this.emit('detached', why);
+		while (!this._done) {
+			try {
+				const mux = await this._connect();
+				this.reconnects++;
+				const s = mux.open('claude.resume', { key: this.key, out: this._outSeq });
+				this._attach(s);
+				this.emit('resumed');
+				return;
+			} catch (e) {
+				if (Date.now() + wait > until) return this._fail(new Error(`the machine stayed unreachable while claude was running (${e.message})`));
+				await new Promise((r) => setTimeout(r, wait).unref?.());
+				wait = Math.min(15_000, wait * 2);
+			}
+		}
+	}
+	_frame(d) {
+		if (d.length < 5) return;
+		const letter = String.fromCharCode(d[0]), seq = d.readUInt32BE(1), body = d.subarray(5);
+		if (letter === 'Z') { // the agent has every input up to `in`: send the rest again (after a resume), forget the confirmed ones
+			const have = JSON.parse(body).in | 0;
+			this._inBuf = this._inBuf.filter((b) => b.seq > have);
+			if (this.reconnects) for (const b of this._inBuf) this._stream?.write(b.f);
+			return;
+		}
+		if (letter === 'F' && seq === 0) return this._fail(new Error(JSON.parse(body).error || 'the machine lost this claude process'));
+		if (seq <= this._outSeq) return; // replayed after a resume: already handled
+		this._outSeq = seq; this._unacked += d.length;
+		if (letter === 'O') this.stdout.push(Buffer.from(body));
+		else if (letter === 'R') this.stderr.push(Buffer.from(body));
+		else if (letter === 'P') {
+			const st = JSON.parse(body); this.pid = st.pid; this.proto = Number(st.proto) || 0; this._started = true; this.emit('spawn');
+			for (const s of this._signals.splice(0)) this._input('K', s);
+		} else if (letter === 'X') { const x = JSON.parse(body); this._ack(); this._finish(x.code ?? null, x.signal ?? null); return; }
+		else if (letter === 'F') { this._ack(); return this._fail(new Error(JSON.parse(body).error || 'the machine could not start claude')); }
+		if (this._unacked >= ACK_BYTES) this._ack();
+	}
+	_ack() { this._unacked = 0; this._stream?.write(rframe('A', 0, JSON.stringify({ out: this._outSeq }))); }
+	_finish(code, signal) {
+		if (this._done) return;
+		this._done = true; this.exitCode = code; this.signalCode = signal;
+		this.stdout.push(null); this.stderr.push(null);
+		this._stream?.end(); this._onEnd(this);
+		this.emit('exit', code, signal); this.emit('close', code, signal);
+	}
+	_fail(err) {
+		if (this._done) return;
+		this._done = true;
+		this.stdout.push(null); this.stderr.push(null);
+		try { this._stream?.reset(err.message); } catch {}
+		this._onEnd(this);
+		if (this.listenerCount('error')) this.emit('error', err); else console.error('[remote]', err.message);
+		this.exitCode = 1;
+		this.emit('exit', 1, null); this.emit('close', 1, null);
+	}
+	kill(signal = 'SIGTERM') {
+		if (this._done) return false;
+		const name = typeof signal === 'number' ? ({ 2: 'SIGINT', 9: 'SIGKILL', 15: 'SIGTERM' }[signal] || 'SIGTERM') : String(signal);
+		this.killed = true;
+		if (this._started) this._input('K', name); else this._signals.push(name);
+		return true;
+	}
+}
+
+/* ---------- transcripts, fetched on demand ---------- */
+export class TranscriptCache {
+	// call(method, params): the machine's calls; root: this machine's cache folder, laid out like a Claude config folder
+	constructor(call, root) { this.call = call; this.root = root; this.pulls = new Map(); }
+	local(rel) { return path.join(this.root, 'projects', ...rel.split('/')); }
+
+	// Brings the session's transcript up to date here. Resolves { rel, file, size } or null when the machine has none (any cached
+	// copy is then dropped, so a reader cannot find a transcript the machine no longer has).
+	pull(id) {
+		let p = this.pulls.get(id);
+		if (!p) { p = this._pull(id).finally(() => this.pulls.delete(id)); this.pulls.set(id, p); }
+		return p;
+	}
+	async _pull(id) {
+		const found = await this.call('session.find', { id });
+		if (!found) { await this._drop(id); return null; }
+		const file = this.local(found.rel);
+		const have = await fsp.stat(file).then((s) => s.size, () => -1);
+		if (have === found.size) return { ...found, file };
+		await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+		// grown: keep what we have if its last bytes still match the machine's, and fetch only the rest
+		if (have > 0 && have < found.size) {
+			const n = Math.min(4096, have);
+			const mine = Buffer.alloc(n), fh = await fsp.open(file, 'r');
+			try { await fh.read(mine, 0, n, have - n); } finally { await fh.close(); }
+			const theirs = await this._read(found.rel, have - n, have);
+			if (theirs.equals(mine)) { await fsp.appendFile(file, await this._read(found.rel, have, found.size)); return { ...found, file }; }
+		}
+		const tmp = `${file}.${process.pid}.tmp`;
+		await fsp.writeFile(tmp, await this._read(found.rel, 0, found.size), { mode: 0o600 });
+		await fsp.rename(tmp, file);
+		return { ...found, file };
+	}
+	async _read(rel, start, end) {
+		const parts = [];
+		for (let at = start; at < end;) {
+			const r = await this.call('session.read', { rel, start: at, end: Math.min(end, at + READ_MAX) });
+			const b = Buffer.from(r.data, 'base64');
+			if (!b.length) break;
+			parts.push(b); at += b.length;
+		}
+		return Buffer.concat(parts);
+	}
+	async _drop(id) {
+		const root = path.join(this.root, 'projects');
+		for (const d of await fsp.readdir(root).catch(() => [])) await fsp.rm(path.join(root, d, `${id}.jsonl`), { force: true }).catch(() => {});
+	}
+	// sizes of the transcripts in one project folder here, to tell afterwards what a reader wrote
+	async sizes(dir) {
+		const out = new Map();
+		for (const f of await fsp.readdir(dir).catch(() => [])) if (f.endsWith('.jsonl')) out.set(f, await fsp.stat(path.join(dir, f)).then((s) => s.size, () => 0));
+		return out;
+	}
+	// sends what changed in `dir` since `before` to the machine: new transcripts (a fork) whole, grown ones (a rename) by their new bytes
+	async push(dir, before) {
+		const folder = path.basename(dir);
+		for (const [f, size] of await this.sizes(dir)) {
+			const was = before.get(f), rel = `${folder}/${f}`;
+			if (was == null) await this.call('session.create', { rel, data: (await fsp.readFile(path.join(dir, f))).toString('base64') });
+			else if (size > was) {
+				const fh = await fsp.open(path.join(dir, f), 'r'), buf = Buffer.alloc(size - was);
+				try { await fh.read(buf, 0, buf.length, was); } finally { await fh.close(); }
+				await this.call('session.append', { rel, data: buf.toString('base64') });
+			}
+		}
+	}
+}
+
+/* ---------- the machine ---------- */
+export class RemoteMachine {
+	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
+		this.id = id; this.remote = true; this.machines = machines; this.inAccount = inAccount;
+		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
+		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
+		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
+		this.procs = new Set(); // claude processes running there for this server (RemoteProcess), named to the agent at every new link
+		this.auth = null; this.profile = null; this.profileOf = profileOf; this.authGen = 0; this.asking = null; // whoami(): its Claude account and the profile here that uses it
+		this.index = new SessionIndex({
+			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
+			list: async () => { const files = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
+				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...f.rel.split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel }));
+				this.listFiles = new Map(files.map((f) => [f.id, f.file])); return files; }, // id -> its copy, for rows()' message times
+			prepare: async (_a, todo) => {
+				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
+					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
+					await Promise.all(batch.map((f, j) => (got[j]?.size >= 0 ? writeEnds(f.file, got[j], f.mtime) : null)));
+				}
+			}
+		});
+	}
+	// This machine's chats for the chat list, each with `machine` and the profile it is listed under. Offline: the rows it had, marked
+	// offline (so its chats stay findable, and opening one says the machine is away); never listed yet: none.
+	async rows(account) {
+		const off = () => (this.lastRows || []).map((r) => ({ ...r, offline: true }));
+		if (!this.online) return off();
+		try {
+			const rows = await this.index.rows(account, (fn) => this.inAccount(account, fn, this.listRoot));
+			// a row's time is its last real message, read from the copy of the transcript's end (lib/transcripts.mjs lastMessageAt, as for a
+			// local chat), not the file's time: Claude Code appends bookkeeping lines to idle chats that would move them up Recent
+			const msgAt = (r) => { const f = this.listFiles?.get(r.sessionId); return (f && lastMessageAt(f)) || r.lastModified; };
+			this.lastRows = rows.map((r) => ({ ...r, lastModified: msgAt(r), machine: this.id, account: this.profile || account })); // listed under the profile its account is
+			return this.lastRows;
+		} catch { return off(); }
+	}
+	get online() { return this.machines.online.has(this.id); }
+	get label() { return this.machines.get(this.id)?.name || this.id; }
+	async mux() {
+		try { return await this.machines.connect(this.id); }
+		catch (e) { throw fail(e.status === 404 ? 409 : 503, `${this.label} is not reachable right now (${e.message}). Start build-agent there, or check its network.`, 'EMACHINEOFFLINE'); }
+	}
+	async call(method, params, opts) { return (await this.mux()).call(method, params, opts); }
+	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
+	// woken again never has two processes writing its transcript
+	onLink(mux) { mux.call('claude.keep', { keys: [...this.procs].map((p) => p.key) }).catch(() => {}); this.forgetAccount(); this.whoami().catch(() => {}); }
+
+	// pay: the spare login paying for this chat (ChatManager.choosePayer), or none: the machine's own sign-in
+	spawner(_viewId, { pay = null } = {}) {
+		return ({ command, args, cwd, env, signal }) => {
+			const p = new RemoteProcess(() => this.mux(), { args: claudeArgs(command, args), ...(cwd ? { cwd } : {}), env: { ...remoteEnv(env), ...payEnv(pay) } }, { onEnd: (x) => this.procs.delete(x) });
+			this.procs.add(p);
+			if (signal) {
+				const onAbort = () => p.kill('SIGTERM');
+				if (signal.aborted) queueMicrotask(onAbort); else { signal.addEventListener('abort', onAbort, { once: true }); p.once('exit', () => signal.removeEventListener('abort', onAbort)); }
+			}
+			return p;
+		};
+	}
+	// view: the chat about to start here; it learns which account this machine is signed in to (bindAccount)
+	async checkCwd(cwd, view = null) {
+		const [r, info] = await Promise.all([this.call('cwd.check', { path: cwd }), this.call('info', {})]);
+		this.info = info;
+		if (view) await this.bindAccount(view);
+		if (!r?.dir) throw fail(409, `This chat's folder ${cwd} does not exist on ${this.label}. Make that folder there, or start a new chat on ${this.label} in another folder.`, 'NO_CWD');
+	}
+	// fn(opts) is an SDK transcript reader; id: the chat it is about (its transcript is fetched first). Profiles share the machine's
+	// own Claude login and folder for now: the account only orders the call with others (lib/chat.mjs inAccount).
+	async sdk(account, cwd, fn, id) {
+		const found = id ? await this.cache.pull(id) : null;
+		const dir = found ? path.dirname(found.file) : null;
+		const before = dir ? await this.cache.sizes(dir) : null;
+		const result = await this.inAccount(account, () => fn({}), this.cache.root);
+		if (dir) await this.cache.push(dir, before);
+		return result;
+	}
+	// build's control tools (buildctl) for a chat here: build-mcp.mjs runs on the machine beside the agent and reaches build through the
+	// agent's loopback port, which the agent carries over the channel to build's control handler, gated by this chat's own token
+	// (lib/ctl-tokens.mjs, revoked when the process ends: Live.closed). No entry when the agent did not say where those are.
+	buildctl(view, env, live) {
+		const i = this.info;
+		if (!i?.ctlPort || !i.mcp || !i.execPath) return {};
+		const token = ctlTokens.mint(view.id);
+		env.BUILD_CTL_TOKEN = token; live.ctlToken = token;
+		return { buildctl: { type: 'stdio', command: i.execPath, args: [i.mcp], env: { BUILD_CTL_URL: `tcp://127.0.0.1:${i.ctlPort}`, BUILD_CTL_TOKEN: '${BUILD_CTL_TOKEN}', CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } };
+	}
+	// an attachment build saved under DATA_DIR/uploads: copied to the machine, and the path Claude is told becomes the machine's
+	async place(sessionId, saved) {
+		if (!saved?.path) return saved;
+		return { ...saved, path: await this.put(sessionId, path.basename(saved.path), await fsp.readFile(saved.path)) };
+	}
+	// a rewind to the first message: the transcript is set aside on the machine (its agent keeps it under rewound/), so the next message
+	// starts the same session id over there; the cached copy goes too
+	// Move (lib/chat.mjs move): the transcript into `to`'s projects folder on the machine, its cwd lines rewritten; the cached copy is dropped
+	async moveSession(id, from, to) { await this.checkCwd(to); const r = await this.call('session.move', { id, from, to }); await this.cache._drop(id); return r; }
+	async shelve(id) { const r = await this.call('session.shelve', { id }); await this.cache._drop(id); return r?.path || null; }
+	// the file viewer (routes/files.mjs serveRemote): the same shape lib/remote.mjs fetchInfo gives for an ssh host. Paths are this
+	// machine's; a relative one is taken in the chat's folder.
+	async fileInfo(p, { len = 0, cwd = '' } = {}) {
+		const abs = /^([A-Za-z]:[\\/]|\/|~([\\/]|$))/.test(p) || !cwd ? p : `${cwd.replace(/[\\/]+$/, '')}${/^[A-Za-z]:/.test(cwd) ? '\\' : '/'}${p}`;
+		const r = await this.call('file.info', { path: abs, len }).catch((e) => { throw fail(e.code === 'ENOENT' || /not found/.test(e.message) ? 404 : e.status || (e.code === 'EACCES' ? 403 : 502), e.message, e.code); });
+		return { host: this.label, win: Boolean(r.win), type: r.type, size: r.size, mtime: r.mtime, lex: r.lex, real: r.real, entries: r.entries || null, data: Buffer.from(r.data || '', 'base64') };
+	}
+	// bytes [start, stop] (inclusive) into res, a few MB at a time, waiting for the browser between them
+	async pipeBytes(p, start, stop, res) {
+		for (let at = start; at <= stop;) {
+			const r = await this.call('file.read', { path: p, start: at, end: Math.min(stop + 1, at + READ_MAX) });
+			const b = Buffer.from(r.data, 'base64'); if (!b.length) break;
+			at += b.length;
+			if (!res.write(b)) await new Promise((resolve) => res.once('drain', resolve));
+		}
+		res.end();
+	}
+	// Signing this machine in to Claude (docs/dev/remote-machines.md, milestone 9): build's own sign-in helper (lib/login.mjs: the link,
+	// then the code from claude.com), with `claude auth login` run on the machine through its agent. The credential is written there by
+	// claude; build only carries the link out and the code back.
+	claudeRun(args) { const p = new RemoteProcess(() => this.mux(), { args, env: {} }, { onEnd: (x) => this.procs.delete(x) }); this.procs.add(p); p.on('error', () => {}); return p; }
+	login() {
+		return (this._login ||= new ClaudeLogin({
+			onSignedIn: () => { this.forgetAccount(); this.whoami().catch(() => {}); }, // a new account maybe: learn it again
+			spawn: (args) => this.claudeRun(args),
+			exec: (args) => new Promise((resolve, reject) => {
+				const p = this.claudeRun(args); let out = '';
+				const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('timed out')); }, 20_000); t.unref?.();
+				p.stdout.on('data', (d) => { out += d; }); p.once('exit', (code) => { clearTimeout(t); resolve({ stdout: out, code }); });
+			})
+		}));
+	}
+	/* Which Claude account this machine is signed in to, and which of build's profiles that is. Usage limits belong to the account, and
+	   several machines (and build itself) may share one, so a chat here is that profile's chat: its limits, spare logins, fallback model
+	   and usage meter are the profile's, shared with every other computer on the same account. Asked of the machine (`claude auth status`)
+	   at most every WHOAMI_MS, again at each new channel and after a sign-in. */
+	async whoami({ fresh = false } = {}) {
+		if (!fresh && this.auth && Date.now() - this.auth.at < WHOAMI_MS) return this.auth;
+		if (this.asking?.gen === this.authGen) return this.asking.p; // one question at a time
+		const gen = this.authGen;
+		const p = (async () => {
+			const st = await this.login().status();
+			const profile = st.email ? await this.profileOf(st.email) : null;
+			const auth = { at: Date.now(), known: st.known, loggedIn: st.loggedIn, email: st.email || null, plan: st.plan || null };
+			if (gen === this.authGen) { this.auth = auth; this.profile = profile; } // asked before a sign-in or a new channel: stale, not kept
+			return auth;
+		})().finally(() => { if (this.asking?.p === p) this.asking = null; });
+		this.asking = { gen, p };
+		return p;
+	}
+	// the account this machine is signed in to when none of build's profiles uses it (its chats are then not that profile's), else null
+	get foreignAccount() { return this.auth?.email && !this.profile ? this.auth.email : null; }
+	// what whoami() knew is out of date (a new channel, a sign-in): the next call asks again, and an answer already on its way is dropped
+	forgetAccount() { this.authGen++; this.auth = null; }
+	// before a chat starts here: its profile becomes this machine's account's, or, for an account none of build's profiles uses, it is
+	// tracked on its own (view.payKey "account:<email>": no spare logins, its own limits; lib/failover.mjs machineLimit)
+	async bindAccount(view) {
+		const a = await this.whoami().catch(() => null);
+		if (this.profile) { view.account = this.profile; view.payKey = null; }
+		else view.payKey = a?.email ? `account:${a.email.toLowerCase()}` : `machine:${this.id}`;
+	}
+	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
+	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
+	async put(sessionId, name, buf) { return (await this.call('upload.put', { session: sessionId, name, data: Buffer.from(buf).toString('base64') }, { timeoutMs: 120_000 })).path; }
+}
+
+// The paired machines as Machines, for ChatManager.paired: get(id) answers null for an id that is not (or no longer) paired.
+// profiles(): build's profiles and the account each is signed in to, [{ name, email }] (server.mjs: each profile's `claude auth status`)
+export class RemoteMachines {
+	constructor({ machines, cacheRoot, inAccount, profiles = async () => [] }) {
+		this.machines = machines; this.cacheRoot = cacheRoot; this.inAccount = inAccount; this.byId = new Map();
+		this.profiles = profiles; this.known = null;
+	}
+	// the profile signed in to `email`, or null (cached for WHOAMI_MS: a profile's account changes only with a sign-in)
+	async profileOf(email) {
+		if (!this.known || Date.now() - this.known.at > WHOAMI_MS) this.known = { at: Date.now(), list: await this.profiles().catch(() => []) };
+		const e = String(email || '').toLowerCase();
+		return this.known.list.find((p) => p.email && p.email.toLowerCase() === e)?.name || null;
+	}
+	// every paired machine's chats (RemoteMachine.rows), for ChatManager.sessions()
+	async rows(account) { return (await Promise.all([...this.machines.machines.keys()].map((id) => this.get(id)?.rows(account) || []))).flat(); }
+	get(id) {
+		if (!this.machines.get(id)) { this.byId.delete(id); return null; }
+		let m = this.byId.get(id);
+		if (!m) { m = new RemoteMachine({ id, machines: this.machines, cacheRoot: this.cacheRoot, inAccount: this.inAccount, profileOf: (e) => this.profileOf(e) }); this.byId.set(id, m); }
+		return m;
+	}
+}
