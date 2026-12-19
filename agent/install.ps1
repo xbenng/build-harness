@@ -49,7 +49,8 @@ if ($Relay) {
 
 if (-not $NoService) {
 	$task = 'build-agent'
-	$action = New-ScheduledTaskAction -Execute $Node -Argument "`"$App\agent\build-agent.mjs`" run" -WorkingDirectory $env:USERPROFILE
+	# `service`: restarts the agent when it exits with an error or updates itself (the task's own restart only covers a failed start); log: %APPDATA%\build-agent\agent.log
+	$action = New-ScheduledTaskAction -Execute $Node -Argument "`"$App\agent\build-agent.mjs`" service" -WorkingDirectory $env:USERPROFILE
 	$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 	$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -Hidden
 	$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited

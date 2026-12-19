@@ -88,7 +88,7 @@ export class AgentLoop extends EventEmitter {
 			if (this.stopped) return;
 			const wait = Math.round(this.backoff * (0.75 + Math.random() * 0.5));
 			this.backoff = Math.min(this.max, this.backoff * 2);
-			await new Promise((r) => { this._wake = r; this._sleep = setTimeout(r, wait); this._sleep.unref?.(); });
+			await new Promise((r) => { this._wake = r; this._sleep = setTimeout(r, wait); }); // not unref'd: with the relay away it is all that keeps the agent alive (it used to exit 13)
 		}
 	}
 

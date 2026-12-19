@@ -7,10 +7,16 @@
          Stays connected to the relay and serves the build server (run it as a service; build-agent install does that).
      build-agent status
          Shows what this machine is paired with.
+     build-agent service
+         Runs `run` and starts it again whenever it exits with an error (an update exits 75), writing its output to agent.log in the
+         state folder. The Windows scheduled task runs this: Task Scheduler only restarts a task that fails to start, not a program
+         that exits. systemd and launchd restart `run` themselves.
 
    State: BUILD_AGENT_DIR, else ~/.config/build-agent (Linux), ~/Library/Application Support/build-agent (macOS),
    %APPDATA%\build-agent (Windows). Needs Node 24.7 or newer (ML-KEM and ML-DSA in node:crypto). */
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { promises as fsp, openSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDir, pair, readState, AgentLoop, AGENT_VERSION } from './agent.mjs';
 import { serve, resetProcs } from './handlers.mjs';
@@ -47,7 +53,23 @@ async function main(argv) {
 		console.log(`machine ${st.name} (${st.machine}), relay ${st.relay}, server key ${fingerprint(Buffer.from(st.owner, 'base64'))}, paired ${st.paired}`);
 		return 0;
 	}
+	if (cmd === 'service') {
+		const logFile = path.join(dir, 'agent.log');
+		await fsp.mkdir(dir, { recursive: true });
+		if ((await fsp.stat(logFile).catch(() => null))?.size > 5 << 20) await fsp.rename(logFile, logFile + '.1').catch(() => {}); // one old log kept
+		for (;;) {
+			const fd = openSync(logFile, 'a');
+			const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'run'], { stdio: ['ignore', fd, fd], windowsHide: true, env: { ...process.env, BUILD_AGENT_SUPERVISOR: String(process.pid) } });
+			const code = await new Promise((r) => { child.once('exit', (c) => r(c ?? 1)); child.once('error', () => r(1)); });
+			closeSync(fd);
+			if (code === 0) return 0; // stopped on purpose (removed from its build server, or stopped)
+			await new Promise((r) => setTimeout(r, code === 75 ? 500 : 5000)); // 75: updated, start the new code now
+		}
+	}
 	if (cmd === 'run') {
+		// under `service`: when the supervisor is gone (Stop-ScheduledTask ends only it), stop too, so a restarted task never runs two agents
+		const sup = Number(process.env.BUILD_AGENT_SUPERVISOR || 0);
+		if (sup) setInterval(() => { try { process.kill(sup, 0); } catch { log('the service supervisor is gone; stopping'); resetProcs(); process.exit(0); } }, 5000).unref();
 		const loop = await AgentLoop.open(dir, { serve: (mux) => serve(mux, { dir, log: (l) => log(l) }) });
 		loop.on('online', () => log('connected to the relay'));
 		loop.on('offline', (why) => log(`relay connection lost: ${why}`));
@@ -61,7 +83,7 @@ async function main(argv) {
 		loop.start();
 		return revoked;
 	}
-	console.error('usage: build-agent pair --relay <url> --key <key> [--name N] | run | status');
+	console.error('usage: build-agent pair --relay <url> --key <key> [--name N] | run | service | status');
 	return 2;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2)).catch((e) => { console.error(`build-agent: ${e.message}`); return 1; });

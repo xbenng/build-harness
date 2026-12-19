@@ -194,8 +194,9 @@ Agents follow their build server's code (`lib/agent-update.mjs`, `agent/bundle-i
 (also what `scripts/agent-bundle.sh` packs; the build image carries them beside `app/`). Each side hashes those files into a bundle
 id; the agent reports its own in `info`. When a machine connects with a different id, build sends its files over the end-to-end
 channel (`agent.update`). The agent checks them against the id, writes them beside its install, swaps the folders and exits with 75,
-which every service setup restarts (systemd on-failure, launchd `SuccessfulExit=false`, the Windows task's restart on failure: about a
-minute there). While a `claude` process runs on the machine the agent answers busy and build asks again every 5 minutes. An agent
+which every service setup restarts (systemd on-failure, launchd `SuccessfulExit=false`; on Windows the scheduled task runs
+`build-agent service`, a small supervisor that restarts `run` after an error exit, because Task Scheduler's own restart only covers a
+task that fails to start; it logs to `%APPDATA%\build-agent\agent.log`). While a `claude` process runs on the machine the agent answers busy and build asks again every 5 minutes. An agent
 running from a git checkout refuses (update it with git); one too old to report an id needs one manual update.
 `MESH_AGENT_UPDATE=0` turns it off. Nothing new is trusted: build can already run any command on a paired machine.
 
