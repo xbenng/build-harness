@@ -60,7 +60,8 @@
 	const sensKey = () => (Object.hasOwn(SENS, localStorage.voiceSens || '') ? localStorage.voiceSens : 'normal');
 	const sensOpts = () => { const p = SENS[sensKey()]; return { positiveSpeechThreshold: p, negativeSpeechThreshold: Math.round((p - 0.15) * 100) / 100 }; };
 	const applySens = () => { try { detector?.setOptions(sensOpts()); } catch {} };
-	addEventListener('storage', (e) => { if (e.key === 'voiceHeadset') headsetSync(); if (e.key === 'voiceSens') { applySens(); if ($('sens')) $('sens').value = sensKey(); } }); // changed in build's Settings (this page embedded, or another tab)
+	let paintSpeechVol = null; // the sheet's speech volume controls, set up with the sheet below
+	addEventListener('storage', (e) => { if (e.key === 'voiceVol' || e.key === 'voiceMute') { applyOut(); if (paintSpeechVol) paintSpeechVol(); } if (e.key === 'voiceHeadset') headsetSync(); if (e.key === 'voiceSens') { applySens(); if ($('sens')) $('sens').value = sensKey(); } }); // changed in build's Settings (this page embedded, or another tab)
 	// Echo handling (Ben, 2026-11-16: Claude's own voice from the phone speaker was heard as him talking). Three modes, localStorage.voiceEcho:
 	//   auto       (default) the speaker may be in the room: while Claude is audible, a sound only counts as him talking when it is speech
 	//              that does NOT follow the shape of what is being played, for about 0.65 s (see the echo guard below)
@@ -199,7 +200,13 @@
 	// Everything Claude says goes through one gain node, with an analyser beside it: the echo guard compares the loudness of what is
 	// being played with what the microphone hears.
 	let outNode = null, outAn = null; const outBuf = new Float32Array(2048);
-	function outChain() { outNode = ctx.createGain(); outAn = ctx.createAnalyser(); outAn.fftSize = 2048; outNode.connect(ctx.destination); outNode.connect(outAn); }
+	// The gain is the spoken-replies volume and mute (task board, 2026-12-19; build's js/speech-vol.js has the rules: localStorage
+	// voiceVol 0-100, default 100, squared; voiceMute '1'): set when made, glided over ~30 ms on a change (this page's sheet, or build's
+	// Settings and keys through the storage event), also mid-sentence. Only the level moves: nothing that is scheduled changes. The analyser
+	// sits after it on purpose, so the echo guard compares what the room really hears.
+	const speechGain = () => { const n = Number(localStorage.voiceVol); return localStorage.voiceMute === '1' ? 0 : ((localStorage.voiceVol != null && localStorage.voiceVol !== '' && Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 100) / 100) ** 2; };
+	function applyOut() { if (!outNode) return; try { outNode.gain.cancelScheduledValues(ctx.currentTime); outNode.gain.setTargetAtTime(speechGain(), ctx.currentTime, 0.01); } catch { outNode.gain.value = speechGain(); } }
+	function outChain() { outNode = ctx.createGain(); outNode.gain.value = speechGain(); outAn = ctx.createAnalyser(); outAn.fftSize = 2048; outNode.connect(ctx.destination); outNode.connect(outAn); }
 	// iOS: 'play-and-record' while the microphone is open, 'playback' (loud speaker, ignores the ringer switch) otherwise
 	function audioMode(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
 	/* What he actually heard (lib/voice-heard.mjs, 2026-12-03): each sentence's number (`n` on its audio event), when it starts and how
@@ -330,7 +337,7 @@
 	function cueMessage() { const now = performance.now(); if (now - lastMessageCue < 3000) return; lastMessageCue = now; sounds.finish('finished'); } // Claude's words start arriving: the finished cue (its reply waits for it in play())
 	const cueListen = () => cue('listen');
 	const cueInterrupt = () => cue('interrupt');
-	window.voiceDebug = { sound: () => sounds.state(), chimeAt, cueAt, cues: Object.keys(CUES), stats: () => ({ ...STATS, mode: echoMode() }), plays: () => PLAYS.slice(), quietMs: () => (hearing && spec ? spec.quiet * FRAME_MS : null), trace: () => TRACE, playing: () => playing.size, meter: () => ({ mic: Boolean(micAn && micSrc) }), say: (b64) => { expecting = false; enqueue(b64); }, micSettings: () => { try { return detector.getAudioInstances().stream.getAudioTracks()[0].getSettings(); } catch { return null; } } }; // read-only peek for tests; changes nothing
+	window.voiceDebug = { sound: () => sounds.state(), chimeAt, cueAt, cues: Object.keys(CUES), stats: () => ({ ...STATS, mode: echoMode() }), plays: () => PLAYS.slice(), quietMs: () => (hearing && spec ? spec.quiet * FRAME_MS : null), trace: () => TRACE, playing: () => playing.size, outGain: () => (outNode ? outNode.gain.value : null), meter: () => ({ mic: Boolean(micAn && micSrc) }), say: (b64) => { expecting = false; enqueue(b64); }, micSettings: () => { try { return detector.getAudioInstances().stream.getAudioTracks()[0].getSettings(); } catch { return null; } } }; // read-only peek for tests; changes nothing
 
 	/* ---------- the audio route changes ---------- */
 	// Bluetooth or headphones coming or going, the speaker taking over, a call or Siri: iOS suspends (or 'interrupts')
@@ -844,6 +851,13 @@
 	};
 	const cueUnlock = () => { try { (ctx || (cuePrevCtx ||= new (window.AudioContext || window.webkitAudioContext)())).resume().catch(() => {}); } catch {} }; // pointerdown: a real activation on iOS
 	for (const [id, key, def] of [['cuevol', 'voiceCueVol', window.ActivityCues.defaultVolume], ['cueperc', 'voiceCuePerc', 50]]) { const el = $(id); if (!el) continue; el.value = localStorage[key] ?? def; el.addEventListener('pointerdown', cueUnlock); el.addEventListener('input', () => { try { localStorage[key] = el.value; } catch {} cuePreview(); }); }
+	// spoken replies' volume and mute (this browser; the same keys as build's Settings → Voice & meetings → Spoken replies)
+	paintSpeechVol = () => { const sv = $('speechvol'), sm = $('speechmute'); if (!sv || !sm) return; const n = Number(localStorage.voiceVol); sv.value = String(localStorage.voiceVol != null && localStorage.voiceVol !== '' && Number.isFinite(n) ? n : 100); sm.checked = localStorage.voiceMute === '1'; sv.disabled = sm.checked; };
+	if ($('speechvol')) {
+		paintSpeechVol();
+		$('speechvol').addEventListener('input', (e) => { try { localStorage.voiceVol = e.target.value; } catch {} applyOut(); });
+		$('speechmute').addEventListener('change', (e) => { try { localStorage.voiceMute = e.target.checked ? '1' : '0'; } catch {} applyOut(); paintSpeechVol(); });
+	}
 	$('echo').value = echoMode();
 	$('echo').addEventListener('change', (e) => { localStorage.voiceEcho = e.target.value; render(); });
 	$('new-token').addEventListener('click', async () => { if (!confirm('Replace the token? The Shortcut stops working until you paste the new one into it.')) return; await post('/api/voice/settings', { newToken: true }); loadState(); });

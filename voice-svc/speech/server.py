@@ -49,6 +49,7 @@ from pydantic import BaseModel
 
 from . import addon
 from . import audio as A
+from . import level as LV
 from . import meeting as MT
 from . import models as MD
 from .engines import TTSEngine, UnknownVoice, build, kokoro_voice_names, new_silero
@@ -191,6 +192,7 @@ class TtsReq(BaseModel):
     priority: str | int | None = None
     shape: bool | None = None
     knobs: dict | None = None      # Chatterbox sampling values (chatterbox_voices.KNOBS); ignored by other engines
+    level: bool = True             # even loudness across voices (level.py); false: the engine's own level
 
 
 class TtsStreamReq(BaseModel):
@@ -203,6 +205,7 @@ class TtsStreamReq(BaseModel):
     priority: str | int | None = None
     shape: bool | None = None
     knobs: dict | None = None      # Chatterbox sampling values (chatterbox_voices.KNOBS); ignored by other engines
+    level: bool = True             # even loudness across voices (level.py); false: the engine's own level
 
 
 def _engine_name(e: str | None, default: str) -> str:
@@ -274,6 +277,7 @@ def create_app(settings: Settings | None = None, engines: dict | None = None) ->
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         sp = app.state.speech = Speech(s, engines)
+        LV.configure(s.level_file or s.models / "voice-loudness.json", s.level)
         for name in s.preload:
             if name in sp.engines or name == "none":
                 continue
@@ -292,6 +296,7 @@ def create_app(settings: Settings | None = None, engines: dict | None = None) ->
         print(f"speech: ready on {s.host}:{s.port} ({', '.join(sp.engines) or 'nothing preloaded'}; "
               f"rss {rss_mb()['rss_mb']} MB)", flush=True)
         yield
+        LV.leveler().save(force=True)
         sp.close()
 
     app = FastAPI(title="build-voice", lifespan=lifespan)
@@ -357,7 +362,7 @@ def create_app(settings: Settings | None = None, engines: dict | None = None) ->
         fb = await sp.fallback(name, prio, r.voice)
         sess = sp.http_sessions.get(("http", voice, prio)) if name == "chatterbox" else None
         job = TTSJob(eng, sp.pools[name], TTSRequest(text, voice, speed if eng.native_speed else 1.0, prio,
-                                                     session=sess, whole=True, knobs=r.knobs), fallback=fb)
+                                                     session=sess, whole=True, knobs=r.knobs, level=r.level), fallback=fb)
         try:
             samples = await job.whole()
         except RuntimeError as e:
@@ -401,7 +406,7 @@ def create_app(settings: Settings | None = None, engines: dict | None = None) ->
         fb = await sp.fallback(name, prio, r.voice)
         sess = sp.http_sessions.get(("http", voice, prio)) if name == "chatterbox" else None
         job = TTSJob(eng, sp.pools[name], TTSRequest(text, voice, speed, prio, out_rate, fmt, shape, session=sess,
-                                                     knobs=r.knobs), fallback=fb)
+                                                     knobs=r.knobs, level=r.level), fallback=fb)
 
         async def body():
             async def watch():  # a send into a closed socket does not fail at once: notice the client going (a cut)
@@ -474,6 +479,7 @@ def create_app(settings: Settings | None = None, engines: dict | None = None) ->
                 "failed": sp.failed, "preload": s.preload,
                 "meeting": {"on": s.meeting, "loaded": sp.meeting.loaded},
                 "pools": {k: p.status() for k, p in sp.pools.items()},
+                "level": LV.leveler().status(),
                 "defaults": {"tts_engine": s.tts_engine, "call_engine": s.call_engine,
                              "call_voice": s.default_voice(s.call_engine), "stt_engine": s.stt_engine},
                 **({"chatterbox": sp.engines["chatterbox"].status()} if "chatterbox" in sp.engines else {})}

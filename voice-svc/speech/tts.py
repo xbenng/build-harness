@@ -19,6 +19,7 @@ from typing import AsyncIterator
 
 import numpy as np
 
+from . import level as L
 from .audio import OutStream, StreamTempo, resample
 from .engines import TTSEngine
 from .sched import Pool
@@ -47,6 +48,7 @@ class TTSRequest:
     whole: bool = False            # a whole-clip request (POST /tts): a more lenient first-piece deadline
     knobs: dict | None = None      # Chatterbox sampling values (the add-on's KNOBS); other engines ignore them
     call: bool = False             # on the call socket (WS /tts): never a private (cloned) voice, whatever the priority
+    level: bool = True             # even loudness across voices (level.py); never on the phone path (shape / call)
 
 
 @dataclass
@@ -69,6 +71,7 @@ class TTSJob:
         self.stop = threading.Event()
         self.stats = TTSStats(engine=engine.name)
         self.rate = req.rate or engine.sample_rate
+        self.fresh_gain: float | None = None   # a voice heard for the first time in this job: the gain learned from it (whole())
 
     def cancel(self) -> None:
         self.stop.set()
@@ -124,9 +127,11 @@ class TTSJob:
         """Raw engine output (float32 at engine.sample_rate, gap ms), no tempo. Used by whole-clip jobs."""
         t0 = time.monotonic()
         r = self.req
+        lv = L.leveler() if (r.level and not r.shape and not r.call) else None
         try:
             try:
-                async for item in self._run(self.engine, self.pool, r.text, r.voice, r.speed, True, t0):
+                async for item in self._leveled(lv, self.engine, r.voice,
+                                                self._run(self.engine, self.pool, r.text, r.voice, r.speed, True, t0)):
                     yield item
                 return
             except FallbackNeeded as e:
@@ -139,12 +144,30 @@ class TTSJob:
                 print(f"speech: {self.engine.name} -> {fe.name} ({e.reason}): {text[:60]!r}", flush=True)
             # the fallback speaks it; a non-native-speed primary gets its tempo afterwards, so no speed here then
             speed = r.speed if (self.engine.native_speed and fe.native_speed) else 1.0
-            async for samples, gap in self._run(fe, fpool, text, fvoice, speed, False, t0):
+            async for samples, gap in self._leveled(lv, fe, fvoice, self._run(fe, fpool, text, fvoice, speed, False, t0)):
                 if fe.sample_rate != self.engine.sample_rate:
                     samples = resample(samples, fe.sample_rate, self.engine.sample_rate)
                 yield samples, gap
         finally:
             self.stop.set()      # the thread stops at its next piece; the slot follows when it has
+
+    async def _leveled(self, lv, engine, voice, pieces):
+        """One engine's pieces at its voice's fixed gain (level.py), measured raw for the table as they pass; the voice's entry is
+        updated when the run ends, also after a cut (what was made still counts)."""
+        if lv is None:
+            async for item in pieces:
+                yield item
+            return
+        key = lv.key(engine.name, voice)
+        known, g, m = lv.known(key), lv.gain(key), L.Measure(engine.sample_rate)
+        try:
+            async for samples, gap in pieces:
+                m.add(samples)
+                yield L.apply(samples, g), gap
+        finally:
+            lv.learn(key, m)
+            if not known and lv.known(key) and engine is self.engine:
+                self.fresh_gain = lv.gain(key)
 
     async def chunks(self) -> AsyncIterator[bytes]:
         """Streamed output bytes in the requested rate/format (tempo applied by a streaming ffmpeg when the engine
@@ -215,4 +238,7 @@ class TTSJob:
                 parts.append(np.zeros(sr * gap // 1000, np.float32))
         if self.stats.error:
             raise RuntimeError(self.stats.error)
-        return np.concatenate(parts) if parts else np.zeros(0, np.float32)
+        x = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+        if self.fresh_gain is not None and not self.stats.fallback:   # a voice never heard before: level this clip from itself too
+            x = L.apply(x, self.fresh_gain)
+        return x

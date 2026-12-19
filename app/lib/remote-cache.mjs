@@ -59,7 +59,10 @@ export function createRemoteCache({ dir, maxFile = REMOTE_COPY_MAX, maxBytes = 1
 				const got = (await fs.stat(part)).size;
 				if (got !== size) throw Object.assign(new Error(`the copy came out at ${got} of ${size} bytes`), { status: 502 });
 				await fs.rename(part, f);
-			} catch (e) { ws.destroy(); await fs.rm(part, { force: true }); throw e; }
+			} catch (e) { /* wait for the close: a fetch that fails at once beats the stream's open, which would create the .part after the rm */
+				if (!ws.closed) { const shut = new Promise((r) => ws.once('close', r)); ws.destroy(); await shut; }
+				await fs.rm(part, { force: true }); throw e;
+			}
 			if (hit) total -= hit.size;
 			known.set(name, { size, used: Date.now() }); total += size;
 			await trim(name);

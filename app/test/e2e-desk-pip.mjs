@@ -108,6 +108,40 @@ try {
 	ok(m && near(Number(m[1]), W * 0.7, 12) && near(Number(m[2]), H * 0.6, 12), `in control: the click lands where it was aimed (${m?.[1]},${m?.[2]})`);
 	await page.locator('#pipctl').click(); await sleep(200);
 
+	// More controls (Ben, 2026-12-19): the docked bar's controls inside the window, from a mouse or the keyboard; the picture keeps its shape
+	const vis = (fr, sel) => fr.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.right <= innerWidth + 1 && getComputedStyle(e).display !== 'none'; }, sel);
+	ok(await page.locator('#piptools').getAttribute('aria-expanded') === 'false' && await f.locator('#bar').isHidden(), 'More controls starts closed');
+	await page.locator('#piptools').focus(); await page.keyboard.press('Enter'); await sleep(500);
+	ok(await page.locator('#piptools').getAttribute('aria-expanded') === 'true', 'Enter on the focused More controls button opens it');
+	const shown = {}; for (const s of ['#sound', '#fit', '#more', '#ctl', '#close', '#dockpos']) shown[s] = await vis(f, s);
+	ok(shown['#sound'] && shown['#fit'] && shown['#more'] && !shown['#ctl'] && !shown['#close'] && !shown['#dockpos'], `the window shows the bar's sound, size and settings, not what its handle has (${JSON.stringify(shown)})`);
+	g = await geo(page);
+	const pic = await f.evaluate(() => { const s = document.getElementById('screen').getBoundingClientRect(), c = document.querySelector('#screen canvas').getBoundingClientRect(); return { sw: s.width, sh: s.height, cw: c.width, ch: c.height }; });
+	ok(near(pic.sh / pic.sw, H / W, 0.01) && near(pic.cw, pic.sw, 2) && near(pic.ch, pic.sh, 2), `with the controls open the picture still fills its place at the desktop's shape (${Math.round(pic.sw)}x${Math.round(pic.sh)})`);
+	ok(g.dock.y >= g.top.b + 7 && g.dock.b <= g.comp.y - 7, 'the taller window still fits under the header and above the message box');
+	await page.screenshot({ path: `${OUT}/pip-computer-tools.png` });
+	await f.locator('#fit').click(); await sleep(500);
+	// noVNC clips its canvas to the window at actual size: one canvas pixel per page pixel; fitted, the whole desktop is squeezed in
+	const scale = () => f.evaluate(() => { const c = document.querySelector('#screen canvas'); return c.width / c.getBoundingClientRect().width; });
+	const act = await scale();
+	ok(near(act, 1, 0.02), `the window's Size button shows actual size (${act.toFixed(2)} desktop px per px)`);
+	await f.locator('#fit').click(); await sleep(500);
+	const fitS = await scale();
+	ok(near(fitS, W / pic.sw, 0.03), `and fits it to the window again (${fitS.toFixed(2)})`);
+	const small = (await geo(page)).dock;
+	await f.locator('#more').click(); await sleep(500);
+	const big = (await geo(page)).dock;
+	ok(big.w > small.w + 200 && big.h > small.h + 100 && await f.locator('#sheet').isVisible(), `a settings sheet gets room: the window grows while it is open (${Math.round(big.w)}x${Math.round(big.h)})`);
+	await page.keyboard.press('Escape'); await sleep(500);
+	const back = (await geo(page)).dock;
+	ok(await f.locator('#sheet').isHidden() && near(back.w, small.w, 2) && near(back.h, small.h, 2), 'Esc closes the sheet and the window goes back to its corner and size');
+	await page.locator('#pipmove').focus(); await page.keyboard.press('ArrowDown'); await sleep(400);
+	g = await geo(page);
+	ok(JSON.parse(g.saved || '{}').c === 'bl' && near(g.dock.b, g.comp.y - 8, 2), 'arrow keys on the handle move it to a corner (down: bottom left)');
+	ok(JSON.parse(g.saved || '{}').t === 1, 'More controls open is remembered');
+	await page.locator('#piptools').click(); await sleep(400);
+	ok(await f.locator('#bar').isHidden() && near((await geo(page)).frame.h / (await geo(page)).frame.w, H / W, 0.01), 'closed again: the bar goes and the window is the desktop\'s shape');
+
 	// dock it again, then float it from the full view
 	await page.locator('#pipdock').click(); await sleep(500);
 	g = await geo(page);
@@ -183,6 +217,26 @@ try {
 	ok(!s.drawer && !s.viewer && s.x > g.dock.x + 100, `phone: dragging the window right moves it (to ${Math.round(s.x)}) and leaves the sidebar shut`);
 	s = await side(-220);
 	ok(!s.drawer && !s.viewer && near(s.x, g.dock.x, 2), `phone: dragging it back left opens neither the sidebar nor the files pane (${Math.round(s.x)})`);
+	// a phone's narrow window: the handle keeps control, More controls and disconnect; the rest is one tap away, keys included
+	const pvis = (sel) => pp.evaluate((q) => { const e = document.querySelector(q); return Boolean(e) && e.getBoundingClientRect().width > 0; }, sel);
+	ok(await pvis('#pipctl') && await pvis('#piptools') && await pvis('#pipclose') && !await pvis('#pipdock') && !await pvis('#pipexp'), 'phone: a compact handle bar (control, More controls, disconnect)');
+	if (await pp.locator('#pipctl').getAttribute('aria-pressed') !== 'true') { await pp.locator('#pipctl').tap(); await sleep(400); }
+	await pp.locator('#piptools').tap(); await sleep(600);
+	const fv = (q) => f.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.right <= innerWidth + 1 && getComputedStyle(e).display !== 'none'; }, q);
+	const want = { '#sound': 1, '#more': 1, '#sharetog': 1, '#dockfloat': 1, '#expand': 1, '#kbd': 1, '#keys [data-k="Escape"]': 1, '#keys [data-k="Tab"]': 1 }, got = {};
+	for (const q of Object.keys(want)) got[q] = await fv(q);
+	ok(Object.values(got).every(Boolean), `phone: More controls shows sound, settings, share, dock again, full view, keyboard and the keys (${JSON.stringify(got)})`);
+	g = await geo(pp);
+	ok(g.dock.y >= g.top.b + 7 && g.dock.b <= g.comp.y - 7, 'phone: the window with its controls still fits');
+	await pp.screenshot({ path: `${OUT}/pip-phone-tools.png` });
+	await f.locator('#dockfloat').tap(); await sleep(600);
+	ok(!/\bdock-float\b/.test((await geo(pp)).cls), 'phone: More controls\' dock button docks it again');
+	// beside the chat on a phone (a narrow column): the key row's keys stay reachable on a row of their own
+	await pp.evaluate(() => localStorage.setItem('desk-dockpos', 'side'));
+	await pp.reload(); await pp.waitForSelector('#deskdock:not([hidden]) iframe', { timeout: 15000 }); f = await frameOf(pp); await connected(f); await sleep(600);
+	if (!await fv('#keys')) { await f.locator('#ctl').tap(); await sleep(500); }
+	ok(/\bdock-side\b/.test((await geo(pp)).cls) && await fv('#keys [data-k="Escape"]') && await fv('#keys [data-k="Tab"]'), 'phone, docked beside the chat: Esc and Tab are on screen');
+	await pp.screenshot({ path: `${OUT}/side-phone-keys.png` });
 	await pctx.close();
 } finally {
 	for (const i of made) await api('DELETE', `/api/desktop/${i}`).catch(() => {});
