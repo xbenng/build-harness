@@ -86,6 +86,19 @@ EOF
 		launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
 		launchctl bootstrap "gui/$(id -u)" "$PLIST"
 		echo "Started at login (launchd: dev.build.agent); log: ~/Library/Logs/build-agent.log"
+	elif [[ ! -d /run/systemd/system ]] || ! systemctl --user show-environment >/dev/null 2>&1; then # not booted with systemd (sd_booted), or no user manager; a container's stand-in systemctl may still exit 0
+		# no systemd user manager (a container, a devcontainer, WSL without systemd): `build-agent service` supervises and restarts
+		# the agent itself (after an error or an update) and logs to agent.log in its state folder; started now, detached. Nothing
+		# starts it again after the container or machine restarts: that is printed for the person to add where it fits.
+		STATE_DIR=${BUILD_AGENT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/build-agent}
+		pkill -f "$PREFIX/app/agent/build-agent.mjs" 2>/dev/null || true # an older one of this install (exact path: nothing else)
+		if "$BIN_DIR/build-agent" status >/dev/null 2>&1; then
+			nohup "$NODE" "$PREFIX/app/agent/build-agent.mjs" service >/dev/null 2>&1 &
+			echo "Started (no systemd here, so build-agent supervises itself); log: $STATE_DIR/agent.log"
+		else echo "Installed; pair this machine (build-agent pair ...), then start it: nohup build-agent service >/dev/null 2>&1 &"; fi
+		echo "It does not start by itself after a restart of this machine or container. To make it, run this at start-up:"
+		echo "  nohup $BIN_DIR/build-agent service >/dev/null 2>&1 &"
+		echo "(a devcontainer: put that in \"postStartCommand\" in devcontainer.json; elsewhere: your shell profile or cron @reboot)"
 	else
 		UNIT=$HOME/.config/systemd/user/build-agent.service
 		mkdir -p "$(dirname "$UNIT")"
