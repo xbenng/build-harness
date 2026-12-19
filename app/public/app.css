@@ -3542,6 +3542,17 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .card.handoff p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
 .card.handoff .row a { text-decoration: none; }
 .tag.handtag { margin-left: var(--sp-2); text-decoration: none; color: var(--muted); max-width: 24ch; }
+/* a suggested side task (js/turn-cards.js taskCard) */
+.card.sidetask .ct { display: flex; flex-direction: column; gap: var(--sp-1); overflow-wrap: anywhere; }
+.card.sidetask .ct small { font-size: var(--fs-13); font-weight: 400; color: var(--muted); }
+.card.sidetask p { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.card.sidetask details { margin: 0 0 var(--sp-2); font-size: var(--fs-14); }
+.card.sidetask summary { cursor: pointer; color: var(--muted); padding: var(--sp-1) 0; }
+.card.sidetask .stp { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-8); background: var(--sunken); }
+.card.sidetask .row:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.card.sidetask .sts { margin: 0; color: var(--muted); }
+.card.sidetask .sts:empty { display: none; }
+.card.sidetask.closed .ct span { color: var(--muted); }
 /* a pull request linked to the chat (js/turn-cards.js prChip; lib/pr-watch.mjs) */
 .tag.prtag { margin-left: var(--sp-2); text-decoration: none; color: var(--fg); }
 .tag.prtag.merged { color: var(--ok); }

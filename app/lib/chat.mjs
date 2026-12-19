@@ -21,7 +21,7 @@ import { checkDanger } from './danger.mjs';
 import { analyze as analyzePermission, lastSaid, enabled as permCheckOn } from './permcheck.mjs'; import { findToolInput } from './task-summary.mjs';
 import { scriptServer, scriptSteps, SCRIPT_TOOL } from './script.mjs';
 import { askTools, ASK_TOOLS, SERVER_TIMEOUT_MS } from './asktools.mjs';
-import { wakeTools, WAKE_TOOLS, BUILD_DISALLOWED } from './waketools.mjs'; import { turnTools, TURN_TOOLS } from './turntools.mjs';
+import { wakeTools, WAKE_TOOLS, BUILD_DISALLOWED } from './waketools.mjs'; import { turnTools, TURN_TOOLS } from './turntools.mjs'; import { sideTasksOf } from './sidetasks.mjs';
 import { desktopTools, DESK_TOOLS } from './desktoptools.mjs';
 import { parseNote as parseFollowNote, followNote } from './follows.mjs'; import { stripReminders } from './reminders.mjs'; import { SHARE_NOTE } from './desk-share.mjs';
 import { SECRET_TOOL, SECRET_NOTE, sweepRam } from './secrets.mjs';
@@ -159,7 +159,7 @@ export class View {
 		const live = this.live;
 		return {
 			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label, ...(this.mgr.machineOf(this).foreignAccount ? { foreignAccount: this.mgr.machineOf(this).foreignAccount } : {}) } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
-			state: live ? live.state() : 'asleep', ...(meta.pr ? { pr: meta.pr } : {}), ...(meta.handedFrom ? { handedFrom: meta.handedFrom } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs); handedFrom: the chat whose work it carries on (lib/handoff.mjs)
+			state: live ? live.state() : 'asleep', ...(meta.pr ? { pr: meta.pr } : {}), ...(meta.handedFrom ? { handedFrom: meta.handedFrom } : {}), ...(meta.sideTasks?.length ? { sideTasks: sideTasksOf(this.mgr, this.id) } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs); handedFrom: the chat whose work it carries on (lib/handoff.mjs)
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)
 			tasks: live ? live.taskList() : [],

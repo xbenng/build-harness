@@ -1,6 +1,7 @@
 // The /api/sessions routes (architecture review, stage 3 part 3): the list, create and everything on one session. Moved out of
 // server.mjs's route chain with the handler bodies unchanged; what is new is the table, the shared prelude (the chat.view lookup and its
 // 404) and the control-socket ban on respond and secret as a row flag (it runs before the lookup, as the chain's first line did).
+import { start as startTask, close as closeTask, told } from '../lib/sidetasks.mjs';
 import { gzipSync } from 'node:zlib';
 import { promises as fs } from 'node:fs';
 import { MIME, HttpError, json, body, sse } from '../lib/http.mjs';
@@ -100,6 +101,15 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			const ok = v.live?.respond(String(b.reqId), b.decline ? { decline: true, note: typeof b.note === 'string' ? b.note : '' } : answers ? { answers, notes: b.notes && typeof b.notes === 'object' ? b.notes : {}, note: typeof b.note === 'string' ? b.note : '' } : { decision: b.decision === 'allow' ? 'allow' : 'deny', always: Boolean(b.always), feedback: String(b.feedback || '').slice(0, 4000) });
 			if (!ok) throw new HttpError(410, 'That request is no longer waiting.');
 			return json(res, 200, { ok: true });
+		}), { where, ctl: 'never' }],
+		// a suggested side task's card (lib/sidetasks.mjs): { id, action: 'start' | 'dismiss' }. The user's page only: a chat never starts its own
+		['POST', '/api/sessions/:id/sidetask', postOnly(async ({ res, who, v, b }) => {
+			if (who.ctl) throw new HttpError(403, 'not available on the control socket');
+			if (!['start', 'dismiss'].includes(b.action)) throw new HttpError(400, 'action: start or dismiss');
+			try {
+				const t = b.action === 'start' ? await startTask(chat, v, String(b.id || '')) : closeTask(chat, v, String(b.id || ''), 'dismissed');
+				await chat.noteFollow(v, null, { text: told(t, b.action) }).catch(() => {}); return json(res, 200, { ok: true });
+			} catch (e) { throw new HttpError(e.status || 500, e.message); }
 		}), { where, ctl: 'never' }],
 		['*', '/api/sessions/:id/wakes/**', withView(async ({ req, res, who, M, seg, v }) => {
 			if (await wakesRoute({ req, res, seg, M, who, v, wakes, body, json, HttpError })) return; // wake hooks (routes/wakes.mjs)

@@ -11,9 +11,9 @@
 import { h, api, fail, goHash } from '/js/core.js';
 import { foldChev } from '/js/fold-motion.js';
 
-export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__hand_off'];
+export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__hand_off', 'mcp__build__suggest_task', 'mcp__build__dismiss_task'];
 const PLAN = /<plan>([\s\S]*?)<\/plan>/;
-const UUID = /^[0-9a-f-]{36}$/i, HAND = /<handoff>([\s\S]*?)<\/handoff>/;
+const UUID = /^[0-9a-f-]{36}$/i, TASK = /<sidetask>([0-9a-f]{8})<\/sidetask>/, HAND = /<handoff>([\s\S]*?)<\/handoff>/;
 const MARK = { completed: '✓', in_progress: '▸', pending: '○' };
 const FOLD_KEY = 'turnplan-folded';
 const folded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
@@ -39,6 +39,7 @@ function merge(prev, { intro, items } = {}) {
 // being drawn is happening now (not a reload's replay); dock(): the #planbar element
 export function initTurnCards({ append, S, live = () => true, dock = () => document.getElementById('planbar') }) {
 	let plan = null; // this turn's checklist: { el, spot (its place in the log), docked, ids, p }
+	const asks = new Map(); // a suggest_task call's id -> its card, until its result gives the suggestion's id
 	const hands = new Map(); // a hand_off call's id -> its card, until its result says which chat it went to
 	let last = null; // this turn's recap card, moved to the turn's end when it ends
 	const settle = () => { // into its place in the transcript; the recap to the end of the turn
@@ -102,10 +103,13 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 			}
 			if (b.name === 'mcp__build__wrap_up') { last = append(recap(b.input)); return true; }
 			if (b.name === 'mcp__build__hand_off') { const el = h('div', { class: 'card handoff', role: 'status' }, h('div', { class: 'ct' }, 'Handing off…')); hands.set(b.id, el); append(el); return true; }
+			if (b.name === 'mcp__build__suggest_task') { const el = taskCard(b.input); asks.set(b.id, el); append(el); return true; }
+			if (b.name === 'mcp__build__dismiss_task') return true; // its card says so (the status' sideTasks)
 			return false;
 		},
 		// a tool_result event: true when it answered a checklist call (its <plan> is what the list became) or a hand-off
 		result(ev) {
+			const ask = asks.get(ev.id); if (ask) { asks.delete(ev.id); const id = !ev.isError && TASK.exec(ev.text || '')?.[1]; if (id) { ask.dataset.task = id; paintTask(ask, S.status); } else ask.remove(); return true; } // refused: Claude hears why, there is nothing to tap
 			const hand = hands.get(ev.id); if (hand) { hands.delete(ev.id); handed(hand, ev); return true; }
 			if (!plan?.ids.has(ev.id)) return false;
 			const m = !ev.isError && PLAN.exec(ev.text || '');
@@ -117,10 +121,34 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		// the turn ended (its result): the checklist settles into the transcript
 		settle,
 		// another chat opens (the log is emptied): nothing of this one stays docked
-		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; hands.clear(); },
+		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; hands.clear(); asks.clear(); },
 	};
 }
 
+/* A suggested side task (lib/sidetasks.mjs): the card comes from the suggest_task call, what became of it from the chat's status
+   (st.sideTasks), so every page and a reload show the same. paintSideTasks(st) runs on each status (js/session.js). */
+function taskCard({ title = '', why = '', prompt = '' } = {}) {
+	const act = async (e, action) => {
+		const card = e.target.closest('.sidetask'), btns = [...card.querySelectorAll('.row button')]; btns.forEach((b) => { b.disabled = true; });
+		try { await api('POST', `/api/sessions/${card._chat}/sidetask`, { id: card.dataset.task, action }); } catch (err) { btns.forEach((b) => { b.disabled = false; }); fail(err); }
+	};
+	return h('div', { class: 'card sidetask' }, h('div', { class: 'ct' }, h('small', null, 'Suggested side task'), h('span', null, String(title))),
+		...String(why).split(/\n{2,}/).map((p) => h('p', null, p)),
+		h('details', null, h('summary', null, 'What the new chat is told'), h('div', { class: 'stp' }, String(prompt))),
+		h('div', { class: 'row', hidden: true }, h('button', { class: 'btn sm go', type: 'button', onclick: (e) => act(e, 'start') }, 'Start'), h('button', { class: 'btn sm', type: 'button', onclick: (e) => act(e, 'dismiss') }, 'Dismiss')),
+		h('p', { class: 'sts', role: 'status' }));
+}
+const TASK_WORDS = { starting: 'Starting…', dismissed: 'Dismissed', withdrawn: 'Withdrawn: it no longer applies' };
+function paintTask(card, st) {
+	if (!st) return; // the chat's status is not here yet: the next one paints it
+	const t = (st.sideTasks || []).find((x) => x.id === card.dataset.task), state = t?.state || 'gone', sig = JSON.stringify(t || state);
+	if (card._sig === sig) return; card._sig = sig; card._chat = st.id;
+	const row = card.querySelector('.row'); row.hidden = state !== 'open'; for (const b of row.querySelectorAll('button')) b.disabled = false;
+	card.classList.toggle('closed', !['open', 'starting'].includes(state));
+	card.querySelector('.sts').replaceChildren(...(state === 'started' ? (UUID.test(t.chat || '') ? ['Started → ', h('a', { href: `#/s/${t.chat}` }, 'open its chat')] : [t.note || 'It is on the task board.'])
+		: [state === 'open' ? t.note || '' : TASK_WORDS[state] || 'No longer open here']));
+}
+export function paintSideTasks(st, root = document) { for (const c of root.querySelectorAll('.card.sidetask[data-task]')) paintTask(c, st); }
 // the chat header's link back to the chat whose work this one carries on (lib/handoff.mjs; st.handedFrom)
 export function handChip(from) {
 	if (!UUID.test(from?.id || '')) return null;
