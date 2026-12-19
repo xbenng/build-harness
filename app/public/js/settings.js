@@ -6,7 +6,7 @@
 // written through `st` (accessors defined in app.js), never copied.
 import { keepAudioPref, insightsPref } from '/js/meeting-audio.js'; import { initWallPower, powerRatePref } from '/js/wallpower.js';
 import { h, $, api, ago, trunc, toast, fail, lsGet, lsSet, SITE } from '/js/core.js';
-import { MSG_STYLES, setMsgStyle } from '/js/theme.js';
+import { MSG_STYLES, setMsgStyle, TEXT_SIZES, setTextSize } from '/js/theme.js';
 import { askConfirm } from '/js/confirm.js'; import { enablePush as signUp, pushSub, swReady, canPush, LEVEL_NAMES, LEVEL_DESC, nativePushBox, pushTestBox, pushLogBox, isAndroid, isMacApp, isWinApp } from '/js/notices.js';
 import { settingsGroups } from '/js/settings-groups.js';
 import { sharedPromptBox } from '/js/settings-prompts.js'; import { icon } from '/js/icons.js'; import { newFolderPref } from '/js/folder-pick.js'; import { apiPolicy } from '/js/apicost.js';
@@ -39,6 +39,12 @@ function acctColorBox() {
 			h('div', { class: 'accbox sm', role: 'radiogroup', 'aria-label': `Colour for ${a}` }, ...ACCENTS.map(([v, name]) => h('button', { class: 'accsw' + (cur === v ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(cur === v), title: v ? name : 'Accent colour', 'aria-label': v ? name : 'Accent colour', style: `--sw:${v || 'var(--accent-base)'}`, onclick: () => pick(a, v) })), any));
 	}));
 	paint(); return box;
+}
+function textSizeBox() { // the whole page larger or smaller (theme.js setTextSize): for a high-density screen at a "more space" setting
+	let cur = Number(localStorage.getItem('textSize')) || 100;
+	const row = h('div', { class: 'msgstyle', role: 'radiogroup', 'aria-label': 'Text size' });
+	const paint = () => row.replaceChildren(...TEXT_SIZES.map((p) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(p === cur), class: 'btn btn-chip' + (p === cur ? ' on' : ''), onclick: () => { cur = setTextSize(p); paint(); } }, `${p}%`)));
+	paint(); return h('div', null, row, h('div', { class: 'sub' }, 'Scales the whole page. Desktops, the terminal and the map behind chats keep their own size.'));
 }
 function fontBox() {
 	const note = h('div', { class: 'fontnote' }, st.FONT ? `Using ${st.FONT.family}.` : 'Using the theme\u2019s own font.');
@@ -547,6 +553,7 @@ async function appSettingsSheet(o) {
 		group('look', 'Look', true,
 			sec('accent', h('h3', null, 'Accent colour (this browser)'), accentBox()),
 			S.accounts.length > 1 && sec('profile-colours', h('h3', null, 'Profile colours (all browsers)'), acctColorBox()),
+			sec('text-size', h('h3', null, 'Text size (this browser)'), textSizeBox()),
 			sec('font', h('h3', null, 'Font (this browser)'), fontBox()),
 			sec('messages', h('h3', null, 'Your messages (this browser)'), msgStyleBox()),
 			sec('marks', h('h3', null, 'Sidebar marks (this browser)'), markFxBox()),
