@@ -7,7 +7,7 @@
 import { $, h, api, ago, trunc, toast, fail, splitJobHits, jobHitsLine } from '/js/core.js'; import { initSidebarJump } from '/js/sidebar-jump.js'; import { kl } from '/js/keys.js';
 import { payerMark, apiBit } from '/js/apicost.js';
 import { initRowDrag } from '/js/row-drag.js'; import { initRowMenuKey } from '/js/row-menu-key.js'; import { initMoveChat, moveWord } from '/js/move-chat.js';
-import { rowParts } from '/js/row-parts.js'; import { iconSvg } from '/js/icons.js'; import { inlineMd } from '/js/inline-md.js'; import { initPinnedProjects } from '/js/pinned-projects.js'; import { initSidebarDrag } from '/js/sidebar-drag.js'; import { initCalmOrder } from '/js/calm-order.js'; import { initRowWheel } from '/js/row-wheel.js'; import { initFoldMotion, foldChev } from '/js/fold-motion.js'; import { initSections } from '/js/sections.js'; import { wakeBit, wakeSig, wakeMenuItem } from '/js/wake-marks.js';
+import { rowParts, machineTag, machineSig } from '/js/row-parts.js'; import { iconSvg } from '/js/icons.js'; import { inlineMd } from '/js/inline-md.js'; import { initPinnedProjects } from '/js/pinned-projects.js'; import { initSidebarDrag } from '/js/sidebar-drag.js'; import { initCalmOrder } from '/js/calm-order.js'; import { initRowWheel } from '/js/row-wheel.js'; import { initFoldMotion, foldChev } from '/js/fold-motion.js'; import { initSections } from '/js/sections.js'; import { wakeBit, wakeSig, wakeMenuItem } from '/js/wake-marks.js';
 import { MARKS, IDENT_HUES, identicon, identHue, identHash, identCells, identUrl, identColor, hexHue, hslHex, noteMark, headIdent, folderColor, folderIdent } from '/js/marks.js';
 export function initSidebar(ctx) {
 const { app, S, $app, $input, POPOUT, wide, fine, acctStyle, acctTag, chatAccent, closeSheet, keyList, go, openViewer, loadSessions, pfObserver, pfTop, popOut, popTarget, prefetch, syncDrawer, setShowJobs, convoOn, convoMark, renameSheet, renameChat, bdFocusBack, setStatus, setPinnedProjects, openSheet } = ctx; const FM = initFoldMotion(); // js/fold-motion.js: a fold toggled by a click opens and shuts with the Cascade
@@ -317,7 +317,7 @@ let ROWS = new Map(); // session id -> { sig, el } of the rows drawn last time
 function rowFor(s, used, force, cls = '', title = s.title) {
 	const hit = PV.get(s.id);
 	// everything sessionRow draws from the data, except the preview text: pvFlush writes that into the live element
-	const sig = [title, s.app, s.mark ? (s.mark.seed || '') + '/' + (s.mark.hue ?? '') : '', s.state, s.pinned, s.last, s.project, s.account, s.bg, s.queued, s.queuedWhy, s.pendingMove ? s.pendingMove.project + '/' + s.pendingMove.account : '', convoOn(s), s.meeting, s.payer, s.payerKind, s.archivedRow, s.preview, s.hit ? s.hit.at + ':' + s.hit.len + s.hit.text : '', S.accounts.length > 1, S.defaultAccount, fine, s.job || '', cls, s.inSect, wakeSig(s)].join('\x1f');
+	const sig = [title, s.app, s.mark ? (s.mark.seed || '') + '/' + (s.mark.hue ?? '') : '', s.state, s.pinned, s.last, s.project, s.account, s.bg, s.queued, s.queuedWhy, s.pendingMove ? s.pendingMove.project + '/' + s.pendingMove.account : '', convoOn(s), s.meeting, s.payer, s.payerKind, s.archivedRow, s.preview, s.hit ? s.hit.at + ':' + s.hit.len + s.hit.text : '', S.accounts.length > 1, S.defaultAccount, fine, s.job || '', cls, s.inSect, wakeSig(s), machineSig(s)].join('\x1f');
 	const old = force ? null : ROWS.get(s.id);
 	let el;
 	if (old && old.sig === sig) {
@@ -604,11 +604,11 @@ function queuedWord(s) {
 }
 function sessionRow(s, title = s.title) {
 	const fc = folderColor(s.project || 'Home'); // the folder's colour: a glow and a bottom/left edge on the identicon, and the folder tag
-	const row = h('button', { class: 'srow', type: 'button', 'data-id': s.id },
+	const row = h('button', { class: 'srow' + (s.offline ? ' moff' : ''), type: 'button', 'data-id': s.id },
 		folderIdent(identicon(s.id, 'mark' in s ? s.mark : undefined), fc),
 		h('div', { class: 'l1' }, h('span', { class: 'dot ' + s.state }), h('span', { class: 'name' }, inlineMd((s.app ? '📱 ' : '') + title)), convoOn(s) ? convoMark() : null, s.meeting ? meetMark() : null, payerMark(s)),
 		previewLine(s),
-		h('div', { class: 'l3' }, s.archivedRow ? h('span', { class: 'tag archtag' }, 'archived') : null, s.job ? h('span', { class: 'tag jobtag', title: 'A scheduled job run: ' + s.job }, '⏱ job') : null, s.machine ? h('span', { class: 'tag machtag' + (s.offline ? ' off' : ''), title: `Runs on ${s.machineName || s.machine}${s.offline ? ' (offline now)' : ''}` }, s.machineName || s.machine, s.offline ? ' · offline' : '') : null, whereTag(s, fc),
+		h('div', { class: 'l3' }, s.archivedRow ? h('span', { class: 'tag archtag' }, 'archived') : null, s.job ? h('span', { class: 'tag jobtag', title: 'A scheduled job run: ' + s.job }, '⏱ job') : null, machineTag(s), whereTag(s, fc),
 			[s.state === 'running' ? 'working' : null, apiBit(s), s.state === 'requires_action' || s.asks ? 'waiting for you' : null, s.bg ? `${s.bg} in background` : null, queuedWord(s), moveWord(s)].filter(Boolean).map((t) => h('span', { class: 'bit' + (t === 'waiting for you' || / not sent$/.test(t) ? ' attn' : '') }, t)), wakeBit(s.wakeList), timeSlot(s))); // wakeBit: the clock of a chat with wake-ups waiting, last and muted (js/wake-marks.js, 2026-12-11) // the time ends the chip line, at the row's bottom right (2026-12-04)
 	rowMarks(row, s); row.querySelector('.dot').setAttribute('role', 'img');
 	// Phone gestures: a swipe RIGHT arms the row, a second one archives it (Ben, 2026-11-16); a press and hold opens the row's

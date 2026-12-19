@@ -28,7 +28,7 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	const remotes = chat.paired = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount, profiles }); // profiles(): [{ name, email }], to match machines' accounts
 	machines.onMux = (mux, id) => { mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s))); remotes.get(id)?.onLink(mux); if (updater) setTimeout(() => void updater.onLink(id), 2000); }; // after the link settles: its agent onto this server's code (lib/agent-update.mjs)
 	const updater = cfg.autoUpdate ? (chat.agentUpdater = new AgentUpdater({ remotes: () => remotes })) : null;
-	machines.on('presence', ({ id, online } = {}) => { chat.pingFeed?.(); if (online) reloadMissing(chat, id); });
+	machines.on('presence', ({ id, online } = {}) => { chat.listCache = chat.listing = null; chat.pingFeed?.(); /* the pages refetch at once: not the list from before the change */ if (online) reloadMissing(chat, id); });
 	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });
 	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
