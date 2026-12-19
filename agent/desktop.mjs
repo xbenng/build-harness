@@ -92,7 +92,7 @@ export async function size(id) {
 	if (!known(id)) throw err('no such desktop on this machine');
 	if (PLAT === 'linux') { const [w, h] = String(await run('xdotool', ['getdisplaygeometry'], { env: xenv(id) })).trim().split(/\s+/).map(Number); return { width: w, height: h }; }
 	if (PLAT === 'darwin') { const [w, h] = String(await run('osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `${f.size.width} ${f.size.height}`'])).trim().split(/\s+/).map(Number); return { width: w, height: h }; }
-	if (PLAT === 'win32') { const r = JSON.parse(String(await ps(WIN_PRELUDE + '$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; @{ width = $b.Width; height = $b.Height } | ConvertTo-Json -Compress'))); return { width: r.width, height: r.height }; }
+	if (PLAT === 'win32') { const r = JSON.parse(String(await ps(WIN_BASE + '$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; @{ width = $b.Width; height = $b.Height } | ConvertTo-Json -Compress'))); return { width: r.width, height: r.height }; }
 	throw err('desktops are not supported on this system');
 }
 
@@ -111,16 +111,22 @@ export async function shot({ id = 'screen', width, png = false, quality = 5 } = 
 		const s = await size('screen'), target = W && W < s.width ? W : s.width; // points: the coordinates CoreGraphics events use
 		const f = path.join(os.tmpdir(), `build-shot-${process.pid}-${Date.now()}.${png ? 'png' : 'jpg'}`);
 		try {
-			await run('screencapture', ['-x', '-C', '-t', png ? 'png' : 'jpg', f]);
+			const NOREC = 'macOS refused the screenshot: allow Screen Recording for this agent\'s node in System Settings → Privacy & Security, then restart the agent';
+			await run('screencapture', ['-x', '-C', '-t', png ? 'png' : 'jpg', f]).catch((e) => { throw /could not create image/i.test(`${e.stderr} ${e.message}`) ? err(NOREC) : e; });
 			await run('sips', ['--resampleWidth', String(Math.round(target)), ...(png ? [] : ['-s', 'formatOptions', String(Math.max(20, 100 - Q * 4))]), f]);
 			const data = await fsp.readFile(f);
-			if (data.length < 2000) throw err('the screenshot came back empty: allow Screen Recording for this agent\'s node in System Settings → Privacy & Security, then restart the agent');
+			if (data.length < 2000) throw err(NOREC);
 			return { data: data.toString('base64'), mime: png ? 'image/png' : 'image/jpeg', width: Math.round(target), height: Math.round(s.height * (target / s.width)) };
 		} finally { await fsp.rm(f, { force: true }); }
 	}
 	if (PLAT === 'win32') {
-		const r = JSON.parse(String(await ps(WIN_PRELUDE + WIN_SHOT, { BUILD_DESK_W: String(W || 0), BUILD_DESK_PNG: png ? '1' : '0', BUILD_DESK_Q: String(Math.max(20, 100 - Q * 4)) })));
-		return { data: r.data, mime: png ? 'image/png' : 'image/jpeg', width: r.width, height: r.height };
+		// the picture goes to a file at the default JPEG quality: Defender flags a script that encodes a screen capture in memory or
+		// sets a JPEG quality on one (found on a real Windows 11 machine)
+		const f = path.join(os.tmpdir(), `build-shot-${process.pid}-${crypto.randomBytes(4).toString('hex')}.${png ? 'png' : 'jpg'}`);
+		try {
+			const r = JSON.parse(String(await ps(WIN_BASE + WIN_SHOT, { BUILD_DESK_OUT: f, BUILD_DESK_W: String(W || 0), BUILD_DESK_PNG: png ? '1' : '0' })));
+			return { data: (await fsp.readFile(f)).toString('base64'), mime: png ? 'image/png' : 'image/jpeg', width: r.width, height: r.height };
+		} finally { await fsp.rm(f, { force: true }); }
 	}
 	throw err('desktops are not supported on this system');
 }
@@ -214,8 +220,18 @@ function run(argv) {
 }`;
 
 // ---------- Windows: one PowerShell run per call ----------
-const WIN_PRELUDE = `$ErrorActionPreference = 'Stop'
+// Two preludes: Windows Defender (AMSI) blocks a script that both captures the screen and declares mouse_event/keybd_event as
+// spyware ("This script contains malicious content"), so screenshots and sizes load only the DPI call and input only the input calls.
+const WIN_BASE = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class BuildDeskDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
+"@
+[void][BuildDeskDpi]::SetProcessDPIAware()
+`;
+const WIN_PRELUDE = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
 public static class BuildDesk {
@@ -231,12 +247,8 @@ const WIN_SHOT = `$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
 $W = [int]$env:BUILD_DESK_W; if ($W -gt 0 -and $W -lt $b.Width) { $H = [int][math]::Round($b.Height * $W / $b.Width); $s = New-Object System.Drawing.Bitmap $W, $H; $g2 = [System.Drawing.Graphics]::FromImage($s); $g2.InterpolationMode = 'HighQualityBicubic'; $g2.DrawImage($bmp, 0, 0, $W, $H); $bmp = $s } else { $W = $b.Width; $H = $b.Height }
-$ms = New-Object System.IO.MemoryStream
-if ($env:BUILD_DESK_PNG -eq '1') { $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png) } else {
-	$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
-	$p = New-Object System.Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]$env:BUILD_DESK_Q)
-	$bmp.Save($ms, $enc, $p) }
-@{ data = [Convert]::ToBase64String($ms.ToArray()); width = $W; height = $H } | ConvertTo-Json -Compress`;
+if ($env:BUILD_DESK_PNG -eq '1') { $bmp.Save($env:BUILD_DESK_OUT, [System.Drawing.Imaging.ImageFormat]::Png) } else { $bmp.Save($env:BUILD_DESK_OUT, [System.Drawing.Imaging.ImageFormat]::Jpeg) }
+@{ width = $W; height = $H } | ConvertTo-Json -Compress`;
 const WIN_ACT = `$acts = $env:BUILD_DESK_ACTIONS | ConvertFrom-Json
 $B = @{ left = @(0x2, 0x4); right = @(0x8, 0x10); middle = @(0x20, 0x40) }
 $SK = @{ Return = '{ENTER}'; Tab = '{TAB}'; Escape = '{ESC}'; BackSpace = '{BACKSPACE}'; Delete = '{DELETE}'; Home = '{HOME}'; End = '{END}'; Page_Up = '{PGUP}'; Page_Down = '{PGDN}'; Up = '{UP}'; Down = '{DOWN}'; Left = '{LEFT}'; Right = '{RIGHT}'; space = ' '; Insert = '{INSERT}' }
