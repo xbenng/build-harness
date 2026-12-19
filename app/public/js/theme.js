@@ -16,7 +16,10 @@ export function setMsgStyle(v) {
 export const TEXT_SIZES = [90, 100, 110, 125, 140, 160];
 export function setTextSize(pct) {
 	const v = TEXT_SIZES.includes(Number(pct)) ? Number(pct) : 100, root = document.documentElement;
-	if (v === 100) root.style.removeProperty('zoom'); else root.style.zoom = String(v / 100);
+	// framed pages are zoomed back to 100% (--tzinv, app.css html.tz iframe): zoomed with the page, the Desktop viewer fitted the
+	// picture to the wrong size and cropped it (Thomas at 110%, 2026-12-19), as Safari's own page zoom did to the map behind chats
+	if (v === 100) { root.style.removeProperty('zoom'); root.style.removeProperty('--tzinv'); root.classList.remove('tz'); }
+	else { root.style.zoom = String(v / 100); root.style.setProperty('--tzinv', String(100 / v)); root.classList.add('tz'); }
 	try { if (v === 100) localStorage.removeItem('textSize'); else localStorage.setItem('textSize', String(v)); } catch {}
 	return v;
 }
