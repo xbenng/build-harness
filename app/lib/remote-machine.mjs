@@ -388,7 +388,7 @@ export class RemoteMachine {
 	async put(sessionId, name, buf) { return (await this.call('upload.put', { session: sessionId, name, data: Buffer.from(buf).toString('base64') }, { timeoutMs: 120_000 })).path; }
 }
 
-// The paired machines as Machines, for ChatManager.remotes: get(id) answers null for an id that is not (or no longer) paired.
+// The paired machines as Machines, for ChatManager.paired: get(id) answers null for an id that is not (or no longer) paired.
 // profiles(): build's profiles and the account each is signed in to, [{ name, email }] (server.mjs: each profile's `claude auth status`)
 export class RemoteMachines {
 	constructor({ machines, cacheRoot, inAccount, profiles = async () => [] }) {

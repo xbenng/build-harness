@@ -19,7 +19,7 @@ import { readTail, taskSummary } from '../lib/task-summary.mjs';
 
 // a new chat on a paired machine (docs/dev/remote-machines.md): the folder is that machine's own path, and it must exist there
 async function createRemote(chat, b, res) {
-	const m = chat.remotes?.get(String(b.machine));
+	const m = chat.paired?.get(String(b.machine));
 	if (!m) throw new HttpError(404, 'no such machine');
 	const cwd = String(b.cwd ?? '').trim();
 	if (!cwd) throw new HttpError(400, 'a folder on that machine is needed');

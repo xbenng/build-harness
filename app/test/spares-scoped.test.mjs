@@ -245,7 +245,7 @@ test('review fixes: the stored pick outranks the process being replaced; a Fable
 function remoteSetup(opts, { payKey = null } = {}) {
 	const t = setup(opts);
 	t.v.machine = 'lab-pc-1a2b3c'; t.v.payKey = payKey;
-	t.mgr.remotes = new Map([['lab-pc-1a2b3c', { id: 'lab-pc-1a2b3c', label: 'Lab PC', online: true }]]);
+	t.mgr.paired = new Map([['lab-pc-1a2b3c', { id: 'lab-pc-1a2b3c', label: 'Lab PC', online: true }]]);
 	t.v.live = t.proc(payKey || 'work');
 	const wakes = []; t.mgr.wakes = { waiting: () => [], cancel() {}, create: async (_id, w) => { wakes.push(w); return w; } };
 	return { ...t, wakes };

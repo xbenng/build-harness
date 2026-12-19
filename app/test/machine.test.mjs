@@ -40,7 +40,7 @@ test('ChatManager: views pick their machine from the store; unknown machines are
 	const far = await mgr.create({ cwd: '/home/lab/proj', machine: 'lab-pc-123456' });
 	assert.equal(store.session(far.id).machine, 'lab-pc-123456');
 	assert.ok(mgr.machineOf(far) instanceof MissingMachine);
-	mgr.remotes = new Map([['lab-pc-123456', { id: 'lab-pc-123456', sdk: async () => 'remote answer' }]]);
+	mgr.paired = new Map([['lab-pc-123456', { id: 'lab-pc-123456', sdk: async () => 'remote answer' }]]);
 	assert.equal(await mgr.sdk(far, () => 'local answer'), 'remote answer');
 	await fsp.rm(d, { recursive: true, force: true });
 });

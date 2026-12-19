@@ -51,10 +51,11 @@ async function world({ handle, procOpts = {}, profiles } = {}) {
 	const env = { MESH_RELAY: url, MESH_DIR: path.join(root, 'server') };
 	const id = await ensureIdentity(path.join(root, 'server', 'identity.json'));
 	relay.addOwner(id.pub);
-	const chat = {};
+	const rdp = { rdp: true }, chat = { remotes: rdp }; // server.mjs's RDP/VNC computers (lib/remoteconnect.mjs) live on chat.remotes: never replaced
 	let mesh = null; // handle(req, res, mesh): server.mjs's handler runs the door's gate first; a test handler does the same through `mesh`
 	mesh = wireMachines({ DATA: path.join(root, 'data'), chat, inAccount, handle: (req, res) => (handle ? handle(req, res, mesh) : (res.writeHead(200), res.end('ok'))), http, who: { ip: 'ctl-socket', ok: true, local: true, ctl: true }, env, profiles });
 	await mesh.ready;
+	assert.equal(chat.remotes, rdp, 'the paired machines do not replace the RDP/VNC computers'); assert.ok(chat.paired);
 	await until(() => mesh.machines.info().connected, 5000, 'relay');
 	const machines = mesh.machines;
 	const p = await machines.startPairing();
@@ -66,7 +67,7 @@ async function world({ handle, procOpts = {}, profiles } = {}) {
 	resetProcs();
 	const loop = (await AgentLoop.open(agentDir, { serve: (mux) => serve(mux, { dir: agentDir, bin, claudeDir, procOpts }), minBackoffMs: 20, maxBackoffMs: 200 })).start();
 	await until(() => machines.online.has(st.machine), 5000, 'agent online');
-	const m = chat.remotes.get(st.machine);
+	const m = chat.paired.get(st.machine);
 	const done = async () => { loop.stop(); resetProcs(); machines.stop(); srv.closeAllConnections?.(); srv.close(); await fsp.rm(root, { recursive: true, force: true }); };
 	return { root, relay, machines, m, st, loop, claudeDir, work, chat, bin, done };
 }
@@ -191,21 +192,21 @@ test('the chat list shows a machine\'s chats from the ends of their transcripts,
 		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'list me', cwd) + botLine('a1', 'u1', big, cwd) + botLine('a2', 'a1', 'the end', cwd));
 		const calls = [];
 		const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { calls.push(method); return orig(method, p, o); };
-		let rows = await w.chat.remotes.rows('personal');
+		let rows = await w.chat.paired.rows('personal');
 		assert.equal(rows.length, 1);
 		assert.equal(rows[0].sessionId, SID); assert.equal(rows[0].machine, w.st.machine); assert.equal(rows[0].firstPrompt, 'list me');
 		assert.equal(rows[0].cwd, cwd); assert.equal(rows[0].account, 'personal');
 		assert.ok(!calls.includes('session.read'), 'listing reads only the ends');
 		calls.length = 0;
-		rows = await w.chat.remotes.rows('personal');
+		rows = await w.chat.paired.rows('personal');
 		assert.deepEqual(calls, ['sessions.files'], 'nothing changed: nothing fetched');
 		await fsp.appendFile(path.join(folder, `${SID}.jsonl`), userLine('u2', 'a2', 'again', cwd));
 		calls.length = 0;
-		rows = await w.chat.remotes.rows('personal');
+		rows = await w.chat.paired.rows('personal');
 		assert.deepEqual(calls, ['sessions.files', 'session.ends']);
 		w.loop.stop();
 		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
-		rows = await w.chat.remotes.rows('personal');
+		rows = await w.chat.paired.rows('personal');
 		assert.equal(rows.length, 1); assert.equal(rows[0].offline, true);
 	} finally { await w.done(); }
 });
@@ -221,7 +222,7 @@ test('ChatManager lists a remote chat with its machine and opens its history fro
 		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'from the lab', cwd) + botLine('a1', 'u1', 'hello from the lab', cwd));
 		const store = new Store(path.join(w.root, 'meta.json'));
 		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
-		mgr.remotes = w.chat.remotes;
+		mgr.paired = w.chat.paired;
 		const rows = await mgr.list({});
 		const row = rows.find((r) => r.id === SID);
 		assert.ok(row, 'the remote chat is listed');
@@ -306,7 +307,7 @@ test('a rewind to the first message sets the transcript aside on the machine; Mo
 		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'q', cwd) + botLine('a1', 'u1', 'a', cwd));
 		const store = new Store(path.join(w.root, 'meta.json'));
 		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
-		mgr.remotes = w.chat.remotes;
+		mgr.paired = w.chat.paired;
 		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
 		const v = await mgr.view(SID);
 		await assert.rejects(mgr.move(v, { cwd: '/home/lab/other' }), (e) => e.status === 409 && /another machine cannot be moved/.test(e.message));
@@ -327,7 +328,7 @@ test('a fork of a remote chat is a chat on the same machine, its transcript writ
 		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'q', cwd) + botLine('a1', 'u1', 'a', cwd));
 		const store = new Store(path.join(w.root, 'meta.json'));
 		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
-		mgr.remotes = w.chat.remotes;
+		mgr.paired = w.chat.paired;
 		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
 		const id = (await mgr.fork(await mgr.view(SID))).id;
 		assert.equal(store.session(id).machine, w.st.machine, 'the fork keeps its machine');
@@ -410,9 +411,9 @@ test('a machine is matched to the profile signed in to the same account; a chat 
 		w.m.forgetAccount(); // as a sign-in through build does
 		await w.m.checkCwd(w.work, view);
 		assert.equal(view.account, 'work'); assert.equal(view.payKey, null); assert.equal(w.m.foreignAccount, null);
-		const rowsAs = (await w.chat.remotes.rows('personal')).every((r) => r.account === 'work');
+		const rowsAs = (await w.chat.paired.rows('personal')).every((r) => r.account === 'work');
 		assert.ok(rowsAs, 'its chats are listed under the work profile');
-		w.chat.remotes.known = { at: Date.now(), list: [{ name: 'personal', email: 'me@example.com' }] }; w.m.forgetAccount();
+		w.chat.paired.known = { at: Date.now(), list: [{ name: 'personal', email: 'me@example.com' }] }; w.m.forgetAccount();
 		const v2 = { id: SID, account: 'personal', machine: w.st.machine };
 		await w.m.checkCwd(w.work, v2);
 		assert.equal(v2.account, 'personal', 'no profile uses that account: the chat keeps its profile'); assert.equal(v2.payKey, 'account:lab@example.com');

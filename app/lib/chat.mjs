@@ -917,7 +917,7 @@ export class ChatManager {
 		this.store = store; this.dataDir = dataDir; this.hues = new HueBag(store); // a new chat's colour (lib/marks.mjs)
 		this.prompts = new Prompts(dataDir); // the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
 		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); // spare logins that pay when a chat's own login hits a usage limit
-		this.views = new Map(); this.local = new LocalMachine({ inAccount }); this.remotes = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
+		this.views = new Map(); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
 		// SESSION_INDEX=0 goes back to the SDK's listSessions on every refresh (test/session-index-compare.mjs shows the two agree)
 		// onFound: a chat with no folder in its first 64 KB was read further in the background (lib/cwd-scan.mjs)
 		this.index = process.env.SESSION_INDEX === '0' ? null : new SessionIndex({ configDir: (name) => acctDir(name) || path.join(HOME, '.claude'), infoFor: (_a, id) => getSessionInfo(id), onFound: () => { this.listCache = this.listing = null; this.pingFeed(); } }); this.hostHistory = hostHistoryFrom(path.join(acctDir(DEFAULT_ACCOUNT) || path.join(HOME, '.claude'), 'projects')).start(hostHistoryConfig().scanMs); // a Windows host's Claude Code history, linked into the first profile's projects (lib/host-history.mjs; off unless configured)
@@ -1137,8 +1137,8 @@ export class ChatManager {
 		return this.prompts.compose(live.promptKind, this.store.session(v.id) || {}, { convo: live.promptConvo }) !== live.promptText;
 	}
 	failover(v, live) { return failover(this, v, live); } // lib/failover.mjs
-	// the computer a chat runs on (lib/machine.mjs): this one, or a paired machine (this.remotes: lib/remote-machine.mjs, set by server.mjs); sdk(): an SDK transcript reader run against it
-	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.remotes?.get(v.machine) || new MissingMachine(v.machine); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
+	// the computer a chat runs on (lib/machine.mjs): this one, or a paired machine (this.paired: lib/remote-machine.mjs, set by server.mjs); sdk(): an SDK transcript reader run against it
+	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.paired?.get(v.machine) || new MissingMachine(v.machine); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
 
 	async wake(v, { resumeAt } = {}) {
 		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
@@ -1814,7 +1814,7 @@ export class ChatManager {
 		if (this.listing) return this.listing; // (an invalidation drops it, so a scan that began before a rename is not shared after it)
 		const run = (async () => {
 			const list = [];
-			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.remotes?.rows) { const here = new Set(list.map((x) => x.sessionId)); for (const s of await this.remotes.rows(DEFAULT_ACCOUNT).catch(() => [])) if (!here.has(s.sessionId)) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); } // paired machines' chats, `machine` on each (lib/remote-machine.mjs); a session this computer also has stays this computer's // qtFlat: a Quick thought's title is his words, not its wrapper
+			for (const a of ACCOUNTS) for (const s of await (this.index ? this.index.rows(a.name, (fn) => inAccount(a.name, fn)) : inAccount(a.name, () => listSessions())).catch(() => [])) list.push({ ...s, ...(s.cwd ? { cwd: mapCwd(s.cwd) } : {}), ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}), account: a.name }); if (this.paired?.rows) { const here = new Set(list.map((x) => x.sessionId)); for (const s of await this.paired.rows(DEFAULT_ACCOUNT).catch(() => [])) if (!here.has(s.sessionId)) list.push({ ...s, ...(s.firstPrompt || s.summary ? { firstPrompt: qtFlat(s.firstPrompt), summary: qtFlat(s.summary) } : {}) }); } // paired machines' chats, `machine` on each (lib/remote-machine.mjs); a session this computer also has stays this computer's // qtFlat: a Quick thought's title is his words, not its wrapper
 			if (this.listing === run) this.listCache = { at: Date.now(), list };
 			return list;
 		})().finally(() => { if (this.listing === run) this.listing = null; });
