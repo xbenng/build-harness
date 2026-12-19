@@ -98,8 +98,7 @@ After=network-online.target
 ExecStart=$NODE $PREFIX/app/agent/build-agent.mjs run
 Restart=on-failure
 RestartSec=5
-# exit 3 = this machine was removed from its build server: stay stopped
-RestartPreventExitStatus=3
+# a machine removed from its build server exits 0, so it stays stopped
 
 [Install]
 WantedBy=default.target

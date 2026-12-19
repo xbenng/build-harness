@@ -46,10 +46,17 @@ X25519MLKEM768 in Caddy); it is defence in depth only, since the channel above d
 
 - **Keys.** The build server and each agent have an ML-DSA-65 identity key (generated on first run, mode 600 or the Windows
   user-only ACL, never leaves the box).
-- **Pairing** (`build-agent pair https://relay.example.com`): the agent connects as *pending* and prints an 8-character code
-  plus its key fingerprint. In build, Settings → Machines → Add a machine, the user types the code; build shows the fingerprint
-  to compare, then signs a **machine certificate** (agent public key, machine id, name, expiry none, server key id) and sends it
-  with the server's public key. The agent pins that server key. Pending agents expire after 10 minutes and are rate-limited.
+- **Pairing.** In build, Settings → Machines → Add a machine asks for the machine's name, then makes a one-time **pairing key**
+  (the server key id + a 16-byte token; 10 minutes) and shows it inside ready-to-paste commands: with `MESH_AGENT_URL` set, a
+  one-liner for Linux/macOS and one for Windows PowerShell that download the bundle into a temp folder and run the installer
+  (which pairs and sets up the login service; the Windows one installs Node LTS with winget first if none is found), plus the bare
+  `build-agent pair --relay … --key … --name …`. The name is limited to letters, digits, space and `._()-` so it sits inside
+  single quotes in both shells. The agent sends the relay only the token's tag and an HMAC proving it holds the token; build
+  checks it, signs a **machine certificate** (agent public key, machine id, the name chosen in build, server key id) and sends it
+  with the server's public key. The agent checks that key against the key id in the pairing key, pins it, and prints its
+  fingerprint to compare with Settings → Machines.
+- **Removal.** Removing a machine revokes it at the relay; its agent logs why and exits 0, so systemd (`Restart=on-failure`),
+  launchd (`KeepAlive SuccessfulExit=false`) and the Windows task (restart on failure) all leave it stopped.
 - **Relay admission.** The relay is configured with the server public key(s) it serves (`RELAY_OWNERS`, set by
   `build-relay add-owner <key>`, printed by build). It admits a server that proves possession of an owner key (signed challenge)
   and an agent that presents a certificate signed by an owner key plus a signed challenge. Anyone else gets only the pending

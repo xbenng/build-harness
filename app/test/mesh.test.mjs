@@ -9,7 +9,7 @@ import { EventEmitter, once } from 'node:events';
 import * as keys from '../lib/mesh/keys.mjs';
 import { initiate, respond, linkPair } from '../lib/mesh/channel.mjs';
 import { Mux } from '../lib/mesh/mux.mjs';
-import { Machines } from '../lib/machines.mjs';
+import { Machines, pairCommands } from '../lib/machines.mjs';
 import { Relay } from '../../relay/build-relay.mjs';
 import { pair, AgentLoop, readState } from '../../agent/agent.mjs';
 
@@ -177,7 +177,8 @@ test('end to end: pair a machine, see it online, call it over the channel, then 
 	let loop;
 	try {
 		const p = await w.machines.startPairing();
-		assert.match(p.command, /^build-agent pair --relay http:\/\/127\.0\.0\.1:\d+ --key [A-Za-z0-9_-]{86}$/);
+		assert.match(p.command, /^build-agent pair --relay 'http:\/\/127\.0\.0\.1:\d+' --key '[A-Za-z0-9_-]{86}'$/);
+		assert.deepEqual([p.commands.unix, p.commands.windows], ['', ''], 'no MESH_AGENT_URL: only the pair command');
 		let waited = false;
 		const st = await pair({ dir: w.agentDir, relay: w.url, pairingKey: p.key, name: 'Lab PC', platform: 'linux-x64', onWaiting: () => { waited = true; } });
 		assert.ok(waited); assert.match(st.machine, /^lab-pc-[0-9a-f]{6}$/);
@@ -205,6 +206,29 @@ test('end to end: pair a machine, see it online, call it over the channel, then 
 		const again = await AgentLoop.open(w.agentDir, { minBackoffMs: 20 });
 		const r = once(again.start(), 'revoked'); await r; again.stop();
 	} finally { loop?.stop(); await w.done(); }
+});
+
+test('pairing: the name chosen in build wins, goes into every command, and must be shell-safe', async () => {
+	const w = await world();
+	try {
+		await assert.rejects(w.machines.startPairing({ name: "Bob's PC" }), /machine name/);
+		await assert.rejects(w.machines.startPairing({ name: 'x; rm -rf ~' }), /machine name/);
+		await assert.rejects(w.machines.startPairing({ name: 'a'.repeat(65) }), /machine name/);
+		w.machines.agentUrl = 'https://example.com/build-agent.tar.gz';
+		const p = await w.machines.startPairing({ name: 'Lab PC (WSL)' });
+		assert.equal(p.name, 'Lab PC (WSL)');
+		for (const c of [p.commands.pair, p.commands.unix, p.commands.windows]) assert.ok(c.includes(`'${p.key}'`) && c.includes("'Lab PC (WSL)'") && c.includes(`'${w.url}'`), c);
+		assert.match(p.commands.unix, /^\(cd "\$\(mktemp -d\)" && curl -fsSL 'https:\/\/example\.com\/build-agent\.tar\.gz' .* && \.\/build-agent\/agent\/install\.sh --relay /);
+		assert.match(p.commands.windows, /winget install --id OpenJS\.NodeJS\.LTS .*install\.ps1" -Relay '.*' -Key '.*' -Name 'Lab PC \(WSL\)'; Remove-Item/);
+		const st = await pair({ dir: w.agentDir, relay: w.url, pairingKey: p.key, name: 'some-hostname', platform: 'linux-x64' });
+		assert.equal(st.name, 'Lab PC (WSL)', 'the agent keeps the name build gave it');
+		assert.deepEqual(w.machines.list().map((m) => m.name), ['Lab PC (WSL)']);
+	} finally { await w.done(); }
+});
+
+test('pairCommands: refuses to quote a value with a quote or newline', () => {
+	assert.throws(() => pairCommands({ relay: "https://x/'y", key: 'k' }), /cannot quote/);
+	assert.throws(() => pairCommands({ relay: 'https://x', key: 'k', agentUrl: 'https://a\nb' }), /cannot quote/);
 });
 
 test('end to end: pairing refuses a changed key and a forged proof of the token', async () => {

@@ -179,10 +179,14 @@ tools and Claude login; build shows it in the same list, with the machine's name
 1. **The relay** (a host with a public name and ports 80/443): `RELAY_DOMAIN=relay.example.com docker compose -f compose.relay.yaml up -d`.
 2. **build**: set `MESH_RELAY=https://relay.example.com` in `.env` and restart. Settings → Machines shows this server's key and the
    `build-relay add-owner …` line: run it on the relay host (`docker compose -f compose.relay.yaml exec relay node relay/build-relay.mjs add-owner …`), then restart the relay.
-3. **Each machine**: unpack the agent bundle (`scripts/agent-bundle.sh` makes `build-agent.tar.gz`) and, with the command Settings →
-   Machines → Add a machine gives you, run `./build-agent/agent/install.sh --relay … --key …` (Linux, macOS) or
-   `powershell -ExecutionPolicy Bypass -File .\build-agent\agent\install.ps1 -Relay … -Key …` (Windows; Node 24.7+ first:
-   `winget install OpenJS.NodeJS.LTS`). Claude Code must be installed and signed in on that machine.
+3. **The agent bundle**: put `build-agent.tar.gz` (`scripts/agent-bundle.sh` makes it) somewhere machines can download it, e.g. a
+   release asset, and set `MESH_AGENT_URL` to its URL.
+4. **Each machine**: Settings → Machines → Add a machine asks for a name, then gives a one-line command for Linux/macOS and one
+   for PowerShell on Windows, with the name and a one-time key filled in. Run it on that machine as the user the chats should run
+   as: it downloads the agent, pairs it and starts it at every login (systemd user service, launchd agent, or a scheduled task;
+   on Windows it installs Node with winget first if needed). Claude Code must be installed and signed in there. Without
+   `MESH_AGENT_URL` it gives only the `build-agent pair …` command, for a machine where you unpacked the bundle and ran
+   `agent/install.sh` / `agent\install.ps1` yourself. A machine you remove in build stops its agent for good.
 
 Then New chat on a machine (Settings → Machines) starts a chat in a folder there. Chats survive a dropped connection; the terminal and
 the file viewer of such a chat are on that machine. Not on another machine (yet): run_script, secret forms and the vault (they act on

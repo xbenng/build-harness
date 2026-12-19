@@ -13,8 +13,9 @@ export function machinesRoutes({ machines, remotes = () => null }) {
 			const m = machines();
 			return json(res, 200, m ? { ...m.info(), machines: m.list() } : { enabled: false, machines: [] });
 		}],
-		['POST', '/api/machines/pair', async ({ res }) => {
-			try { return json(res, 201, await on().startPairing()); } catch (e) { throw asHttp(e); }
+		['POST', '/api/machines/pair', async ({ req, res }) => {
+			const b = await body(req);
+			try { return json(res, 201, await on().startPairing({ name: typeof b.name === 'string' ? b.name.slice(0, 200) : '' })); } catch (e) { throw asHttp(e); }
 		}, { ctl: 'never' }],
 		// signing a machine in to Claude (lib/remote-machine.mjs login(); the same steps as Settings → Claude account for this server)
 		['GET', '/api/machines/:id/login', async ({ res, params }) => {

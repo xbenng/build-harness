@@ -16,10 +16,30 @@ export const PAIRING_MS = 15 * 60_000;
 const fail = (status, message, code = 'EMACHINE') => Object.assign(new Error(message), { status, code });
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'machine';
 
+// A name chosen in build: safe inside single quotes in both bash and PowerShell, so the commands need no escaping.
+export const MACHINE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,63}$/;
+const q = (v) => { if (/['\r\n]/.test(v)) throw fail(500, `cannot quote ${JSON.stringify(v)} for a shell`); return `'${v}'`; };
+// The commands Add a machine shows: pair (an agent already installed), and with agentUrl a one-line download + install + start for
+// Linux/macOS and for Windows (installs Node LTS with winget first if no Node is found). Each unpacks in a fresh temp folder.
+export function pairCommands({ relay, key, name = '', agentUrl = '' }) {
+	const pair = `build-agent pair --relay ${q(relay)} --key ${q(key)}${name ? ` --name ${q(name)}` : ''}`;
+	if (!agentUrl) return { pair, unix: '', windows: '' };
+	const unix = `(cd "$(mktemp -d)" && curl -fsSL ${q(agentUrl)} -o build-agent.tar.gz && tar -xzf build-agent.tar.gz && ./build-agent/agent/install.sh --relay ${q(relay)} --key ${q(key)}${name ? ` --name ${q(name)}` : ''})`;
+	const windows = [
+		`if (-not ((Get-Command node -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\\nodejs\\node.exe"))) { winget install --id OpenJS.NodeJS.LTS --exact --silent --accept-source-agreements --accept-package-agreements }`,
+		`$d = Join-Path $env:TEMP ('build-agent-' + [guid]::NewGuid()); New-Item -ItemType Directory $d | Out-Null`,
+		`$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest ${q(agentUrl)} -OutFile "$d\\build-agent.tar.gz"`,
+		`tar -xzf "$d\\build-agent.tar.gz" -C $d`,
+		`powershell -NoProfile -ExecutionPolicy Bypass -File "$d\\build-agent\\agent\\install.ps1" -Relay ${q(relay)} -Key ${q(key)}${name ? ` -Name ${q(name)}` : ''}`,
+		`Remove-Item -Recurse -Force $d`,
+	].join('; ');
+	return { pair, unix, windows };
+}
+
 export class Machines extends EventEmitter {
-	constructor({ relay, dir, minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
+	constructor({ relay, dir, agentUrl = '', minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
 		super();
-		this.relay = relay || ''; this.dir = dir; this.now = now;
+		this.relay = relay || ''; this.agentUrl = agentUrl || ''; this.dir = dir; this.now = now;
 		this.min = minBackoffMs; this.max = maxBackoffMs;
 		this.identity = null; this.machines = new Map(); this.revoked = new Set(); this.unsent = new Set();
 		this.online = new Set(); this.pairings = new Map(); this.links = new Map();
@@ -64,14 +84,18 @@ export class Machines extends EventEmitter {
 
 	/* ---------- pairing ---------- */
 	// A one-time pairing key for one machine. The person runs the returned command on that machine; the rest is automatic.
-	async startPairing({ ttlMs = PAIRING_MS } = {}) {
+	// name: what build calls it (optional; else the agent's own --name or its host name).
+	async startPairing({ ttlMs = PAIRING_MS, name = '' } = {}) {
 		if (!this.enabled) throw fail(409, 'remote machines are off (set MESH_RELAY)');
+		name = String(name || '').trim();
+		if (name && !MACHINE_NAME.test(name)) throw fail(400, 'a machine name is up to 64 letters, digits, spaces and . _ ( ) -');
 		const p = newPairing(this.identity);
 		const until = this.now() + ttlMs;
-		this.pairings.set(p.tag, { token: p.token, until });
+		this.pairings.set(p.tag, { token: p.token, until, name });
 		for (const [tag, x] of this.pairings) if (x.until < this.now()) this.pairings.delete(tag);
 		await this._call({ t: 'expect', tag: p.tag, ttlMs });
-		return { key: p.key, tag: p.tag, expires: new Date(until).toISOString(), command: `build-agent pair --relay ${this.relay} --key ${p.key}` };
+		const commands = pairCommands({ relay: this.relay, key: p.key, name, agentUrl: this.agentUrl });
+		return { key: p.key, tag: p.tag, name, expires: new Date(until).toISOString(), command: commands.pair, commands };
 	}
 	cancelPairing(tag) { this.pairings.delete(tag); }
 
@@ -83,7 +107,7 @@ export class Machines extends EventEmitter {
 		this.pairings.delete(tag);
 		let key;
 		try { key = publicKeyOf(req.key); } catch { return refuse('bad machine key'); }
-		const name = String(req.name || '').trim().slice(0, 64) || 'machine';
+		const name = p.name || String(req.name || '').trim().slice(0, 64) || 'machine'; // the name chosen in build wins
 		let id;
 		do id = `${slug(name)}-${crypto.randomBytes(3).toString('hex')}`; while (this.machines.has(id) || this.revoked.has(id));
 		const m = { id, name, platform: String(req.platform || ''), key: key.der.toString('base64'), paired: new Date(this.now()).toISOString() };

@@ -53,7 +53,7 @@ async function main(argv) {
 		loop.on('link', () => log('build server connected'));
 		loop.on('unlink', () => log('build server disconnected'));
 		loop.on('log', (l) => log(l));
-		const revoked = new Promise((r) => loop.once('revoked', (why) => { log(`stopping: ${why}`); r(3); }));
+		const revoked = new Promise((r) => loop.once('revoked', (why) => { log(`stopping: ${why}`); r(0); })); // exit 0: every service setup (systemd on-failure, launchd SuccessfulExit=false, the task's restart-on-failure) leaves it stopped
 		const stop = () => { log('stopping'); loop.stop(); resetProcs(); setTimeout(() => process.exit(0), 300).unref(); };
 		process.on('SIGTERM', stop); process.on('SIGINT', stop);
 		log(`build-agent ${AGENT_VERSION} for ${loop.state.name} (${loop.state.machine}), relay ${loop.state.relay}`);
