@@ -229,7 +229,16 @@ async function connect(id) {
 		if (first && document.visibilityState === 'visible') { D.nextTry = 0; load(); return; }
 		if (document.visibilityState === 'visible') note(e.detail?.clean ? 'Disconnected' : `Connection lost, retrying in ${Math.round(wait / 1000)} s…`, wait);
 	});
-	rfb.addEventListener('credentialsrequired', () => { const k = `desk-pw-${id}`, p = sessionStorage.getItem(k) || prompt(`${d.display || id} asks for its VNC password (macOS: the Screen Sharing password)`); if (p) { sessionStorage.setItem(k, p); rfb.sendCredentials({ password: p }); } else rfb.disconnect(); }); rfb.addEventListener('securityfailure', () => { sessionStorage.removeItem(`desk-pw-${id}`); note('The VNC password was refused.', 5000); });
+	rfb.addEventListener('credentialsrequired', (e) => { // a VNC password, or a Mac's own login (user + password: Apple's ARD type, which macOS Screen Sharing prefers)
+		const k = `desk-pw-${id}`, ku = `desk-user-${id}`, want = e.detail?.types || ['password'], name = d.display || id;
+		let u = want.includes('username') ? sessionStorage.getItem(ku) || prompt(`${name}: the macOS user name to sign in with (Screen Sharing)`, '') : null;
+		if (want.includes('username') && !u) { rfb.disconnect(); return; }
+		const p = sessionStorage.getItem(k) || prompt(want.includes('username') ? `${name}: the password for ${u}` : `${name} asks for its VNC password (macOS: the Screen Sharing password)`);
+		if (!p) { rfb.disconnect(); return; }
+		sessionStorage.setItem(k, p); if (u) sessionStorage.setItem(ku, u);
+		rfb.sendCredentials(u ? { username: u, password: p } : { password: p });
+	});
+	rfb.addEventListener('securityfailure', () => { sessionStorage.removeItem(`desk-pw-${id}`); sessionStorage.removeItem(`desk-user-${id}`); note('The login was refused.', 5000); });
 	rfb.addEventListener('clipboard', (e) => { const t = e.detail?.text || ''; if (t && t !== D.remoteClip) clipToast(t); D.remoteClip = t; });
 	paint();
 }
