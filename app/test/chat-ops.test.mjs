@@ -28,7 +28,10 @@ function setup(live = null) {
 	mgr.list = async () => [{ id: 'cur', title: 'Current', project: 'Home' }, neighbour];
 	const voice = new Voice({ chat: mgr, store, file: path.join(dir, 'voice.json'), account: 'personal', projects: () => [] });
 	voice.nluLog = () => {};
-	return { mgr, v, voice, sessions, writes, pings: () => pings, done: () => rmSync(dir, { recursive: true, force: true }) };
+	// done waits for what Voice writes in the background: Decisions' mkdir of voice/ and VoiceAudio's usage read (from the constructor),
+	// then the decision log's queued seq and month-file writes (each hear() queues them and does not wait). Removing the folder while one
+	// is in flight recreates a file or voice/ mid-rm, and rmSync fails with ENOTEMPTY (GitHub's runners, PR #5, 2026-12-19)
+	return { mgr, v, voice, sessions, writes, pings: () => pings, done: async () => { await voice.decisions.ready; await voice.audio.use; await voice.decisions.idle(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('voice: pin this writes pinned, origin, cwd, a pin order below the others, and pings the feed; unpin drops the order', async () => {
@@ -44,14 +47,14 @@ test('voice: pin this writes pinned, origin, cwd, a pin order below the others, 
 	assert.equal(u.said, 'Unpinned.');
 	assert.equal(t.sessions.cur.pinned, false); assert.ok(!('pinOrder' in t.sessions.cur));
 	assert.equal(t.pings(), 3);
-	t.done();
+	await t.done();
 });
 
 test('voice: an existing origin is kept', async () => {
 	const t = setup(); t.sessions.cur = { origin: 'build' };
 	await t.voice.hear(t.v, 'pin this'); await t.voice.hear(t.v, 'pin it');
 	assert.equal(t.writes[0][1].origin, 'build');
-	t.done();
+	await t.done();
 });
 
 test('voice: archive asks first, says no to a busy chat, and on its own word ("archive it", never a bare yes) archives, sleeps the process, pings and opens the neighbour', async () => {
@@ -75,14 +78,14 @@ test('voice: archive asks first, says no to a busy chat, and on its own word ("a
 		const r = await b.voice.hear(b.v, 'archive this');
 		assert.equal(r.said, 'Claude is still busy in this chat, so I did not archive it. Say stop first.');
 		assert.equal(b.v.cmdPending, null); assert.equal(b.writes.length, 0);
-		b.done();
+		await b.done();
 	}
 	// it became busy between the question and the yes
 	const c = setup({ working: false, pending: new Map(), bgTasks: [], sleep: async () => {} });
 	await c.voice.hear(c.v, 'archive this'); c.v.live.working = true;
 	const r = await c.voice.hear(c.v, 'archive it');
 	assert.equal(r.said, 'Claude is busy in this chat now, so I did not archive it.'); assert.equal(c.writes.length, 0);
-	c.done(); t.done();
+	await c.done(); await t.done();
 });
 
 /* ---------- PATCH over HTTP ---------- */
@@ -143,7 +146,7 @@ test('ChatManager.archive refuses a busy chat with 409 and writes nothing; pin/s
 		assert.equal(t.writes.length, 0);
 		await t.mgr.archive(t.v, false); // un-archiving is never refused
 		assert.equal(t.writes.length, 1);
-		t.done();
+		await t.done();
 	}
 	// a background task known only from task events: not busy by the plain test, busy when deep (what archive and sleep use)
 	const l = { working: false, pending: new Map(), bgTasks: [], tasks: new Map([['x', { background: true }]]) };
@@ -158,7 +161,7 @@ test('ChatManager.archive refuses a busy chat with 409 and writes nothing; pin/s
 	t.v.live = null; t.v.convoBrief = 'stale'; t.mgr.setConvo('cur', true); assert.equal(t.v.convoBrief, null); // no process: nothing to tell
 	t.v.convoBrief = 'stale'; t.mgr.setConvo('cur', false); assert.equal(t.v.convoBrief, null);
 	assert.throws(() => t.mgr.pin('nope', true), (e) => e.status === 404);
-	t.done();
+	await t.done();
 });
 
 test('voice archive: a chat that starts working while the list is read is not archived, and he is told', async () => {
@@ -166,7 +169,7 @@ test('voice archive: a chat that starts working while the list is read is not ar
 	const rows = t.mgr.list; t.mgr.list = async (o) => { t.v.live.working = true; return rows(o); };
 	const r = await archiveByVoice(t.voice, t.v);
 	assert.match(r.say, /busy in this chat now/); assert.equal(t.writes.length, 0);
-	t.done();
+	await t.done();
 });
 
 // a chat whose only work is a workflow (a local_workflow task known from task events, not in the CLI's bgTasks): archiving, sleeping and
@@ -188,8 +191,8 @@ test('archive, sleepIdle and voice archive refuse a chat whose only work is a wo
 	t.v.live.tasks.clear();
 	await t.mgr.sleepIdle(t.v); assert.deepEqual(slept, ['idle']);
 	await assert.rejects(t.mgr.sleepIdle('nope'), (e) => e.status === 404);
-	await t.mgr.sleepIdle(setup().v); // no process: nothing to do
-	t.done(); c.done();
+	const idle = setup(); await t.mgr.sleepIdle(idle.v); await idle.done(); // no process: nothing to do
+	await t.done(); await c.done();
 });
 
 test('shutdown: a process put to sleep does not hand its queued message to a new process (drain and releaseSlots are off)', async () => {
@@ -203,15 +206,15 @@ test('shutdown: a process put to sleep does not hand its queued message to a new
 	await t.mgr.shutdown();
 	assert.deepEqual(sent, ['q1'], 'nothing handed over while stopping');
 	assert.deepEqual(t.v.queued.map((q) => q.id), ['q2'], 'the queued message stays in the saved queue');
-	t.done();
+	await t.done();
 });
 
-test('restIdle puts idle chats to sleep, but not one whose only work is a workflow task, nor one with a queued message', () => {
+test('restIdle puts idle chats to sleep, but not one whose only work is a workflow task, nor one with a queued message', async () => {
 	const slept = [];
 	const live = (tasks) => ({ working: false, pending: new Map(), bgTasks: [], tasks: new Map(tasks), sleep: (w) => { slept.push(w); } });
 	const t = setup(live([['wf', { background: true, type: 'local_workflow' }]]));
 	t.mgr.restIdle(); assert.deepEqual(slept, []);
 	t.v.live.tasks.clear(); t.v.queued.push({ id: 'q' }); t.mgr.restIdle(); assert.deepEqual(slept, []);
 	t.v.queued.length = 0; t.mgr.restIdle(); assert.deepEqual(slept, ['idle']);
-	t.done();
+	await t.done();
 });

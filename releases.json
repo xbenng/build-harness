@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.19-3",
+    "edge": "2026.12.19-4",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-4",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:f922d19c0eb046d859ee969fc63c46aae8e2846c36c4ef63b0be540351e96f16",
+          "sizeBytes": 4033943189
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:87cc95aad5daa3f37bc41af5b711ca295799fff9fdbb1236319648fa1d3ce0f5",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Chat-ops and convo-flag tests: cleanup waits for Voice's background writes, so removing the temp folder cannot fail with ENOTEMPTY"
+      ]
+    },
     {
       "version": "2026.12.19-3",
       "date": "2026-12-19",
