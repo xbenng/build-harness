@@ -15,7 +15,8 @@ async function copy(text) {
 	try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Select the text and copy it.'); }
 }
 
-export function initMachines({ openSheet, closeSheet }) {
+// S: the page state (app.js; a module, so not a global): the profiles for "Machine for new chats"
+export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaultAccount: '' } }) {
 	// the section in App Settings; st = GET /api/machines, again() repaints the whole sheet
 	function machinesBox(st, again) {
 		const remove = async (m) => {

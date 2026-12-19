@@ -262,7 +262,7 @@ function toolsSummary() {
 	tsMod().then((m) => m.toolsSummary(box), (e) => box.replaceChildren(h('div', { class: 'sub' }, `Could not load it (${e.message}).`)));
 	return box;
 }
-let MCP = null; const mcMod = () => (MCP ||= import('/js/machines.js').then((m) => m.initMachines({ openSheet, closeSheet }), (e) => { MCP = null; throw e; })); // Settings → Machines (remote machines): loaded on first use
+let MCP = null; const mcMod = () => (MCP ||= import('/js/machines.js').then((m) => m.initMachines({ openSheet, closeSheet, S }), (e) => { MCP = null; throw e; })); // Settings → Machines (remote machines): loaded on first use
 let DVP = null; const dvMod = () => (DVP ||= import('/js/devices.js').then((m) => m.initDevices({ openSheet, closeSheet }), (e) => { DVP = null; throw e; })); // Settings → Phones and other devices (remote access): loaded on first use
 /* Vault page (Ben, 2026-12-07; js/vault-page.js, routes/vault-page.mjs): loaded on first use, nothing at boot. */
 let UPP = null; const updMod = () => (UPP ||= import('/js/updates.js').then((m) => m.initUpdates({ openSheet }), (e) => { UPP = null; throw e; })); // js/updates.js: the Updates sheet (only where an updater sidecar exists)
