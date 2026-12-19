@@ -42,7 +42,23 @@ export function initMachines({ openSheet, closeSheet }) {
 				h('code', { class: 'mach-cmd' }, st.addOwner), ' ', h('button', { class: 'btn sm', type: 'button', onclick: () => copy(st.addOwner) }, 'Copy')) : null,
 			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'),
 			h('div', { class: 'row mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine')),
+			st.machines.length ? newMachinePref(st) : null,
 			h('div', { class: 'sub mt-2' }, `This server’s key: ${st.fingerprint}. A machine shows it when it pairs: they should match.`));
+	}
+
+	// the machine each profile's new chats start on (prefs newMachines; lib/machine-projects.mjs): New chat, the board and voice use it
+	// when nothing else points to a machine (the concierge prefers the project's machine, then that of similar chats)
+	function newMachinePref(st) {
+		const box = h('div', { class: 'mt-3', id: 'mach-default' }, h('h3', null, 'Machine for new chats'), h('div', { class: 'sub' }, 'Checking\u2026'));
+		const accts = S.accounts.length ? S.accounts : [S.defaultAccount || 'personal'];
+		const draw = (nm) => box.replaceChildren(h('h3', null, 'Machine for new chats'),
+			...accts.map((a) => h('div', { class: 'row gap-2 mt-2', role: 'radiogroup', 'aria-label': accts.length > 1 ? `Machine for new ${a} chats` : 'Machine for new chats' },
+				accts.length > 1 ? h('b', null, a) : null,
+				[{ id: 'local', name: 'This computer' }, ...st.machines].map((m) => h('button', { class: 'chip-f' + ((nm[a] || 'local') === m.id ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String((nm[a] || 'local') === m.id),
+					onclick: () => api('PUT', '/api/prefs', { newMachine: { account: a, machine: m.id } }).then(() => { nm[a] = m.id; draw(nm); toast(`New ${accts.length > 1 ? a + ' ' : ''}chats start on ${m.name}.`); }, fail) }, m.name)))),
+			h('div', { class: 'sub mt-2' }, 'Where New chat starts, and where the concierge and voice start work when neither the project nor similar chats point to a machine.'));
+		api('GET', '/api/projects').then((r) => draw(r.newMachines || {}), () => draw({}));
+		return box;
 	}
 
 	// Sign a machine in to Claude: the same two steps as signing this server in (js/signin.js), with `claude auth login` running on the
