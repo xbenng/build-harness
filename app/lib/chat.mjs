@@ -1010,8 +1010,8 @@ export class ChatManager {
 		// A loaded view nobody is using is a snapshot of the transcript: when the file has changed size since (a terminal, Remote Control
 		// or `claude -p` session wrote to it), its log is read again in place under a new epoch, as a rewind does, so the chat never
 		// opens stale. Before prefetch (2026-11-17) this could only happen within 10 minutes of closing a chat.
-		if (v && v.loaded && evictable(v) && v.diskSize != null && this.diskSize(v) !== v.diskSize) {
-			v.events = []; v.replayCards.clear(); v.partial = null; v.epoch = randomUUID().slice(0, 8); v.floor = 0; v.loaded = false; v.loading = null;
+		if (v && v.loaded && evictable(v) && (v.historyMissing ? this.machineOf(v).online : v.diskSize != null && this.diskSize(v) !== v.diskSize)) { // historyMissing: its machine was offline when it loaded (lib/machines-wire.mjs)
+			v.events = []; v.replayCards.clear(); v.partial = null; v.epoch = randomUUID().slice(0, 8); v.floor = 0; v.loaded = false; v.loading = null; v.historyMissing = false;
 		}
 		if (!v) {
 			const list = await this.sessions();
@@ -1072,7 +1072,7 @@ export class ChatManager {
 			v.replayCards.clear(); if (this.openAsks(v.id)) withdrawStale(this, v, msgs, { before: readAt }); // an open card whose posted result is not in this chain (a rewound turn, a process that died first): withdrawn (lib/stale-cards.mjs)
 			// updates on followed work that Claude has not been told yet (they ride with the next message): not in the transcript yet
 			for (const n of this.store.session(v.id)?.followNotes || []) if (n.items) v.emit({ t: 'follow', items: n.items });
-		} catch (err) { if (!/not found|ENOENT/i.test(String(err?.message))) console.error('history', v.id, err?.message); }
+		} catch (err) { if (isRemote(v.machine) && !this.machineOf(v).online) v.historyMissing = true; else if (!/not found|ENOENT/i.test(String(err?.message))) console.error('history', v.id, err?.message); } // a machine still offline (build just restarted): read again once it is back
 		v.diskSize = this.diskSize(v);
 		v.histSeq = v.seq; // everything up to here was replayed from the transcript: its `at` is the load time, not when it happened (lib/viz.mjs)
 		v.loaded = true;
