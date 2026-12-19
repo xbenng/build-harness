@@ -7,6 +7,7 @@
    the SDK's SessionMessage shape, oldest first, each segment's compact summary included (normalize turns it into the compaction row).
    For display only: the resumed process has just the summary, and a rewind to before a compaction stays refused (ChatManager.point). */
 import { createReadStream } from 'node:fs';
+import { isRemote } from './machine.mjs';
 
 export const EARLIER_MAX = 5000; // messages, newest kept: the page's log holds 6000 events at most anyway (chat.mjs MAX_EVENTS)
 
@@ -72,9 +73,12 @@ export async function earlierMessages(file, firstUuid, { max = EARLIER_MAX } = {
 	return out.reverse();
 }
 
-// ChatManager.loadHistory: the SDK's chain with what came before it in front (a paired machine's transcript is not on this computer)
+// ChatManager.loadHistory: the SDK's chain with what came before it in front. A paired machine's chat (lib/machine.mjs isRemote) is
+// read from build's whole copy of its transcript (lib/remote-machine.mjs TranscriptCache: the SDK call just brought it up to date)
 export async function withEarlier(mgr, v, msgs) {
-	if (!msgs.length || (v.machine && v.machine !== 'local')) return msgs; // a paired machine's chat (lib/machine.mjs isRemote, where that exists)
-	const earlier = await earlierMessages(mgr.pathFor(v.id, v.cwd, v.account), msgs[0].uuid);
+	if (!msgs.length) return msgs;
+	const file = isRemote(v.machine) ? (await mgr.machineOf(v).cache?.pull(v.id).catch(() => null))?.file : mgr.pathFor(v.id, v.cwd, v.account);
+	if (!file) return msgs;
+	const earlier = await earlierMessages(file, msgs[0].uuid);
 	return earlier.length ? earlier.concat(msgs) : msgs;
 }
