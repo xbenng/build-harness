@@ -234,9 +234,10 @@ export class TranscriptCache {
 }
 
 /* ---------- the machine ---------- */
+const SLOW_MS = 8000;
 export class RemoteMachine {
 	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
-		this.id = id; this.remote = true; this.machines = machines; this.inAccount = inAccount;
+		this.id = id; this.remote = true; this.slowMs = SLOW_MS; this.machines = machines; this.inAccount = inAccount;
 		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
@@ -275,7 +276,11 @@ export class RemoteMachine {
 		try { return await this.machines.connect(this.id); }
 		catch (e) { throw fail(e.status === 404 ? 409 : 503, `${this.label} is not reachable right now (${e.message}). Start build-agent there, or check its network.`, 'EMACHINEOFFLINE'); }
 	}
-	async call(method, params, opts) { return (await this.mux()).call(method, params, opts); }
+	// no answer after SLOW_MS: the machine is checked (Machines.suspect), so one that is connected but deaf does not stay "online"
+	async call(method, params, opts) {
+		const t = setTimeout(() => void this.machines.suspect?.(this.id), this.slowMs); t.unref?.();
+		try { return await (await this.mux()).call(method, params, opts); } finally { clearTimeout(t); }
+	}
 	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
 	// woken again never has two processes writing its transcript
 	onLink(mux) { mux.call('claude.keep', { keys: [...this.procs].map((p) => p.key) }).catch(() => {}); this.forgetAccount(); this.whoami().catch(() => {}); }

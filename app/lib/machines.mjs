@@ -2,6 +2,11 @@
 // pairing, presence and the end-to-end channel to each machine through build-relay (MESH_RELAY). Owner of MESH_DIR/identity.json
 // and MESH_DIR/machines.json (one writer: this module, writes chained, temp file renamed into place).
 //
+// Online means the relay has the machine's agent AND it answers. An agent can be connected and answer nothing that touches a file: macOS
+// holds a read of Desktop or Documents until its permission prompt is answered, and four held reads are all of Node's file threads
+// (2026-12-19, 20 minutes of "timed out" on a machine shown as online). So a call with no answer for a while (RemoteMachine.call) has
+// the machine checked: see suspect(). Nothing runs for a machine that answers.
+//
 // Events: 'presence' ({ id, online }), 'paired' (machine), 'removed' (id), 'relay' ({ connected, error }).
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -42,11 +47,12 @@ export function pairCommands({ relay, key, name = '', tag = '', sha = '' }) {
 }
 
 export class Machines extends EventEmitter {
-	constructor({ relay, dir, download = async () => null, minBackoffMs = 1000, maxBackoffMs = 30_000, now = Date.now }) {
+	constructor({ relay, dir, download = async () => null, minBackoffMs = 1000, maxBackoffMs = 30_000, checkMs = 10_000, recheckMs = 30_000, now = Date.now }) {
 		super();
 		this.relay = relay || ''; this.download = download; this.dir = dir; this.now = now; // download(): { gz, sha } of the agent (lib/agent-update.mjs)
 		this.min = minBackoffMs; this.max = maxBackoffMs;
 		this.identity = null; this.machines = new Map(); this.revoked = new Set(); this.unsent = new Set();
+		this.checkMs = checkMs; this.recheckMs = recheckMs; this.deaf = new Map(); this.checking = new Set(); // deaf: id -> its recheck timer
 		this.online = new Set(); this.pairings = new Map(); this.links = new Map();
 		this.control = null; this.calls = new Map(); this.stopped = false; this.relayError = '';
 		this._write = Promise.resolve();
@@ -64,7 +70,7 @@ export class Machines extends EventEmitter {
 		if (this.enabled) void this._controlLoop();
 		return this;
 	}
-	stop() { this.stopped = true; this.control?.close('stopping'); for (const l of this.links.values()) l.then((m) => m.close('stopping'), () => {}); clearTimeout(this._sleep); this._wake?.(); }
+	stop() { this.stopped = true; for (const id of [...this.deaf.keys()]) this._hears(id); this.control?.close('stopping'); for (const l of this.links.values()) l.then((m) => m.close('stopping'), () => {}); clearTimeout(this._sleep); this._wake?.(); }
 
 	_save() {
 		const body = JSON.stringify({ v: 1, machines: [...this.machines.values()], revoked: [...this.revoked], unsent: [...this.unsent] }, null, '\t') + '\n';
@@ -127,7 +133,7 @@ export class Machines extends EventEmitter {
 	// Forgets a machine: its certificate is refused here at once, and the relay is told to refuse it too (now, or when it is back).
 	async remove(id) {
 		if (!this.machines.has(id)) throw fail(404, 'no such machine');
-		this.machines.delete(id); this.revoked.add(id); this.unsent.add(id); this.online.delete(id);
+		this.machines.delete(id); this.revoked.add(id); this.unsent.add(id); this.online.delete(id); this._hears(id);
 		const l = this.links.get(id); this.links.delete(id); l?.then((m) => m.close('machine removed'), () => {});
 		await this._save();
 		await this._flushRevokes();
@@ -158,6 +164,7 @@ export class Machines extends EventEmitter {
 			try {
 				const { ws, reply } = await login(this.relay, 'control', this.identity, 'server', { t: 'auth', key: this.identity.pub.toString('base64') }, { ok: ['ready'] });
 				backoff = this.min; this.control = ws; this.relayError = '';
+				for (const id of [...this.deaf.keys()]) this._hears(id); // a new look at every machine
 				this.online = new Set((reply.online || []).filter((id) => this.machines.has(id)));
 				this.emit('relay', { connected: true });
 				for (const id of this.machines.keys()) this.emit('presence', { id, online: this.online.has(id) });
@@ -168,6 +175,7 @@ export class Machines extends EventEmitter {
 						let m; try { m = JSON.parse(buf.toString('utf8')); } catch { return; }
 						if (m.id && this.calls.has(m.id)) { const c = this.calls.get(m.id); this.calls.delete(m.id); return m.t === 'error' ? c.reject(fail(502, m.error || 'relay error')) : c.resolve(m); }
 						if (m.t === 'presence' && this.machines.has(m.machine)) {
+							this._hears(m.machine); // it connected anew, or left: what was known of it is out of date
 							if (m.online) this.online.add(m.machine); else this.online.delete(m.machine);
 							this.emit('presence', { id: m.machine, online: Boolean(m.online) });
 						} else if (m.t === 'pair') void this._onPair(m).catch((e) => console.error('[machines] pairing failed:', e.message));
@@ -186,6 +194,38 @@ export class Machines extends EventEmitter {
 			const wait = Math.round(backoff * (0.75 + Math.random() * 0.5)); backoff = Math.min(this.max, backoff * 2);
 			await new Promise((r) => { this._wake = r; this._sleep = setTimeout(r, wait); this._sleep.unref?.(); });
 		}
+	}
+
+	/* ---------- connected, but answering? ---------- */
+	_hears(id) { clearTimeout(this.deaf.get(id)); return this.deaf.delete(id); }
+	// One check: a call that has to read the disk there (cwd.check, in every agent so far). 'ok'; 'held': the agent answers, its file reads do
+	// not; 'dead': nothing comes back, so the link itself is closed and the next call makes a fresh one.
+	async _check(id) {
+		const timeoutMs = this.checkMs; let mux = null, t;
+		try {
+			mux = await Promise.race([this.connect(id), new Promise((_, no) => { t = setTimeout(() => no(new Error('no link')), timeoutMs); t.unref?.(); })]).finally(() => clearTimeout(t));
+			await mux.call('cwd.check', { path: '/' }, { timeoutMs }); return 'ok';
+		} catch { if (!mux) return 'dead'; }
+		if (await mux.call('ping', {}, { timeoutMs }).then(() => true, () => false)) return 'held'; // its running chats go on over this link
+		mux.close('the machine stopped answering'); return 'dead';
+	}
+	// A call to machine `id` got no answer for a while. Two failed checks in a row: offline, checked again every recheckMs until it answers.
+	async suspect(id) {
+		if (!this.online.has(id) || this.checking.has(id) || this.stopped) return;
+		this.checking.add(id);
+		try {
+			if (await this._check(id) === 'ok') return;
+			const how = await this._check(id); if (how === 'ok' || !this.online.has(id) || this.stopped) return;
+			console.error(`[machines] ${id} is connected but ${how === 'held' ? 'its file reads do not answer (on a Mac: a permission prompt may be waiting on its screen)' : 'does not answer; its link is made again'}: shown as offline until it does`);
+			this.online.delete(id); this._again(id); this.emit('presence', { id, online: false });
+		} finally { this.checking.delete(id); }
+	}
+	_again(id) {
+		const t = setTimeout(async () => {
+			const how = await this._check(id); if (this.deaf.get(id) !== t) return; // it reconnected, left or was removed meanwhile
+			if (how !== 'ok') return this._again(id);
+			this._hears(id); this.online.add(id); console.log(`[machines] ${id} answers again`); this.emit('presence', { id, online: true });
+		}, this.recheckMs); t.unref?.(); this.deaf.set(id, t);
 	}
 
 	/* ---------- the channel to one machine ---------- */
