@@ -59,3 +59,11 @@ export function initTurnCards({ append, S }) {
 		newTurn() { plan = null; },
 	};
 }
+
+// the chat header's chip for a pull request linked to the chat (lib/pr-watch.mjs; st.pr): its number, state and checks, a link to it
+const CHECKS = { passing: '✓ checks', failing: '✗ checks', running: '⋯ checks' };
+export function prChip(pr) {
+	if (!pr?.url) return null;
+	const words = [`PR #${pr.number}`, pr.state || 'checking', CHECKS[pr.checks] || null].filter(Boolean).join(' · ');
+	return h('a', { class: `tag prtag ${pr.state || ''} ${pr.checks || ''}`, href: pr.url, target: '_blank', rel: 'noopener noreferrer', title: `${pr.owner}/${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (build watches it)` }, words);
+}

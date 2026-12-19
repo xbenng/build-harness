@@ -1,12 +1,14 @@
 // A chat's own turn tools on build's in-process MCP server (lib/script.mjs scriptServer), next to the wake and question tools:
 //   update_plan   a live checklist the page shows as a card at the top of the turn (js/turn-cards.js), updated in place
 //   wrap_up       the turn's recap as a card of its own, apart from the working text, with an optional question and reply buttons
-// Borrowed from the Claude desktop app's update_plan / wrap_up (Thomas, 2026-12-19). Always allowed (TURN_TOOLS): they
+//   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note here when its state or checks
+//                 change, until it is merged or closed (lib/pr-watch.mjs)
+// Borrowed from the Claude desktop app's update_plan / wrap_up / PR linking (Thomas, 2026-12-19). Always allowed (TURN_TOOLS): they
 // only touch this chat. The page draws the first two from the tool call itself, so a reload shows the same cards.
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
-export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up'];
+export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr'];
 const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
 const STATUS = ['pending', 'in_progress', 'completed'];
 const ITEMS_MAX = 30, ITEM_MAX = 300;
@@ -50,6 +52,14 @@ export function turnTools(live) {
 			live.turnPlan = null; // the next turn starts without this one's checklist
 			const n = Array.isArray(actions) ? Math.min(actions.length, 3) : 0;
 			return text(`Shown as this turn's recap${n ? ` with ${n} reply button${n === 1 ? '' : 's'}` : ''}. End your turn now.`);
+		}, { alwaysLoad: true }),
+		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and puts a note in this chat. One pull request per chat; stop: true unlinks it.`, {
+			url: z.string().optional().describe('The pull request URL, e.g. https://github.com/owner/repo/pull/12'),
+			stop: z.boolean().optional().describe('Stop watching and remove the chip')
+		}, async ({ url, stop }) => {
+			const pw = live.mgr.prWatch;
+			if (!pw) return text('Watching pull requests is not available on this server.', true);
+			try { return text(stop ? await pw.unwatch(v.id) : await pw.watch(v.id, String(url || ''))); } catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
 	];
 }

@@ -3518,3 +3518,8 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .card.recap p { margin: 0 0 var(--sp-2); }
 .card.recap .ask { font-weight: 700; }
 .card.recap .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* a pull request linked to the chat (js/turn-cards.js prChip; lib/pr-watch.mjs) */
+.tag.prtag { margin-left: var(--sp-2); text-decoration: none; color: var(--fg); }
+.tag.prtag.merged { color: var(--ok); }
+.tag.prtag.closed { color: var(--muted); }
+.tag.prtag.failing { color: var(--bad); }

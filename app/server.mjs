@@ -9,7 +9,7 @@
 // not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted } from './lib/restart-wakes.mjs';
-import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs';
+import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { PrWatch } from './lib/pr-watch.mjs';
 import http from 'node:http';
 import { promises as fs, mkdirSync, existsSync, readdirSync, statSync, readFileSync, realpathSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -75,7 +75,7 @@ import { Board } from './lib/board.mjs';
 import { Search, tokens } from './lib/search.mjs';
 import { findConcierge, updateNote, finalAnswer, sendThought } from './lib/concierge.mjs'; import { makeFind } from './lib/find.mjs'; import { semanticFor, semRow } from './lib/semantic.mjs'; import { ConciergeNotes, followRow } from './lib/concierge-notes.mjs';
 import { appLinkInit, sawApp, chatLink, appInUse } from './lib/applink.mjs'; import { openDoor } from './lib/ctl-tokens.mjs';
-import { ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
+import { prWatchConfig, ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
 import { hostStats } from './lib/hoststats.mjs'; import { startWallPower, powerRatePut } from './lib/wallpower.mjs'; // wall power from Home Assistant beside the meters (off unless WALL_POWER_* are set)
 import { vizSnapshot, NetLedger } from './lib/viz.mjs';
 import { History } from './lib/vizhist.mjs';
@@ -274,7 +274,7 @@ const WCFG = widgetConfig(), widget = new WidgetFeed({ list: (limit) => chat.lis
 { board.load().then(() => (board.watchDrop(), board.watchSums(), setTimeout(() => board.resume().catch((e) => console.error('[board] resume', e.message)), 5000)), (e) => console.error('[board]', e.message)); }
 // wake hooks (lib/wakes.mjs): a chat sets one with wake_me / build-wake and ends its turn; build posts a message into it when it fires.
 // start() runs after the chat manager's own restart queue and the board's resume (5 s after boot), so an after-restart wake lands last.
-const wakes = chat.wakes = new Wakes({ chat, dataDir: DATA, deployInfo: () => DEPLOYED });
+const wakes = chat.wakes = new Wakes({ chat, dataDir: DATA, deployInfo: () => DEPLOYED }); chat.prWatch = new PrWatch({ chat, ...prWatchConfig() }); setTimeout(() => chat.prWatch.start(), 9000).unref(); // pull requests linked to chats (lib/pr-watch.mjs)
 setTimeout(() => wakes.start().catch((e) => console.error('[wakes] start', e.message)), 7000).unref();
 // terminals (lib/term.mjs): tmux sessions on build's own tmux server. The live service owns socket `build`; any other
 // instance (a test) gets its own, so it can never see or type into a real shell.
