@@ -237,7 +237,14 @@ function thoughtSheet(account, text = '', back = null, kept = null) {
 		else if (letter(e, 'N') && !e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey && !layoutChar(e)) { e.preventDefault(); toChat(); } // ⌃N / ⌥N: the folder flow (projectSheet)
 	});
 	const add = h('button', { class: 'send', type: 'button', 'aria-label': 'Send to the concierge', title: 'Send to the concierge (Enter)', onclick: send }, icon('up'));
-	const tbox = h('div', { class: 'tbox' }, inp, add);
+	// the attach button (Ben, 2026-12-19: "quick thought should also allow for file upload"): the file picker, any type, the same read
+	// and limits as paste and drop. Out of the Tab order (tabindex -1) so Tab still goes where it did (the results); the sheet's
+	// first Tab/Enter/⌘Enter/⌥Enter keys are untouched. On the Mac panel the page's own input opens WebShell's open panel.
+	const pick = h('input', { type: 'file', multiple: true, hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+	pick.addEventListener('change', () => { const files = [...pick.files]; pick.value = ''; if (files.length) take(files).then(() => inp.focus()); });
+	const attach = h('button', { class: 'icon tattach', type: 'button', tabindex: '-1', 'aria-label': 'Attach files', title: 'Attach files (or paste or drop them here)', onclick: () => pick.click() }, icon('plus', 20));
+	attach.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the focus (and the phone's keyboard) in the box
+	const tbox = h('div', { class: 'tbox' }, attach, inp, add, pick);
 	const grow = () => { inp.style.height = 'auto'; inp.style.height = `${inp.scrollHeight}px`; inp.style.overflowY = inp.scrollHeight > inp.clientHeight + 2 ? 'auto' : ''; tbox.classList.toggle('multi', inp.scrollHeight > 46); }; // one line to start, grows with the text (css caps it), scrollbar only past the cap (as the message box's grow())
 	inp.addEventListener('input', grow); swipeUpSend(tbox, inp, add, send);
 	new ResizeObserver(() => requestAnimationFrame(() => { if (inp.isConnected && inp.value) grow(); })).observe(inp); // a narrower or shorter window (rewrap, lower 40vh cap) re-measures, so it scrolls exactly past the cap; it goes with the sheet

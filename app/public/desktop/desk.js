@@ -109,7 +109,8 @@ function paint() {
 	$('ctl').textContent = D.control ? 'Controlling' : 'View only'; $('ctl').dataset.short = D.control ? 'Control' : 'View'; // short on a phone (desk.css)
 	$('ctl').classList.toggle('ctl', D.control);
 	$('ctl').title = D.control ? 'Your taps and keys go to the desktop. Tap to go back to view only.' : 'View only: your taps do nothing. Tap to take control.';
-	if (TOUCH) $('fit').title = D.mode === 'resize' ? 'The desktop takes this screen\'s size. Tap: fit' : 'Fitted to the screen (pinch to zoom). Tap: ' + (canResize && D.control ? 'resize the desktop to this screen' : 'fit');
+	if (D.float) { $('fit').hidden ||= TOUCH; $('fit').title = sizeMode() === 'actual' ? 'Actual size. Tap: fit to the window' : 'Fitted to the window (pinch or Ctrl + wheel to zoom). Tap: actual size'; } // a phone pinches instead
+	else if (TOUCH) $('fit').title = D.mode === 'resize' ? 'The desktop takes this screen\'s size. Tap: fit' : 'Fitted to the screen (pinch to zoom). Tap: ' + (canResize && D.control ? 'resize the desktop to this screen' : 'fit');
 	else $('fit').title = { fit: 'Fitted to the screen (pinch or Ctrl + wheel to zoom). Tap: actual size', actual: 'Actual size (drag to pan while view only). Tap: ' + (canResize && D.control ? 'resize the desktop to this screen' : 'fit'), resize: 'The desktop takes this screen\'s size. Tap: fit' }[D.mode];
 	// Claude acting on it right now
 	const a = $('agent');
@@ -243,9 +244,11 @@ async function connect(id) {
 	paint();
 }
 function backoff() { const wait = Math.min(10_000, 1000 * 2 ** D.retry++); D.nextTry = Date.now() + wait; return wait; }
+// the size in use: a floating window has its own (fit, or actual size on a computer; never resize: the window takes the desktop's shape, not the other way round)
+const sizeMode = () => (D.float ? (D.fmode === 'actual' && !TOUCH ? 'actual' : 'fit') : D.mode);
 function apply() {
 	const r = D.rfb; if (!r) return;
-	const mode = D.float ? 'fit' : D.mode; // floating over the chat: always fitted (the window has the desktop's shape: no bars), the remembered size is kept for later
+	const mode = sizeMode(); // floating over the chat: fitted unless its own Size button says Actual size (the window has the desktop's shape: no bars), the remembered size is kept for later
 	r.viewOnly = !D.control;
 	r.scaleViewport = mode === 'fit';
 	r.clipViewport = mode === 'actual';
@@ -291,6 +294,10 @@ $('ctl').addEventListener('click', () => {
 });
 $('fit').addEventListener('click', () => {
 	const d = curRec(); if (!d) return;
+	if (D.float) { // the floating window's own size: fit or actual size, for this window only (the dock and full view keep theirs)
+		D.fmode = sizeMode() === 'actual' ? 'fit' : 'actual'; if (Z.s !== 1) zoomTo(1);
+		apply(); paint(); note(D.fmode === 'actual' ? (D.control ? 'Actual size' : 'Actual size: drag to pan') : 'Fit to the window'); return;
+	}
 	const order = (caps(d).resize && D.control ? ['fit', 'actual', 'resize'] : ['fit', 'actual']).filter((m) => !TOUCH || m !== 'actual');
 	D.mode = order[(order.indexOf(D.mode) + 1) % order.length];
 	localStorage.setItem(`desk-size-${d.id}-${d.created || ''}`, D.mode);
@@ -398,8 +405,12 @@ function sheet(...kids) {
 	box.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false)); s.hidden = false; // lists and absent parts, as h() takes them
 	const close = () => { s.hidden = true; box.replaceChildren(); };
 	s.onclick = (e) => { if (e.target === s) close(); };
+	sheetClose = close;
 	return close;
 }
+// Esc closes an open sheet from the keyboard (before the desktop gets the key; a floating window's sheet shrinks it back too)
+let sheetClose = null;
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('sheet').hidden && sheetClose) { e.preventDefault(); e.stopImmediatePropagation(); sheetClose(); } }, true);
 function newSheet() {
 	const scr = $('screen').getBoundingClientRect();
 	const here = [Math.max(640, Math.round(scr.width)) & ~1, Math.max(480, Math.round(scr.height)) & ~1];
@@ -542,7 +553,11 @@ addEventListener('message', (e) => {
 	if (a === 'dockpos') {
 		if (e.data.chat !== undefined) D.chat = e.data.chat || null;
 		const fl = Boolean(e.data.float);
-		if (fl !== Boolean(D.float)) { D.float = fl; document.documentElement.classList.toggle('float', fl); if (fl && Z.s !== 1) zoomTo(1); apply(); FB.w = FB.h = 0; fbReport(); }
+		if (fl !== Boolean(D.float)) { D.float = fl; document.documentElement.classList.toggle('float', fl); if (fl && Z.s !== 1) zoomTo(1); apply(); FB.w = FB.h = 0; fbReport(); paint(); }
+		document.documentElement.classList.toggle('ftools', fl && Boolean(e.data.tools)); // the floating window's More controls: this bar and the key row show inside it
+		const df = $('dockfloat'); df.title = fl ? 'Dock it beside the chat again' : 'Float over the chat (picture in picture)'; df.setAttribute('aria-label', df.title); // floating, it docks again: the dock icon (as on the handle bar)
+		df.querySelector('svg').innerHTML = fl ? '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10.5h18"/>' : '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="7" height="6" rx="1" fill="currentColor" stroke="none"/>';
+		if (DOCK) { chromeWatch(); pipBig(); }
 		$('dockpos').hidden = Boolean(e.data.locked); const side = Boolean(e.data.side); $('dockpos').classList.toggle('side', side); $('dockpos').title = side ? 'Dock above the chat' : 'Dock beside the chat'; $('dockpos').setAttribute('aria-label', $('dockpos').title); return; }
 	if (a === 'hide') { D.hidden = true; disconnect(true); }
 	else if (a === 'show' || a === 'open') {
@@ -551,6 +566,21 @@ addEventListener('message', (e) => {
 		load();
 	}
 });
+/* the floating window (js/desk-pip.js) sizes itself around the picture: with More controls open, this bar and the key row sit inside it
+   too, so their height goes to the app ('chrome') and the picture keeps the desktop's shape. A sheet (settings, clipboard, which chat)
+   needs room: the window grows to the chat's space while one is open ('pipbig'). Started on the first dock message, never at load. */
+let chromeRO = null, chromeH = -1;
+const pipBig = () => toParent({ a: 'pipbig', on: Boolean(D.float) && !$('sheet').hidden }); // also on floating: a sheet opened while docked gets its room
+function chromeReport() {
+	const hgt = D.float ? Math.round(['bar', 'keys'].reduce((n, id) => n + $(id).getBoundingClientRect().height, 0)) : 0; // docked: nothing to add
+	if (hgt !== chromeH) { chromeH = hgt; toParent({ a: 'chrome', h: hgt }); }
+}
+function chromeWatch() {
+	if (chromeRO) return chromeReport();
+	chromeRO = new ResizeObserver(chromeReport); chromeRO.observe($('bar')); chromeRO.observe($('keys'));
+	new MutationObserver(pipBig).observe($('sheet'), { attributes: true, attributeFilter: ['hidden'] });
+	chromeReport();
+}
 function tick() {
 	clearTimeout(D.timer);
 	D.timer = setTimeout(async () => { if (!D.hidden && document.visibilityState === 'visible') await load(); tick(); }, D.cur ? 2500 : 8000);
@@ -606,7 +636,7 @@ const canvasEl = () => $('screen').querySelector(':scope > div:not(.stale) canva
 const viewEl = () => canvasEl()?.closest('#screen > div') || null; // noVNC's container (the thing that gets zoomed)
 const live = () => TOUCH && Boolean(D.rfb) && Boolean(curRec());
 // the local zoom applies: a phone's touch layer, or a computer's pinch / Ctrl + wheel (zoom.js) anywhere but Actual size
-const zoomable = () => Boolean(D.rfb) && Boolean(curRec()) && (TOUCH || (D.float ? 'fit' : D.mode) !== 'actual');
+const zoomable = () => Boolean(D.rfb) && Boolean(curRec()) && (TOUCH || sizeMode() !== 'actual');
 function touchShow() {
 	const on = live();
 	$('pad').hidden = !on;
