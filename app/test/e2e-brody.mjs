@@ -2,8 +2,9 @@
 // Brody's pocket in the phone sidebar, with real touch input (CDP): resistance, snap open, snap shut, pulling past Brody to the
 // search box, taps, ordinary scrolling; and that desktop has none of it.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:3999', shots = process.argv[3];
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const ctx = await b.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));

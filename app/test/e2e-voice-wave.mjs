@@ -4,8 +4,9 @@
 // Claude's output while it speaks, and keep still (but present) under Reduce Motion. Needs voice-svc; one short Haiku turn.
 import { chromium } from 'playwright';
 import { writeFileSync, mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base, scratch, shots = '/tmp/e2e-voice-wave'] = process.argv.slice(2);
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const exe = SHELL_EXE;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 mkdirSync(shots, { recursive: true });
 const SR = 48000, dir = mkdtempSync('/tmp/vwave-');

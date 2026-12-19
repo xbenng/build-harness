@@ -5,8 +5,9 @@
 import { chromium } from 'playwright';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3999', CWD = process.argv[3];
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, j: await r.json().catch(() => ({})) }; };
 const { j: { id } } = await api('POST', '/api/sessions', { cwd: CWD }); if (!id) { console.log('FAIL create session'); process.exit(1); }

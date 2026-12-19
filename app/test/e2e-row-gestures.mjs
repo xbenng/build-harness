@@ -4,8 +4,9 @@
 // archive survives a feed repaint mid-stroke, counts a flick, and archives on the second swipe.
 // Uses the throwaway instance's own DATA_DIR only (pins, archive marks); never renames (that writes to a real transcript).
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3951';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 const api = async (method, path, body) => { const r = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body ? JSON.stringify(body) : undefined }); if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`); return r.json(); };

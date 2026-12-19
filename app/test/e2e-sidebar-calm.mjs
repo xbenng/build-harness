@@ -5,8 +5,9 @@
 // until it leaves; the open chat's row holds its move until another chat is opened. Phone: with the drawer shut the list takes the
 // true order, so it opens in it; open, a streaming chat stays put; a scroll holds a move about 1.5 s.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3971';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };

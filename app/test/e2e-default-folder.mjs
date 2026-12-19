@@ -45,7 +45,7 @@ for (const vp of [{ width: 1300, height: 850, tag: 'desktop', phone: false }, { 
 	const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, ...(vp.phone ? { isMobile: true, hasTouch: true } : {}) });
 	await page.addInitScript(() => localStorage.setItem('prefetch', '0'));
 	await page.goto(base + '/'); await page.waitForSelector('#new', { state: 'attached' }); await page.waitForTimeout(600);
-	const drawer = async () => { if (vp.phone && !(await page.evaluate(() => document.querySelector('.drawer-open') !== null))) { await page.tap('#menu'); await page.waitForTimeout(400); } };
+	const drawer = async () => { if (vp.phone && !(await page.evaluate(() => document.querySelector('.drawer-open') !== null))) { await page.tap('#menu'); await page.waitForSelector('.drawer-open', { state: 'attached', timeout: 8000 }); } };
 	const tap = (sel) => (vp.phone ? page.tap(sel) : page.click(sel));
 	const openSettings = async () => { await drawer(); await tap('#open-settings'); await page.waitForSelector('#new-folder .acct[data-acct="personal"]', { timeout: 8000 }); };
 	await openSettings();
@@ -91,8 +91,10 @@ for (const vp of [{ width: 1300, height: 850, tag: 'desktop', phone: false }, { 
 	await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 	// the folder disappears: Settings warns, New chat falls back to Home
 	rmSync(B, { recursive: true, force: true });
-	await new Promise((res) => setTimeout(res, 5_500)); // the existence check is cached for 5 s (lib/default-folder.mjs ttl)
+	// the existence check is cached for 5 s (lib/default-folder.mjs ttl): wait for the server to report the folder gone (the state the page reads), not a fixed 5.5 s
+	for (const t = Date.now(); Date.now() - t < 20_000 && (await req('GET', '/api/projects')).j?.defaults?.personal?.missing !== true;) await new Promise((res) => setTimeout(res, 250));
 	await openSettings();
+	await page.waitForSelector('#new-folder .acct[data-acct="personal"] .nf-where.nf-missing', { timeout: 8000 }).catch(() => {}); // the check below still fails if it never shows
 	const miss = await page.$eval('#new-folder .acct[data-acct="personal"] .nf-where', (x) => ({ t: x.textContent, warn: x.classList.contains('nf-missing'), col: getComputedStyle(x).color })).catch(() => null);
 	check(`${vp.tag}: a missing folder is flagged in Settings`, miss?.warn && /is missing, so new chats start in Home/.test(miss.t), JSON.stringify(miss));
 	await page.locator('#new-folder').scrollIntoViewIfNeeded(); await page.screenshot({ path: `/tmp/e2e-default-folder-${vp.tag}-missing.png` });

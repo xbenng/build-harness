@@ -2,8 +2,9 @@
 // base: a THROWAWAY instance with two accounts (personal, work), started with an empty DATA_DIR; scratch dir = its RESTRICT_CWD.
 // It creates sessions (no message is sent, so no claude starts) and deletes nothing: run cleanup.mjs afterwards.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3996', CWD = process.argv[3];
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = async (m, p, b) => { const r = await fetch(BASE + p, { method: m, headers: { 'content-type': 'application/json', origin: BASE }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };

@@ -4,12 +4,13 @@
 // the same status words, "Muted · …" in every state while muted. Shots of each state, plus the browser bar for comparison.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base, scratch, shots = '/tmp/e2e-native-bar'] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const api = (m, path, body) => fetch(base + path, { method: m, headers: { 'content-type': 'application/json', origin: base }, body: body && JSON.stringify(body) }).then((r) => r.json());
 const { id } = await api('POST', '/api/sessions', { cwd: scratch });
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ctx = await b.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 await ctx.addInitScript(() => { window.__posts = []; window.webkit = { messageHandlers: { build: { postMessage: (m) => window.__posts.push(m) } } }; });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));

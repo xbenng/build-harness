@@ -2,10 +2,11 @@
 // The phone sidebar pulled in from the left edge, frame by frame: every rAF delta from touchstart through the settle animation,
 // with the moments the drag starts and the finger lifts, so a hitch can be placed (first move / mid-drag / release / settle).
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const args = process.argv.slice(2), BASE = args.find((a) => /^https?:/.test(a)) || 'http://127.0.0.1:3996';
 const opt = (k, d) => Number((args.find((a) => a.startsWith(`--${k}=`)) || `--${k}=${d}`).split('=')[1]);
 const RATE = opt('rate', 4), RUNS = opt('runs', 5), FROM = opt('from', 8); // --from=150: a swipe from the middle of the chat (the 'maybe' path)
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });

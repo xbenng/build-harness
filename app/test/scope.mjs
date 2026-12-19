@@ -12,7 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 
-const CORE = ['smoke-stub', 'boot-stub', 'views-stub'];
+const CORE = ['boot-stub', 'views-stub']; // (smoke-stub dropped 2026-12-19: every assertion it made is repeated by views-, viewer- and cards-stub)
 // files the whole page shares, or the smoke harness itself: the full smoke
 const ALL = [/^app\/public\/(app\.js|index\.html|sw\.js|js\/core\.js)$/, /^app\/lib\/page-html\.mjs$/, /^app\/test\/(page-stub|smoke-run|smoke)\.(mjs|sh)$/, /^app\/test\/lib\/(?!.*-stub-body\.mjs$|fake-vault\.mjs$|authenticator\.mjs$)/, /^app\/package(-lock)?\.json$/];
 // app.css is not in ALL (2026-12-16, Ben approved docs/research/2026-12-16-deploy-pipeline-streamline.md B2): it maps to CORE plus the layout checks,
@@ -27,7 +27,7 @@ const LAYOUT = ['sidebar-stub', 'sidebar-fit-stub', 'header-fit-stub', 'tap-targ
 const HOT = [/^app\/server\.mjs$/, /^app\/lib\/(chat|feed[\w-]*|session-index|transcripts|page-html|http|auth|gate)\.mjs$/, /^app\/routes\/(sessions|feed)\.mjs$/, /^app\/public\/(app\.js|index\.html|sw\.js|js\/core\.js)$/];
 // page files -> the checks that cover them (beyond CORE)
 const SMOKE_MAP = [
-	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-queued-stub', 'e2e-sections', 'e2e-pin-fold', 'e2e-group-more', 'e2e-row-menu-key']],
+	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-stub', 'e2e-sections', 'e2e-group-more', 'e2e-shortcuts']],
 	[/^app\/(public\/js\/whats-new\.js|test\/e2e-whats-new\.mjs|lib\/release-notes(-core)?\.mjs|routes\/release-notes\.mjs)$/, ['e2e-whats-new', 'shell-*', 'sheets-more-stub']], // What's new: the page, the toast, the Settings rows (the check starts its own instance)
 	[/^app\/public\/js\/win-chrome\.js$/, []], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
 	[/^app\/public\/js\/mac-chrome\.js$/, []], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
@@ -35,38 +35,38 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
 	[/^app\/(public\/js\/turn-cards\.js|test\/turnplan-fold-stub\.mjs)$/, ['turnplan-fold-stub', 'transcript-stub']], // the turn's checklist and recap cards (update_plan / wrap_up), the checklist's fold
 	[/^app\/public\/js\/keys\.js$/, ['e2e-keys-platform', 'shell-*', 'stash-stub', 'sheets-stub']], // keys on every platform, layout and IME
-	[/^app\/public\/js\/row-menu-key\.js$/, ['e2e-row-menu-key', 'e2e-shortcuts', 'sidebar-stub']], // a sidebar row's menu from the keyboard
+	[/^app\/public\/js\/row-menu-key\.js$/, ['e2e-shortcuts', 'sidebar-stub']], // a sidebar row's menu from the keyboard
 	[/^app\/public\/js\/(shortcuts|chat-sheets|tabkeys)\.js$/, ['e2e-shortcuts', 'e2e-link-rclick', 'sheets-stub']], // the shortcut list and the keys it adds (docs/features/keyboard-shortcuts.md)
-	[/^app\/(public\/js\/group-more\.js|test\/e2e-group-more\.mjs)$/, ['e2e-group-more', 'e2e-sections', 'e2e-pin-fold', 'sidebar-stub']], // one Show more / Show less for Pinned, pinned projects and sections (the check starts its own instance)
+	[/^app\/(public\/js\/group-more\.js|test\/e2e-group-more\.mjs)$/, ['e2e-group-more', 'e2e-sections', 'sidebar-stub']], // one Show more / Show less for Pinned, pinned projects and sections (the check starts its own instance)
 	[/^app\/(public\/js\/sidebar-jump\.js|test\/e2e-sidebar-jump\.mjs)$/, ['e2e-sidebar-jump']], // the sidebar's jump buttons (the check starts its own instance)
-	[/^app\/(public\/js\/(sections|sidebar-drag)\.js|lib\/sections\.mjs|routes\/sections\.mjs)$/, ['e2e-sections', 'e2e-pin-fold', 'e2e-group-more', 'sidebar-stub', 'status-chip-stub']], // custom sidebar sections (the check starts its own instance)
-	[/^app\/public\/js\/composer\.js$/, ['composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'thought-swipe-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],
+	[/^app\/(public\/js\/(sections|sidebar-drag)\.js|lib\/sections\.mjs|routes\/sections\.mjs)$/, ['e2e-sections', 'e2e-group-more', 'sidebar-stub', 'status-chip-stub']], // custom sidebar sections (the check starts its own instance)
+	[/^app\/public\/js\/composer\.js$/, ['composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],
 	[/^app\/public\/js\/stash\.js$/, ['stash-stub', 'composer-stub', 'composer-scroll-stub']],
 	[/^app\/public\/js\/btw\.js$/, ['composer-stub', 'btw-shade-stub']], // /btw side chat: btw-shade-stub the bottom shade (drag, keys, hide/show, files pane); e2e-sidechat-ui (real claude) the rest
 	[/^app\/(public\/js\/chat-sheets\.js|test\/btw-shade-stub\.mjs)$/, ['btw-shade-stub']], // the files pane's Side chats Show / Hide
 	[/^app\/public\/js\/(injected|sysmsg)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'session-*']],
-	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-spaces', 'e2e-file-guess', 'session-*']],
+	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-guess', 'session-*']],
 	[/^app\/public\/js\/theme\.js$/, ['theme-md-stub']],
 	[/^app\/public\/js\/(history|scroll-memory|session|model-label|view-history)\.js$/, ['session-*', 'e2e-glide', 'transcript-stub', 'header-fit-stub', 'typing-jitter-stub']], // typing-jitter-stub: the suggestion editor (session.js) and following the end (scroll-memory.js)
 	[/^app\/public\/js\/(find|shell)\.js$/, ['shell-*', 'popout-chat-stub']],
-	[/^app\/public\/js\/focus\.js$/, ['focus-return-stub', 'sheets-stub', 'e2e-row-menu-key']],
-	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'thought-swipe-stub', 'thought-fly-stub', 'move-queued-stub', 'e2e-default-folder', 'swipe-close-stub', 'move-sheet-stub']],
-	[/^app\/public\/js\/folder-pick\.js$/, ['e2e-default-folder', 'sheets-stub', 'sheets-more-stub', 'move-queued-stub', 'move-sheet-stub']],
+	[/^app\/public\/js\/focus\.js$/, ['focus-return-stub', 'sheets-stub', 'e2e-shortcuts']],
+	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'swipe-send-stub', 'thought-fly-stub', 'move-stub', 'e2e-default-folder', 'swipe-close-stub']],
+	[/^app\/public\/js\/folder-pick\.js$/, ['e2e-default-folder', 'sheets-stub', 'sheets-more-stub', 'move-stub']],
 	[/^app\/(lib\/default-folder\.mjs|routes\/projects\.mjs)$/, ['e2e-default-folder']], // server code the check runs for real (it starts its own instance)
-	[/^app\/public\/js\/activity\.js$/, ['activity-stub', 'workflow-stub', 'e2e-wake-panel']],
+	[/^app\/public\/js\/activity\.js$/, ['activity-stub', 'workflow-stub']],
 	[/^app\/public\/js\/(compaction|activity|session|sysmsg|chat-sheets|composer)\.js$/, ['compaction-stub']], // Auto-compact at, the context ring, the compaction row (2026-12-13)
 	[/^app\/public\/js\/(wake-marks|sidebar|sections|pinned-projects|session|chat-sheets)\.js$/, ['e2e-wake-marks']], // the wake-up clock (2026-12-11)
 	[/^app\/public\/js\/cards\.js$/, ['cards-stub', 'e2e-questions', 'e2e-questions-scroll', 'e2e-card-drafts']],
 	[/^app\/lib\/card-drafts\.mjs$/, ['e2e-card-drafts']], // the check runs it for real in its scripted /api/prefs
-	[/^app\/public\/js\/file-guess\.js$/, ['e2e-file-guess', 'e2e-file-spaces', 'e2e-inline', 'e2e-link-rclick']],
-	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'files-more-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'e2e-live-calm', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-spaces', 'e2e-md-inline', 'e2e-media-overlay', 'e2e-popout-place', 'popout-chat-stub', 'e2e-csv', 'e2e-file-guess']],
+	[/^app\/public\/js\/file-guess\.js$/, ['e2e-file-guess', 'e2e-inline', 'e2e-link-rclick']],
+	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-guess', 'e2e-md-inline', 'e2e-media-overlay', 'popout-chat-stub', 'e2e-csv']],
 	[/^app\/public\/js\/csv-[a-z]+\.js$/, ['e2e-csv', 'e2e-file-places']], // the CSV table, its worker, parser and charts
 	[/^app\/(public\/js\/model-view\.js|lib\/vendor3d\.mjs)$/, ['e2e-model-view']], // 3D models in the viewer (starts its own instance)
 	[/^app\/public\/(js\/(dbc-[a-z]+|can-formats)\.js|dbc-view\.css)$/, ['e2e-dbc-view']], // CAN databases in the viewer (starts its own instance)
-	[/^app\/public\/js\/file-places\.js$/, ['e2e-file-places', 'e2e-live-keep', 'viewer-follow-stub', 'e2e-popout-place', 'popout-chat-stub']], // each file's place in the viewer
+	[/^app\/public\/js\/file-places\.js$/, ['e2e-file-places', 'e2e-live-keep', 'viewer-follow-stub', 'popout-chat-stub']], // each file's place in the viewer
 	[/^app\/public\/js\/media-overlay\.js$/, ['e2e-media-overlay', 'e2e-md-inline', 'viewer-stub']], // the media overlay (desktop)
-	[/^app\/public\/js\/md-zoom\.js$/, ['e2e-md-zoom', 'viewer-stub', 'e2e-live-calm']],
-	[/^app\/public\/js\/(outline|zoom-doc|text-layer)\.js$/, ['e2e-text-layer', 'e2e-outline', 'e2e-md-zoom', 'e2e-zoom', 'e2e-office', 'e2e-live-keep', 'e2e-live-calm', 'viewer-stub', 'e2e-file-places', 'e2e-md-inline']], // the Outline panel (Markdown and PDF), the PDF page view
+	[/^app\/public\/js\/md-zoom\.js$/, ['e2e-md-zoom', 'viewer-stub', 'e2e-live-keep']],
+	[/^app\/public\/js\/(outline|zoom-doc|text-layer)\.js$/, ['e2e-text-layer', 'e2e-outline', 'e2e-md-zoom', 'e2e-zoom', 'e2e-office', 'e2e-live-keep', 'viewer-stub', 'e2e-file-places', 'e2e-md-inline']], // the Outline panel (Markdown and PDF), the PDF page view
 	[/^app\/public\/js\/(md-tables|table-tools)\.js$/, ['e2e-md-zoom', 'viewer-stub', 'theme-md-stub', 'transcript-stub', 'e2e-inline']],
 	[/^app\/public\/js\/(convo|signin)\.js$/, ['convo-stub', 'convo-extra-stub', 'sheets-more-stub', 'cards-stub', 'e2e-login-expiry']], // signin.js also holds the sign-in's end line and Renew in App Settings and the #/signin/<profile> link
 	[/^app\/(lib\/login-expiry\.mjs|lib\/login\.mjs|routes\/accounts\.mjs)$/, ['e2e-login-expiry']], // the sign-in expiry monitor: the check starts its own instance with a stand-in claude (Settings rows, Renew, the #/signin/<profile> link)

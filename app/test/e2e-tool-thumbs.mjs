@@ -5,6 +5,7 @@ import os from 'node:os';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 // the NAS checkout's node_modules can lack the runtime's vendor files: VENDOR_MODULES=~/.local/opt/build/app/node_modules
@@ -63,7 +64,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 const browser = await chromium.launch(existsSync(exe) ? { executablePath: exe } : {});
 const errors = [];
 const D = '/tmp/thumbs-test/';

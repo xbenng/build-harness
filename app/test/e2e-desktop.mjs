@@ -9,7 +9,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's 1217 builds, else ~/.local/opt/google-chrome
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's newest builds, else ~/.local/opt/google-chrome
 const BASE = process.argv[2], SHARE = process.argv[3] || null;
 if (!BASE) { console.error('usage: e2e-desktop.mjs <base> [share base]'); process.exit(2); }
 const OUT = '/tmp/e2e-desktop'; mkdirSync(OUT, { recursive: true });

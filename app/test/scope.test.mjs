@@ -13,7 +13,7 @@ const S = (...files) => scopeOf(files, CHECK_NAMES);
 test('a page module runs the boot checks and its own, and the page perf group', () => {
 	const s = S('app/public/js/sidebar.js');
 	assert.deepEqual(s.perf, ['page']);
-	for (const n of ['smoke-stub', 'boot-stub', 'sidebar-stub', 'status-chip-stub']) assert.ok(s.smoke.includes(n), n);
+	for (const n of ['boot-stub', 'sidebar-stub', 'status-chip-stub']) assert.ok(s.smoke.includes(n), n);
 	assert.ok(!s.smoke.includes('e2e-glide') && !s.smoke.includes('composer-stub'));
 });
 
@@ -65,7 +65,7 @@ test('a golden or a split body runs the checks that own it; the server file that
 test('app.css no longer means the full smoke: the boot checks plus the layout set, and the page perf group', () => {
 	const s = S('app/public/app.css');
 	assert.notEqual(s.smoke, 'all');
-	for (const n of ['smoke-stub', 'boot-stub', 'views-stub', 'sidebar-stub', 'header-fit-stub', 'transcript-stub', 'composer-stub', 'viewer-stub', 'sheets-stub']) assert.ok(s.smoke.includes(n), n);
+	for (const n of ['boot-stub', 'views-stub', 'sidebar-stub', 'header-fit-stub', 'transcript-stub', 'composer-stub', 'viewer-stub', 'sheets-stub']) assert.ok(s.smoke.includes(n), n);
 	assert.ok(s.smoke.length >= 10 && s.smoke.length <= 16, `${s.smoke.length} checks`);
 	assert.deepEqual(s.perf, ['page']); assert.equal(s.perfRequired, false);
 	assert.equal(S('app/public/app.css', 'app/public/app.js').smoke, 'all'); // another file that needs everything still wins

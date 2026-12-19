@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2]; const RATE = 4;
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const phone of [true, false]) {

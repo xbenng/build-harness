@@ -7,9 +7,10 @@ import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
 import http from 'node:http';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: e2e-desk-sound.mjs <base>'); process.exit(2); }
-const SHELL = `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`;
+const SHELL = SHELL_EXE;
 let fails = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
 const api = (m, p, b) => fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());

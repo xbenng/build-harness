@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import os from 'node:os';
 import { openAllSettings } from './lib/settings.mjs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base] = process.argv.slice(2);
 if (!base) { console.error('usage: e2e-prompts.mjs <base>'); process.exit(2); }
 let failed = 0;
@@ -12,7 +13,7 @@ const req = async (m, p, b) => { const r = await fetch(base + p, { method: m, he
 const cwd = (await req('GET', '/api/projects')).body.projects.find((p) => p.name === 'Scratch')?.path;
 const { id } = (await req('POST', '/api/sessions', { cwd })).body;
 check('too long a chat prompt is refused', (await req('PATCH', `/api/sessions/${id}`, { systemPrompt: 'x'.repeat(20001) })).status === 400);
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell` });
+const browser = await chromium.launch({ executablePath: SHELL_EXE });
 for (const vp of [{ width: 1300, height: 900 }, { width: 390, height: 844 }]) {
 	const tag = vp.width < 900 ? 'phone' : 'desk';
 	const page = await browser.newPage({ viewport: vp });

@@ -13,6 +13,7 @@
 import { chromium, webkit } from 'playwright';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 // WebKit needs Playwright's own WebKit build (not on the maintainer's server as of 2026-11-30), so Chromium unless asked
 const [BASE, LOG, SECS = '60', WHICH = 'chromium'] = process.argv.slice(2);
 if (!BASE || !LOG) { console.error('usage: e2e-desk-keepalive.mjs <base> <server.log> [seconds] [chromium|webkit|chromium,webkit]'); process.exitCode = 2; }
@@ -23,7 +24,7 @@ else {
 	const api = (m, p, b) => fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
 	const lines = (what) => readFileSync(LOG, 'utf8').split('\n').filter((l) => l.includes(`[desktop] viewer ${what}`));
 	const waitLog = async (what, n, ms = 8000) => { const t = Date.now(); while (lines(what).length < n) { if (Date.now() - t > ms) return false; await sleep(50); } return true; };
-	const EXE = { chromium: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell` };
+	const EXE = { chromium: SHELL_EXE };
 	const types = { chromium, webkit };
 	// before the page's own scripts: a visibilityState the test can set, and a list of the page's WebSockets
 	const init = () => {

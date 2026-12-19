@@ -11,6 +11,7 @@ import { appendFileSync, readFileSync, statSync, existsSync, readdirSync } from 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASE = process.argv[2], D = process.argv[3];
 if (!BASE || !D) { console.error('usage: e2e-secret.mjs BASE D'); process.exit(2); }
@@ -58,7 +59,7 @@ const row = (await api('GET', '/api/sessions')).sessions.find((r) => r.id === id
 check('the list row says it waits for Ben', row?.asks === 1);
 
 // the page: type it, peek, hide, Enter
-const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || SHELL_EXE });
 const errors = [];
 try {
 	const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
@@ -140,7 +141,7 @@ const cardW = ev.filter((e) => e.t === 'secret').at(-1);
 check('Claude withdrew its own form', cardW?.reqId !== card2?.reqId && ev.some((e) => e.t === 'resolved' && e.reqId === cardW?.reqId && e.secret === 'withdrawn' && e.reason === 'not needed after all') && s.secrets === 0 && !existsSync(path.join(D, 'secrets', 'third')), JSON.stringify(cardW));
 refused = 0; try { await api('POST', `/api/sessions/${id}/secret`, { id: cardW?.reqId, value: 'late' }); } catch (e) { refused = e.status; }
 check('a withdrawn form cannot be filled in', refused === 410 && !existsSync(path.join(D, 'secrets', 'third')), String(refused));
-const browserW = await chromium.launch({ executablePath: process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browserW = await chromium.launch({ executablePath: process.env.CHROME_EXE || SHELL_EXE });
 try {
 	const page = await (await browserW.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
 	await page.goto(`${BASE}/#/s/${id}`);
@@ -159,7 +160,7 @@ s = await idle(id);
 ev = await events(id);
 const card3 = ev.filter((e) => e.t === 'secret').at(-1);
 check('a Passwords form was posted', card3?.state === 'open' && card3.passwords === true && card3.site === 'github.com', JSON.stringify(card3));
-const browser2 = await chromium.launch({ executablePath: process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browser2 = await chromium.launch({ executablePath: process.env.CHROME_EXE || SHELL_EXE });
 const errors2 = [];
 try {
 	const page = await (await browser2.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();

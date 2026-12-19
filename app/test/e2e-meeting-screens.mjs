@@ -5,6 +5,7 @@
 // Usage: node app/test/e2e-meeting-screens.mjs <base>   (shots ${process.env.SHOTS || '/tmp'}/e2e-meeting-screens-*.png)
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base] = process.argv.slice(2);
 if (!base) { console.error('usage: e2e-meeting-screens.mjs <base>'); process.exit(2); }
 let failed = 0;
@@ -16,7 +17,7 @@ const { id } = await api('POST', '/api/sessions', { cwd });
 const { id: other } = await api('POST', '/api/sessions', { cwd });
 await api('PATCH', `/api/sessions/${id}`, { meeting: true, title: 'Standup meeting' });
 await api('PATCH', `/api/sessions/${other}`, { title: 'Other chat' });
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`,
+const browser = await chromium.launch({ executablePath: SHELL_EXE,
 	args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--auto-accept-this-tab-capture', '--auto-select-desktop-capture-source=Entire screen'] });
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['microphone'] });
 const page = await ctx.newPage();

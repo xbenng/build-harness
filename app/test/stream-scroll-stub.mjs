@@ -37,11 +37,14 @@ try {
 	const cdp = await c.newCDPSession(page);
 	const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
 	const view = () => page.evaluate(() => { const l = document.getElementById('log'); return { top: Math.round(l.scrollTop), fromEnd: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), jump: !document.getElementById('jump').hidden }; });
+	// the next frame: CDP acknowledges a touch on a passive listener before the page has it, and the page gets it at the start of the next
+	// frame, so on a busy box a read right after the send can come before the page saw the finger move (2026-12-19: one 22 px follow)
+	const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
 	// a drag on the transcript by dy (finger down = reading up), `step` px a step; the scroll position after every step
 	const drag = async (dy, { x = 200, y0, step = 6 } = {}) => {
 		const r = await page.locator('#log').boundingBox(); const y = y0 ?? r.y + r.height * (dy > 0 ? 0.3 : 0.7), tops = [];
-		await touch('touchStart', x, y); const n = Math.max(1, Math.round(Math.abs(dy) / step));
-		for (let k = 1; k <= n; k++) { await touch('touchMove', x, y + dy * k / n); await sleep(16); tops.push((await view()).top); }
+		await touch('touchStart', x, y); await frame(); const n = Math.max(1, Math.round(Math.abs(dy) / step));
+		for (let k = 1; k <= n; k++) { await touch('touchMove', x, y + dy * k / n); await frame(); tops.push((await view()).top); }
 		await sleep(60); tops.push((await view()).top); await touch('touchEnd', 0, 0); await sleep(120); return tops;
 	};
 

@@ -2,6 +2,7 @@
 // (Ben, 2026-11-18). Usage: node app/test/e2e-sidebar-accent.mjs <throwaway base>   (shot /tmp/e2e-sidebar-accent.png)
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base] = process.argv.slice(2);
 if (!base) { console.error('usage: e2e-sidebar-accent.mjs <base>'); process.exit(2); }
 let failed = 0;
@@ -10,7 +11,7 @@ const api = async (m, p, b) => (await fetch(base + p, { method: m, headers: { 'c
 const pj = await api('GET', '/api/projects');
 const cwd = pj.projects.find((p) => p.name === 'Scratch')?.path;
 const { id } = await api('POST', '/api/sessions', { cwd });
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell` });
+const browser = await chromium.launch({ executablePath: SHELL_EXE });
 for (const accent of ['', '#5ecb7a']) {
 	const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
 	await page.addInitScript((a) => { if (a) localStorage.setItem('accent', a); else localStorage.removeItem('accent'); localStorage.setItem('prefetch', '0'); }, accent);

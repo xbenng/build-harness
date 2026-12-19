@@ -1,9 +1,55 @@
 {
   "channels": {
-    "edge": "2026.12.19-4",
+    "edge": "2026.12.19-5",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-5",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:648ab1ebbdb9cadb1ea3ee7046b8c4442f438c07c820b86e1df311cf44a263cb",
+          "sizeBytes": 4034244828
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:df2ea7b00ec081a9323d7000ce6a698ecd161abcae13f657e70a3b325b20141f",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Files: A bare name in a chat on a paired machine opens the file the chat worked on (#17) (by Thomas Willson)",
+        "Viewer: swipe, arrow keys and side buttons go to the chat's next or previous picture (#16) (by Thomas Willson)",
+        "Suggested side tasks: suggest_task and dismiss_task (#15) (by Thomas Willson)",
+        "Hand_off: a new chat that carries on this chat's work from a written summary (#14) (by Thomas Willson)",
+        "Question cards: an option's description wraps on touch screens too, instead of an ellipsis (#13) (by Thomas Willson)",
+        "Machines: a chat found on a paired machine keeps it, whoever writes its store entry (#12) (by Thomas Willson)",
+        "Sidebar: an offline machine's chats say so clearly, at once (#11) (by Thomas Willson)",
+        "Settings: Text size (this browser) (#10) (by Thomas Willson)",
+        "Chat background: size the map's frame in pixels from its box (#9) (by Thomas Willson)",
+        "History: show the conversation from before its compactions (#8) (by Thomas Willson)",
+        "Desktops on paired machines: virtual desktops, screenshots, input and a live view, as on the build host (#7) (by Thomas Willson)",
+        "Settings: The permission mode new chats start in (#5) (by Thomas Willson)"
+      ]
+    },
     {
       "version": "2026.12.19-4",
       "date": "2026-12-19",

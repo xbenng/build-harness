@@ -5,8 +5,9 @@
 // one (the chats get made-up activity times over a minute old, so the bump is a fresh burst), a repaint with the SAME order starts no slide, a search (or clearing it) starts none, rows still slide up after a swiped
 // row is archived, no row is left marked .flipping, and Reduce Motion starts none.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3971';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };

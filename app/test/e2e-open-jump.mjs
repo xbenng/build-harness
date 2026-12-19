@@ -3,11 +3,12 @@
 // connection (150 ms, 200 KB/s) the history arrives in pieces over about a second; the pane must stay hidden meanwhile, and every
 // frame on which it is visible must already be at the end. Phone layout, a chat switch and a fresh load. (Flat was dropped 2026-11-18.)
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2];
 const list = (await (await fetch(base + '/api/sessions')).json()).sessions;
 if (list.length < 6) { console.log('FAIL needs an instance listing at least 6 conversations'); process.exit(1); }
 const big = list.slice(0, 12)[3], other = list[5];
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const watch = (p, ms) => p.evaluate((ms) => new Promise((res) => { const L = document.getElementById('log'), out = [], t0 = performance.now();
 	const tick = () => { out.push({ t: Math.round(performance.now() - t0), top: L.scrollTop, end: L.scrollHeight - L.clientHeight, op: Number(getComputedStyle(L).opacity), n: L.children.length }); if (performance.now() - t0 < ms) requestAnimationFrame(tick); else res(out); }; requestAnimationFrame(tick); }), ms);

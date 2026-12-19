@@ -14,6 +14,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const D = mkdtempSync('/tmp/build-test-qlive-'); mkdirSync(`${D}/data`); mkdirSync(`${D}/scratch`);
@@ -46,7 +47,7 @@ await until('the first reply', async () => { const s = await status(id); return 
 // a restart: the chat is no longer in memory, so the next requests for it race to load it
 kill(); await sleep(800); await start();
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || SHELL_EXE });
 const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
 // no prefetch: on Ben's devices it skips chats the device already has a copy of, so those are still cold when he opens them
 await ctx.addInitScript(() => localStorage.setItem('prefetch', '0'));

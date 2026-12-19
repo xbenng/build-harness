@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const [BASE, SCR] = process.argv.slice(2);
 if (!BASE || !SCR) { console.error('usage: e2e-scratch-hide.mjs <base> <scratch dir>'); process.exit(2); }
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 let bad = 0; const check = (name, ok, more = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + more}`); if (!ok) bad++; };
 
 const cwd = fs.realpathSync(SCR), proj = path.join(os.homedir(), '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));

@@ -2,8 +2,9 @@
 // base: a THROWAWAY instance that lists real conversations read-only. /api/board is answered with fake cards here, so nothing is sorted
 // or dispatched; opening a chat only reads it, every PATCH and board action is intercepted.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3996';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

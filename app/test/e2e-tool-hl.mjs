@@ -7,6 +7,7 @@ import http from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 const PORT = Number(process.argv[2]) || 3994;
@@ -49,7 +50,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_EXE || SHELL_EXE });
 const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.stack.split('\n').slice(0, 3).join(' / ')));

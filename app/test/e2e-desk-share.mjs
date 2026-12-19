@@ -6,21 +6,19 @@
 // screenshot (always). Off (the pill) records nothing. Also: the share pill is hidden while off; a desktop with no chat of its own asks which chat and sends there;
 // Follow off (default) keeps the pointer still on hover while clicks land, Follow on makes it follow, a phone drag hovers; the dock's close is a
 // disconnect; docked in a second chat, both chats get the events. Screenshots in /tmp/e2e-desktop/desk-share-*.png. Stops the desktops it made.
-// Browsers: CHROME_EXE (viewer) and CHROME_FULL (on the desktop), else Playwright's 1217 builds, else ~/.local/opt/google-chrome.
+// Browsers: CHROME_EXE (viewer) and CHROME_FULL (on the desktop), else Playwright's newest builds, else ~/.local/opt/google-chrome.
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { end } from './lib/end.mjs';
 import os from 'node:os';
 import path from 'node:path';
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs';
 const [BASE, D] = process.argv.slice(2);
 if (!BASE || !D) { console.error('usage: e2e-desk-share.mjs <base> <instance dir>'); end(2); }
 else {
 const OUT = '/tmp/e2e-desktop'; mkdirSync(OUT, { recursive: true });
-const PW = `${os.homedir()}/.cache/ms-playwright`;
-const GC = `${os.homedir()}/.local/opt/google-chrome/opt/google/chrome/chrome`;
-const pick = (...p) => p.find((x) => x && existsSync(x));
-const SHELL = pick(process.env.CHROME_EXE, `${PW}/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`, GC), FULL = pick(process.env.CHROME_FULL, `${PW}/chromium-1217/chrome-linux64/chrome`, GC);
+const SHELL = SHELL_EXE, FULL = FULL_EXE; // lib/chrome-path.mjs: CHROME_EXE / CHROME_FULL, else the newest Playwright builds, else Google Chrome
 let fails = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
 const api = async (m, p, b) => { const r = await fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`${m} ${p}: ${r.status} ${j.error || ''}`); return j; };

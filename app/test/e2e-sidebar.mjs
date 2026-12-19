@@ -1,8 +1,9 @@
 // node test/e2e-sidebar.mjs [base]: the sidebar's behaviour after the performance pass (kept rows, content-visibility, class-based swipe).
 // base: a THROWAWAY instance that lists real conversations read-only. Opens a conversation to read it, sends nothing; every PATCH is intercepted.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3996';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -9,9 +9,10 @@
 import { chromium } from 'playwright';
 import { writeFileSync, readFileSync, renameSync, mkdirSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3999', CWD = process.argv[3];
 if (!CWD) { console.log('usage: e2e-live-preview.mjs <base> <scratch dir>'); process.exit(2); }
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const PUB = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, j: await r.json().catch(() => ({})) }; };

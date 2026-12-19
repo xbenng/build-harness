@@ -6,9 +6,10 @@
 // Phone: the extra-keys row (Ctrl sticky, ↑ recalls history). Closes every terminal it made.
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2], DIR = process.argv[3];
 if (!BASE || !DIR) { console.error('usage: e2e-terminal.mjs <base> <folder inside RESTRICT_CWD>'); process.exit(2); }
-const EXE = `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`;
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let fails = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) fails++; };

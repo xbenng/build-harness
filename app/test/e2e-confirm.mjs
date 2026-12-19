@@ -2,8 +2,9 @@
 // the native confirm(). Against a THROWAWAY instance: Enter = OK, Esc / scrim / ✕ cancel, danger puts focus on Cancel and styles OK,
 // a question asked from inside a sheet leaves that sheet as it was, and no native dialog ever opens.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [BASE = 'http://127.0.0.1:3999', SHOTS = ''] = process.argv.slice(2);
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 for (const phone of [true, false]) {

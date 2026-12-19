@@ -11,6 +11,7 @@ import { appendFileSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const BASE = process.argv[2], D = process.argv[3];
 let failed = 0;
@@ -39,7 +40,7 @@ function holders(dir, needle) {
 	try { return execFileSync('grep', ['-rlF', '--', needle, dir], { encoding: 'utf8' }).split('\n').filter(Boolean); } catch (e) { return e.status === 1 ? [] : [`grep failed: ${e.message}`]; }
 }
 const rnd = () => Math.random().toString(36).slice(2, 8);
-const EXE = process.env.CHROME_EXE || process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = process.env.CHROME_EXE || SHELL_EXE;
 const VIEWS = { desktop: { viewport: { width: 1280, height: 860 } }, phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
 
 async function main() {

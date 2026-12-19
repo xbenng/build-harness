@@ -105,7 +105,10 @@ async function run(label, viewport, extra = {}) {
 		check('desktop: back to the table', true);
 		// ---- hidden columns (Ben, 2026-12-10) ----
 		const hideB = '#viewer .csvth[data-c="1"] .csvhide';
-		check('desktop: the hide button is out of sight until the header is hovered', await page.$eval(hideB, (e) => getComputedStyle(e).opacity) === '0');
+		// (waited for: the table was just redrawn, and its 120 ms fade may still be running on a busy box; a button that stays shown fails)
+		const hideOp = () => page.$eval(hideB, (e) => getComputedStyle(e).opacity);
+		await waitFor(async () => (await hideOp()) === '0', { timeout: 3000 });
+		check('desktop: the hide button is out of sight until the header is hovered', (await hideOp()) === '0', await hideOp());
 		await page.hover('#viewer .csvth[data-c="1"] .csvtl'); await sleep(250);
 		check('desktop: hovering a header discloses its hide button', await page.$eval(hideB, (e) => getComputedStyle(e).opacity) === '1');
 		await page.click(hideB); await sleep(300);
@@ -142,10 +145,14 @@ async function run(label, viewport, extra = {}) {
 
 		// ---- place kept through a close; summary and chart ----
 		await open(MID); await ready();
-		await page.evaluate(() => { const s = document.querySelector('#viewer .csvsc'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 })); s.scrollTop = 28 * 1500; }); await sleep(300);
-		const top0 = await page.$$eval('#viewer .csvn', (e) => e.map((x) => +x.textContent.replace(/,/g, '')).filter((n) => n > 0));
-		await close(); await open(MID); await ready(); await sleep(300);
-		const top1 = await page.$$eval('#viewer .csvn', (e) => e.map((x) => +x.textContent.replace(/,/g, '')).filter((n) => n > 0));
+		await page.evaluate(() => { const s = document.querySelector('#viewer .csvsc'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 })); s.scrollTop = 28 * 1500; });
+		// the row numbers on screen, waited for (not a fixed 300 ms): the rows are drawn on the next frame, and a reopened table puts its place back once the worker has read the file
+		const rowsOnScreen = () => page.$$eval('#viewer .csvn', (e) => e.map((x) => +x.textContent.replace(/,/g, '')).filter((n) => n > 0));
+		await waitFor(async () => (await rowsOnScreen()).includes(1500), { timeout: 5000 });
+		const top0 = await rowsOnScreen();
+		await close(); await open(MID); await ready();
+		await waitFor(async () => (await rowsOnScreen()).includes(1500), { timeout: 5000 });
+		const top1 = await rowsOnScreen();
 		check('desktop: a closed table opens at the same rows', top1.includes(1500) && top0.includes(1500), `${top0.slice(0, 2)} / ${top1.slice(0, 2)}`);
 		// ---- its own text size (Ben, 2026-12-10: "pinch zoom not working on table view") ----
 		const zst = () => page.evaluate(() => { const r = document.querySelector('#viewer .csvr'), th = document.querySelector('#viewer .csvth[data-c="2"]'), p = document.querySelector('#viewer .csvbar .mdzpill'); return { rh: r.offsetHeight, w: th.offsetWidth, fs: parseFloat(getComputedStyle(document.querySelector('#viewer .csvc')).fontSize), pill: p && !p.hidden ? p.textContent : null, top: Math.min(...[...document.querySelectorAll('#viewer .csvn')].filter((e) => e.getBoundingClientRect().top >= document.querySelector('#viewer .csvbody').getBoundingClientRect().top - 1 + document.querySelector('#viewer .csvsc').scrollTop * 0 && e.getBoundingClientRect().top >= document.querySelector('#viewer .csvhead').getBoundingClientRect().bottom - 2).map((e) => +e.textContent.replace(/,/g, ''))) }; });

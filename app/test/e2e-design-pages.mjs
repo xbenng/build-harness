@@ -2,8 +2,9 @@
 // Design review 2026-12-02 (P2-7, P2-10, P2-12): page headers carry their title on a phone, five board columns fit at 1440 with the
 // sidebar open, the empty states say what is empty and how to start, the desktop home lists what needs you. Board and sessions are faked.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:3999', shots = process.argv[3] || '';
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const now = Date.now();
 const BOARD = { now, mode: 'ask', accounts: ['personal', 'work'], cards: [{ id: 'i1', col: 'inbox', title: 'a thought', text: 'a thought', state: 'note', source: 'thought', account: 'personal', updated: now - 1000 }] };

@@ -3,6 +3,11 @@
 // (Scheduled jobs → #/jobs); ? opens it when not typing; the page keys ⌥⇧J / ⌥⇧E / ⌥⇧P go to the page and back; F2 and ⌃X ⌃X act on
 // the FOCUSED row (rename sheet with its name; archived, then ⌥Z presses the toast's Undo); ⌥⇧L puts the focus in the transcript and Esc
 // brings it back; ⌥⇧U opens the file picker; a sheet keeps Tab inside it. No claude turn runs (chats are made, never sent a message).
+// Then, on the same instance with its own chats (merged here 2026-12-19 from e2e-row-menu-key.mjs; Ben's task board, 2026-12-11; js/row-menu-key.js):
+// a sidebar row's menu from the keyboard: with a chat row focused (← from the message box, ↑↓), ⌥Enter opens the same menu as a right-click
+// and does not open the chat; Esc closes it and the focus is back on the row; Shift+F10 and the menu key open it too, once; picking an item
+// runs it (Rename); Enter and Space still open the chat; right-click still opens the menu; ⌥⇧Enter and ⌃⌥Enter do not; the browser's own
+// menu does not open over ours (Firefox).
 // Usage: node app/test/e2e-shortcuts.mjs (starts and stops its own instance; a smoke check), or against one you started:
 //   eval "$(app/test/instance.sh start)"; node app/test/e2e-shortcuts.mjs "$BASE" "$D"; app/test/instance.sh stop "$D"
 import { mkdirSync } from 'node:fs';
@@ -117,6 +122,64 @@ try {
 		await page.keyboard.press('Escape'); await sleep(200);
 		await page.unroute('**/api/sessions/*'); }
 	check('no page errors', !errors.length, errors.join(' | '));
+	// ---- a sidebar row's menu from the keyboard (e2e-row-menu-key.mjs until 2026-12-19; Ben's task board 2026-12-11; js/row-menu-key.js): same instance, own chats and page ----
+	{
+		const RA = `${D}/rmk-alpha`; mkdirSync(RA, { recursive: true });
+		const rids = []; for (let i = 0; i < 3; i++) rids.push((await req('POST', '/api/sessions', { cwd: RA, account: 'personal' })).status.id);
+		const rctx = await ctx(browser, 'desktop'), page = await rctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message));
+		await page.route('**/api/sessions/*', (r) => r.request().method() === 'PATCH' ? r.fulfill({ json: {} }) : r.continue());
+		await page.goto(base + `/#/s/${rids[0]}`); await page.waitForSelector(`.srow[data-id="${rids[1]}"]`); await sleep(600);
+		const st = () => page.evaluate(() => { const a = document.activeElement, sh = document.getElementById('sheet'); return { focus: a?.closest?.('.srow')?.dataset.id || a?.id || a?.tagName, open: !sh.hidden, menu: Boolean(sh.querySelector('.rowmenu')) || sh.classList.contains('rowmenu') || Boolean(sh.closest('.rowmenu')), text: sh.hidden ? '' : sh.innerText, hash: location.hash }; });
+		const opens = () => page.evaluate(() => window.__opens || 0);
+		await page.evaluate(() => { const sh = document.getElementById('sheet'); new MutationObserver(() => { if (!sh.hidden && !sh.__was) window.__opens = (window.__opens || 0) + 1; sh.__was = !sh.hidden; }).observe(sh, { attributes: true, attributeFilter: ['hidden'] }); });
+		await page.focus('#input'); await page.keyboard.press('ArrowLeft'); await sleep(200);
+		let s = await st(); check('← from the message box: the open chat\'s row has focus', s.focus === rids[0], JSON.stringify(s.focus));
+		// step to another chat's row, then ⌥Enter
+		const rows = await page.$$eval('#sessions .srow', (r) => r.map((x) => x.dataset.id));
+		const target = rows[rows.indexOf(rids[0]) + 1] || rows[rows.indexOf(rids[0]) - 1];
+		await page.keyboard.press(rows.indexOf(rids[0]) + 1 < rows.length ? 'ArrowDown' : 'ArrowUp'); await sleep(150);
+		check('↓ moves to the next row', (await st()).focus === target);
+		const title = await page.$eval(`.srow[data-id="${target}"] .name`, (n) => n.textContent.trim()).catch(() => '');
+		await page.keyboard.press('Alt+Enter'); await sleep(400);
+		s = await st();
+		check('⌥Enter: the row menu opens', s.open && /Pin|Unpin/.test(s.text) && /Rename/.test(s.text) && /Archive/.test(s.text), s.text.slice(0, 60).replace(/\s+/g, ' '));
+		check('⌥Enter: the menu is that chat\'s (its title)', !title || s.text.includes(title.slice(0, 20)), title);
+		check('⌥Enter: the chat did not open under it', s.hash === `#/s/${rids[0]}`, s.hash);
+		await sleep(300); check('⌥Enter: still the same chat after the key is up', (await st()).hash === `#/s/${rids[0]}`);
+		await page.keyboard.press('Escape'); await sleep(300);
+		s = await st(); check('Esc closes it, focus back on the row', !s.open && s.focus === target, JSON.stringify({ open: s.open, focus: s.focus }));
+		let n = await opens(); await page.keyboard.press('Shift+F10'); await sleep(500);
+		s = await st(); check('Shift+F10 opens the menu, once', s.open && /Rename/.test(s.text) && (await opens()) === n + 1, String((await opens()) - n));
+		check('the contextmenu that follows the key is cancelled where the focus went (no browser menu over ours; Firefox)', await page.evaluate(() => { const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(ev); return ev.defaultPrevented; }));
+		await page.keyboard.press('Escape'); await sleep(300);
+		n = await opens(); await page.keyboard.press('ContextMenu'); await sleep(500);
+		s = await st(); check('the menu key opens it, once', s.open && /Rename/.test(s.text) && (await opens()) === n + 1, String((await opens()) - n));
+		await page.keyboard.press('Escape'); await sleep(300);
+		{ await page.keyboard.press('ArrowDown'); await sleep(150); const f = (await st()).focus; check('after it, ↓ goes on through the list', f && f !== target && f !== 'input', f);
+			await page.keyboard.press('Escape'); await sleep(250); check('and Esc from the list is the message box again', (await st()).focus === 'input', (await st()).focus);
+			await page.locator(`.srow[data-id="${target}"]`).focus(); await sleep(100); }
+		for (const k of ['Alt+Shift+Enter', 'Control+Alt+Enter']) { await page.keyboard.press(k); await sleep(300); check(`${k} does not open the menu`, !(await st()).open); if ((await st()).open) { await page.keyboard.press('Escape'); await sleep(200); } }
+		// pick an item by keyboard: Rename
+		await page.locator(`.srow[data-id="${target}"]`).focus(); await page.keyboard.press('Alt+Enter'); await sleep(400);
+		await page.locator('#sheet .optc').filter({ has: page.locator('b', { hasText: /^Rename$/ }) }).first().click(); await sleep(400);
+		s = await st(); check('picking Rename in it opens the rename sheet', s.open && !/Archive/.test(s.text) && Boolean(await page.$('#sheet input')), s.text.slice(0, 60).replace(/\s+/g, ' '));
+		await page.keyboard.press('Escape'); await sleep(300);
+		{ const a = await st(); if (a.focus !== 'input') { await page.keyboard.press('Escape'); await sleep(250); }
+			check('after a pick, nothing keeps the row mark once the focus is back in the message box', (await st()).focus === 'input' && !(await page.$('[data-keep-focus]')), (await st()).focus); }
+		// right-click still opens it; Enter on a row still opens the chat
+		await page.locator(`.srow[data-id="${target}"]`).click({ button: 'right' }); await sleep(400);
+		check('right-click still opens the menu', (await st()).open && /Rename/.test((await st()).text));
+		await page.keyboard.press('Escape'); await sleep(300);
+		check('right-click, Esc: the message box as before (only a keyboard-opened menu keeps the row)', (await st()).focus === 'input', (await st()).focus);
+		await page.locator(`.srow[data-id="${target}"]`).focus(); await page.keyboard.press('Enter'); await sleep(500);
+		check('Enter on a focused row still opens the chat', (await st()).hash === `#/s/${target}`);
+		// Space on a focused row still opens the chat, like Enter
+		await page.focus('#input'); await page.keyboard.press('ArrowLeft'); await sleep(200);
+		{ const other = (await st()).focus === rids[0] ? rids[0] : null; await page.keyboard.press('ArrowDown'); await sleep(150); const f = (await st()).focus;
+			await page.keyboard.press('Space'); await sleep(500); check('Space on a focused row still opens the chat, no menu', (await st()).hash === `#/s/${f}` && !(await st()).open, `${f} ${(await st()).hash} ${other}`); }
+		check('row menu: no page errors', !errors.length, errors.join(' | '));
+		await rctx.close();
+	}
 } catch (e) { check('ran to the end', false, e.message); }
 finally { await browser?.close().catch(() => {}); if (own) try { execFileSync('bash', [INST, 'stop', D]); } catch {} }
 summary();

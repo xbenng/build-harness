@@ -68,6 +68,10 @@ try {
 		const same = (name, from) => { const got = sent(from); check(`${run}: ${name} sends ${B(EXPECT[name])}`, UNORDERED.has(name) ? asSet(got) === asSet(EXPECT[name]) : B(got) === B(EXPECT[name]), B(got)); };
 		const val = () => page.evaluate(() => document.getElementById('input').value);
 		const slash = () => page.evaluate(() => { const b = document.getElementById('slash'); return { hidden: b.hidden, items: [...b.querySelectorAll('.slitem')].map((x) => x.textContent), on: [...b.children].findIndex((x) => x.classList.contains('on')) }; });
+		const draftPuts = (from) => stub.calls.slice(from).filter((c) => c.method === 'PUT' && c.path === '/api/prefs' && /"draft"/.test(c.body || ''));
+		/* the draft is pushed 1.2 s after the last key: wait for that PUT to be recorded (soft: an unchanged draft sends none) instead of a fixed sleep */
+		const drained = (from, text) => waitFor(() => draftPuts(from).some((c) => text === undefined || JSON.parse(c.body).draft.text === text), { timeout: 4000 });
+		const clearBox = async () => { const f = mark(); await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await drained(f, ''); };
 		const typeIn = async (t) => { await page.fill('#input', ''); await page.focus('#input'); await page.keyboard.type(t); };
 		const sendBtn = () => page.evaluate(() => { const b = document.getElementById('send'); return { text: b.dataset.mode === 'stop' ? '■' : '↑', disabled: b.disabled, label: b.getAttribute('aria-label') }; });
 
@@ -80,7 +84,7 @@ try {
 		// a draft from another browser, by the feed
 		await stub.push('/api/feed', { t: 'prefs', tab: 'other', draft: { id: A, text: 'typed elsewhere', at: now + 9000 } });
 		check(`${run}: a draft from another browser (feed) replaces the box`, Boolean(await waitFor(async () => (await val()) === 'typed elsewhere')), await val());
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1500);
+		await clearBox();
 		check(`${run}: empty box: the button is disabled`, (await sendBtn()).disabled === true);
 
 		// grow: many lines make the box taller
@@ -88,11 +92,11 @@ try {
 		await page.fill('#input', 'a\nb\nc\nd\ne\nf'); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input')));
 		const h2 = await page.evaluate(() => document.getElementById('input').offsetHeight);
 		check(`${run}: the box grows with its lines`, h2 > h1, `${h1} -> ${h2}`);
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1500);
+		await clearBox();
 
 		// the draft is pushed 1.2 s after the last key
-		let m = mark(); await typeIn('half a thought'); await sleep(1700); same('draftTyped', m);
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1500);
+		let m = mark(); await typeIn('half a thought'); check(`${run}: the typed draft is pushed`, Boolean(await drained(m, 'half a thought')), B(draftPuts(m).map((c) => c.body))); same('draftTyped', m);
+		await clearBox();
 
 		// type and send (desktop: Enter; phone: the button)
 		m = mark(); await typeIn('hello world');
@@ -167,26 +171,31 @@ try {
 		await page.keyboard.press('Enter'); await page.keyboard.press('ArrowLeft'); check(`${run}: ← steps back too`, (await page.locator('#slash .rwitem').count()) === 2);
 		m = mark(); await page.locator('#slash .rwitem').nth(1).click(); await page.locator('#slash .rwitem b', { hasText: 'Rewind in place' }).click(); await sleep(600); same('rewindInPlace', m);
 		check(`${run}: rewinding puts the old words back in the box`, Boolean(await waitFor(async () => (await val()) === 'the old words')), await val());
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1400);
+		await clearBox();
 		// the first message has no Fork
 		await page.focus('#input'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForSelector('#slash .rwitem');
 		await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter');
 		check(`${run}: the first message's options have no Fork`, B(await page.locator('#slash .rwitem b').allTextContents()) === B(['Rewind to here', 'Rewind and restore files', 'Rewind in place', 'Pin message', 'Copy']));
 		m = mark(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(600); same('firstMsg', m);
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1400);
+		await clearBox();
 
 		// a message's action sheet (right click on the bubble)
 		await page.locator('#log .user .bubble', { hasText: 'second words' }).click({ button: 'right' });
-		check(`${run}: right-clicking a message opens its sheet with the options`, Boolean(await waitFor(() => page.locator('#sheet:not([hidden]) .opt').count().then((n) => n === 6))) && /Your message/.test(await page.locator('#sheet').innerText()));
+		// the six options of the message come at once; the three link options (js/item-links.js) are added a moment later, so 6 is only a passing state
+		const sheetLabels = () => page.locator('#sheet:not([hidden]) .opt b').allTextContents();
+		const BASE6 = ['Rewind to here', 'Rewind and restore files', 'Rewind in place', 'Fork from here', 'Pin message', 'Copy'];
+		const actLabels = () => page.evaluate(() => [...document.querySelectorAll('#sheet:not([hidden]) .opt b')].filter((b) => !b.closest('.msglinks')).map((b) => b.textContent)); // the message's own actions: exactly these six (its link options come after, in .msglinks)
+		const sixOpts = () => waitFor(async () => (await sheetLabels()).length >= 6, { timeout: 10000 });
+		check(`${run}: right-clicking a message opens its sheet with the options`, Boolean(await sixOpts()) && B((await sheetLabels()).slice(0, 6)) === B(BASE6) && B(await actLabels()) === B(BASE6) && /Your message/.test(await page.locator('#sheet').innerText()), B(await sheetLabels()));
 		m = mark(); await page.locator('#sheet .opt', { hasText: 'Fork from here' }).click(); await sleep(600); same('fork', m);
 		check(`${run}: fork closes the sheet and refills the box`, (await page.locator('#sheet:not([hidden])').count()) === 0 && Boolean(await waitFor(async () => (await val()) === 'the old words')));
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1400);
+		await clearBox();
 		await page.locator('#log .user .bubble', { hasText: 'second words' }).click({ button: 'right' });
-		await waitFor(() => page.locator('#sheet:not([hidden]) .opt').count().then((n) => n === 6));
+		await sixOpts();
 		m = mark(); await page.locator('#sheet .opt', { hasText: 'Rewind to here' }).click(); await sleep(800); same('rewindHere', m);
-		await page.fill('#input', ''); await page.evaluate(() => document.getElementById('input').dispatchEvent(new Event('input'))); await sleep(1400);
+		await clearBox();
 		await page.locator('#log .user .bubble', { hasText: 'second words' }).click({ button: 'right' });
-		await waitFor(() => page.locator('#sheet:not([hidden]) .opt').count().then((n) => n === 6));
+		await sixOpts();
 		await page.locator('#sheet .opt', { hasText: /^Copy$/ }).click(); await sleep(200); // the message's text (the sheet also lists Copy link…, js/item-links.js)
 		check(`${run}: Copy closes the sheet and toasts`, (await page.locator('#sheet:not([hidden])').count()) === 0);
 		check(`${run}: no console or page errors`, stub.errors.length === 0, stub.errors.join(' | '));

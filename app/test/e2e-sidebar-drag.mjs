@@ -11,11 +11,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_DIR ? path.join(process.env.PLAYWRIGHT_DIR, 'playwright') : 'playwright');
 const [BASE, SCR] = process.argv.slice(2);
 if (!BASE || !SCR) throw new Error('usage: e2e-sidebar-drag.mjs <base> <scratch dir>');
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 let bad = 0; const check = (name, ok, more = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ' ' + more}`); if (!ok) bad++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 

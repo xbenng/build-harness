@@ -66,7 +66,7 @@ try {
 		await waitFor(() => chips().then((c) => c.length === 2));
 		// any chip's ↑ sends that message (here the OLDER one, not the top)
 		m = stub.calls.length;
-		await page.locator('#stash .qitem').nth(0).locator('.ssend').click(); await sleep(400);
+		await page.locator('#stash .qitem').nth(0).locator('.ssend').click(); await waitFor(() => posts(m).length > 0 && chips().then((c) => c.length === 1));
 		check('desktop: an older chip\'s ↑ sends that one', B(posts(m)) === B(['first idea']), B(posts(m)));
 		check('desktop: and it leaves the stash; the other stays', B(await chips()) === B(['Stashed: third idea second idea']), B(await chips()));
 		// ✕ removes, Undo brings it back
@@ -103,7 +103,7 @@ try {
 		await page.waitForSelector('#input:not([disabled])');
 		await typeIn('held words');
 		let m = stub.calls.length;
-		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await sleep(700); await touch('touchEnd', x, y); await sleep(300);
+		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await waitFor(() => chips().then((c) => c.length === 1)); await touch('touchEnd', x, y); await sleep(300);
 			// the click a browser may synthesise after the hold is swallowed
 			await page.evaluate(() => document.getElementById('send').click()); await sleep(200); }
 		check('phone: holding ↑ stashes the text', B(await chips()) === B(['Stashed: held words']) && (await val()) === '', `${B(await chips())} / ${await val()}`);
@@ -112,18 +112,18 @@ try {
 		await sleep(1600);
 		// a plain tap still sends
 		await typeIn('tapped'); m = stub.calls.length;
-		await page.locator('#send').tap(); await sleep(300);
+		await page.locator('#send').tap(); await waitFor(() => posts(m).length > 0);
 		check('phone: a tap on ↑ still sends', B(posts(m)) === B(['tapped']), B(posts(m)));
 		// a hold that moves away is no hold
 		await typeIn('moved'); m = stub.calls.length;
-		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await sleep(100); await touch('touchMove', x - 30, y); await sleep(600); await touch('touchEnd', x - 30, y); await sleep(200); }
+		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await touch('touchMove', x - 30, y); await sleep(900); await touch('touchEnd', x - 30, y); await sleep(200); }
 		check('phone: a finger that slides off does not stash', (await chips()).length === 1 && (await val()) === 'moved', B(await chips()));
 		// the stashed chip's own ↑ sends it
 		m = stub.calls.length;
-		await page.locator('#stash .ssend').first().tap(); await sleep(400);
+		await page.locator('#stash .ssend').first().tap(); await waitFor(() => posts(m).length > 0 && chips().then((c) => c.length === 0));
 		check('phone: the chip\'s ↑ sends the stashed message', B(posts(m)) === B(['held words']) && (await chips()).length === 0, B(posts(m)));
 		// a stashed /command goes back to the box (submit() runs commands), it is not sent as text
-		await typeIn('/clear'); { const [x, y] = await centre('#send'); await touch('touchStart', x, y); await sleep(700); await touch('touchEnd', x, y); await sleep(500); }
+		await typeIn('/clear'); { const [x, y] = await centre('#send'); await touch('touchStart', x, y); await waitFor(() => chips().then((c) => c.length === 1)); await touch('touchEnd', x, y); await sleep(500); }
 		m = stub.calls.length; await typeIn('');
 		await page.locator('#stash .ssend').first().tap(); await sleep(300);
 		check('phone: a stashed /command goes back to the box, unsent', posts(m).length === 0 && (await val()) === '/clear' && (await chips()).length === 0, `${B(posts(m))} / ${await val()}`);
@@ -132,7 +132,7 @@ try {
 		await stub.push(`/api/sessions/${A}/events`, { t: 'status', status: { ...status(A), state: 'running' } });
 		await waitFor(() => page.evaluate(() => document.getElementById('send').getAttribute('aria-label') === 'Stop'));
 		await typeIn('busy words'); m = stub.calls.length;
-		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await sleep(2000); await touch('touchEnd', x, y);
+		{ const [x, y] = await centre('#send'); await touch('touchStart', x, y); await waitFor(() => chips().then((c) => c.length === 1)); await sleep(1500); await touch('touchEnd', x, y);
 			await page.evaluate(() => document.getElementById('send').click()); await sleep(300); }
 		const stops = stub.calls.slice(m).filter((x) => x.path.endsWith('/interrupt')).length;
 		check('phone, Claude working: a 2 s hold stashes and does not stop Claude', B(await chips()) === B(['Stashed: busy words']) && stops === 0 && posts(m).length === 0, `${B(await chips())} stops ${stops}`);

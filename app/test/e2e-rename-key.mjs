@@ -1,6 +1,7 @@
 // node app/test/e2e-rename-key.mjs <throwaway base>: F2 opens this chat's settings with the name field focused and selected.
 import { chromium } from 'playwright';
-const B = process.argv[2], EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
+const B = process.argv[2], EXE = SHELL_EXE;
 const cwd = (await (await fetch(`${B}/api/projects`)).json()).projects.find((p) => p.name === 'Scratch')?.path;
 const { id } = await (await fetch(`${B}/api/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd }) })).json();
 const b = await chromium.launch({ executablePath: EXE }); const page = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

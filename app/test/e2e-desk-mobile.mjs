@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
-import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's 1217 builds, else ~/.local/opt/google-chrome
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's newest builds, else ~/.local/opt/google-chrome
 const BASE = process.argv[2], DL = process.argv[3];
 if (!BASE || !DL) { console.error('usage: e2e-desk-mobile.mjs <base> <downloads dir (the instance\'s DESKTOP_DOWNLOADS)>'); process.exit(2); }
 const OUT = '/tmp/e2e-desktop'; mkdirSync(OUT, { recursive: true });

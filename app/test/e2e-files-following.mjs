@@ -7,12 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_DIR ? path.join(process.env.PLAYWRIGHT_DIR, 'playwright') : 'playwright');
 const [BASE, D] = process.argv.slice(2);
 if (!BASE || !D) { console.error('usage: node test/e2e-files-following.mjs <base> <instance dir>'); process.exitCode = 2; throw new Error('usage'); }
 const SOCK = path.join(D, 'ctl.sock');
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? '  · ' + detail : ''}`); };
 const ctl = (method, p, body) => new Promise((resolve, reject) => {

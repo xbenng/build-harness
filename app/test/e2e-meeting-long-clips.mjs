@@ -8,6 +8,7 @@
 import { chromium } from 'playwright';
 import http from 'node:http';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const [base, wav] = process.argv.slice(2);
 const PORT = Number(process.env.FAKE_SVC_PORT || 8191);
@@ -37,7 +38,7 @@ const api = async (m, p, b) => { const r = await fetch(base + p, { method: m, he
 const projects = await api('GET', '/api/projects').catch(() => null);
 const cwd = process.env.TEST_CWD || projects?.projects?.find((p) => p.name === 'Scratch')?.path;
 const browser = await chromium.launch({
-	executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`,
+	executablePath: SHELL_EXE,
 	args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required']
 });
 const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };

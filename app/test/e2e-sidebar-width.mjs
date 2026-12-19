@@ -7,9 +7,10 @@
 // the limits or the 320 px default. Phone (393 px): the drawer keeps its own phone width (the saved width is a desktop setting).
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: e2e-sidebar-width.mjs <base>'); process.exit(2); }
-const EXE = `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`;
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let fails = 0;
 const ok = (cond, what, d = '') => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}${d !== '' ? '  · ' + d : ''}`); if (!cond) fails++; };

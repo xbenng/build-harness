@@ -4,9 +4,10 @@
 // throttled. Reports frames, the page's script/style/layout cost and how many nodes the repaints (re)inserted into #sessions.
 // Headless Chromium, not Safari; the absolute numbers are only comparable between runs on the same machine.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const args = process.argv.slice(2), BASE = args.find((a) => /^https?:/.test(a)) || 'http://127.0.0.1:3996';
 const RATE = Number((args.find((a) => a.startsWith('--rate=')) || '--rate=4').split('=')[1]);
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });

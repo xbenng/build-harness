@@ -1,4 +1,8 @@
 // Stubbed-page check of swipe up to send on a phone, no server: node test/swipe-send-stub.mjs
+// Also covers (merged from thought-swipe-stub.mjs, Ben 2026-11-30, "Swiping up for a quick thought should also send. Don't default the
+// quick thought box to two lines."): the Quick thought sheet's box starts one line tall and grows; a swipe up on it (and on the board's
+// capture box) sends like ↑; a short swipe, a swipe after a long rest, and an empty box send nothing. Its strokes use the same helper
+// (synthetic event times) as the chat box.
 // (Ben, 2026-11-28, "Approve as proposed"; less throw 2026-11-30: the line is 32 px, and a quick flick of 16 px or more sends). Real touch input over CDP on the message box row. It sends what is in the box like
 // tapping ↑; it does nothing with an empty box (never Stop, also while Claude works), with the keyboard down, with text selected,
 // after a long-press, with the slash list open, for a short, sideways or dragged-back stroke, or in a long draft that can still
@@ -27,6 +31,7 @@ try {
 			'/api/accounts': { accounts: ['personal'], default: 'personal' },
 			'GET /api/prefs': { drafts: {} }, 'PUT /api/prefs': { at: now + 1000 },
 			[`POST /api/sessions/${A}/messages`]: {}, [`POST /api/sessions/${A}/interrupt`]: {},
+			'POST /api/concierge/thought': { to: 'concierge', queued: false }, 'POST /api/board': {},
 			'GET /api/usage': { rows: [] }, 'GET /api/host': { cpu: 1, ram: { percent: 1, used: 1, total: 2 }, gpu: null },
 		},
 		streams: { '/api/feed': [{ t: 'version', version: 'test' }], [EVENTS]: [HELLO, { t: 'init', commands: ['compact', 'cost'] }, { t: 'user', uuid: 'u1', seq: 1, text: 'hi' }, { t: 'caughtup' }] },
@@ -146,6 +151,39 @@ try {
 	await typeIn('tapped'); m = stub.calls.length;
 	await page.locator('#send').tap(); await sleep(200);
 	check('a plain tap on ↑ still sends', posts(m).length === 1, String(posts(m).length));
+
+	// 6. the Quick thought sheet and the board's capture box (merged from thought-swipe-stub.mjs)
+	const tposts = (from, path) => stub.calls.slice(from).filter((x) => x.method === 'POST' && x.path === path);
+	const openThought = async () => { await page.evaluate(() => { location.hash = '#/quick-thought'; }); await page.waitForSelector('#sheet textarea.thought', { timeout: 5000 }); };
+	await page.evaluate(() => { location.hash = '#/'; }); await page.waitForSelector('#input'); await sleep(800);
+	await openThought();
+	const h1 = await page.evaluate(() => { const t = document.querySelector('#sheet textarea.thought'); return { h: t.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(t).lineHeight), rows: t.rows }; });
+	check('the Quick thought box starts one line tall', h1.rows === 1 && h1.h < h1.lh * 2 + 16, JSON.stringify(h1));
+	await page.fill('#sheet textarea.thought', 'a\nb\nc\nd');
+	await page.evaluate(() => document.querySelector('#sheet textarea.thought').dispatchEvent(new Event('input')));
+	const h4 = await page.evaluate(() => document.querySelector('#sheet textarea.thought').getBoundingClientRect().height);
+	check('and grows with the text', h4 > h1.h + 20, `${h1.h} -> ${h4}`);
+	await page.fill('#sheet textarea.thought', 'swiped thought');
+	await page.evaluate(() => { const t = document.querySelector('#sheet textarea.thought'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); t.dispatchEvent(new Event('input')); });
+	m = stub.calls.length;
+	await stroke(await centre('#sheet textarea.thought'), 0, -20, { ms: 40 }); // slow on purpose and under the 32 px line: a quick 20 px flick sends since 2026-11-30 (checked on the chat's box above); thought-swipe-stub's untimed stroke was slow by accident
+	check('a short swipe up sends nothing', tposts(m, '/api/concierge/thought').length === 0);
+	await stroke(await centre('#sheet textarea.thought'), 0, -90, { rest: 400 });
+	check('a swipe after a long rest sends nothing', tposts(m, '/api/concierge/thought').length === 0);
+	await stroke(await centre('#sheet textarea.thought'), 0, -90);
+	const tp = tposts(m, '/api/concierge/thought');
+	check('a swipe up on the sheet box sends the thought', tp.length === 1 && JSON.parse(tp[0].body).text === 'swiped thought', JSON.stringify(tp.map((x) => x.body)));
+	check('and the sheet closes', await waitFor(() => page.evaluate(() => document.getElementById('sheet').hidden || !document.querySelector('#sheet .thoughtsheet')), { timeout: 2000 }));
+	await openThought();
+	m = stub.calls.length; await stroke(await centre('#sheet textarea.thought'), 0, -90);
+	check('an empty Quick thought box: a swipe does nothing', tposts(m, '/api/concierge/thought').length === 0);
+	await page.keyboard.press('Escape'); await sleep(450);
+	await page.goto(stub.url('#/board')); await page.waitForSelector('#bd-input', { state: 'visible' });
+	await page.evaluate(() => { const i = document.getElementById('bd-input'); i.focus(); i.value = 'board swipe'; i.dispatchEvent(new Event('input')); });
+	m = stub.calls.length;
+	await stroke(await centre('#bd-input'), 0, -90);
+	const bp = tposts(m, '/api/board');
+	check('a swipe up on the board box sends it', bp.length === 1 && JSON.parse(bp[0].body).text === 'board swipe', JSON.stringify(bp.map((x) => x.body)));
 	errors = stub.errors;
 } finally { await browser.close(); }
 check('no page errors', errors.length === 0, errors.join(' | '));

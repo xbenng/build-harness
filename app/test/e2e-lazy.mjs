@@ -10,6 +10,7 @@
 //     same list as with the whole chat drawn, also after a chat switch with the pane open;
 //  7. (2026-11-19) a big tool step of a finished turn lets go of its details: opening it asks GET …/step and shows its whole output.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2];
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const full = async (id) => { // the whole history, read up to `caughtup` (the stream itself stays open)
@@ -23,7 +24,7 @@ let big = null, bigN = 0; for (const r of rows) { const evs = await full(r.id), 
 const other = rows.find((r) => r.id !== big.id);
 if (!big || bigN < 300) { console.log(`FAIL needs a chat with 300+ events among the 20 newest quiet ones (best ${bigN})`); process.exit(1); }
 const users = (await full(big.id)).filter((e) => e.t === 'user').length;
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 const cdp = await ctx.newCDPSession(p); await cdp.send('Network.enable');

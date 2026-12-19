@@ -1,8 +1,9 @@
 // node test/e2e-ctrl-esc.mjs [base]: ⌃Esc stops the open chat's turn like the Stop button (POST /api/sessions/:id/interrupt), only while the
 // Stop button is showing, and does not count toward Esc Esc. base: a THROWAWAY instance; the interrupt POST is intercepted.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3995';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });

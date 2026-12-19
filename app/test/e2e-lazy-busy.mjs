@@ -5,6 +5,7 @@ import http from 'node:http';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
 // the NAS checkout's node_modules can lack the runtime's vendor files: VENDOR_MODULES=~/.local/opt/build/app/node_modules
@@ -64,7 +65,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 for (let i = 1; i <= 12; i++) { push({ t: 'user', uuid: 'u' + i, text: 'question ' + i }); if (i === 1) push({ t: 'init', commands: ['oldcmd'] }); else push({ t: 'assistant', uuid: 'a' + i, blocks: [{ type: 'text', text: 'answer ' + i + ' '.repeat(1) + 'lorem ipsum '.repeat(30) }] }); }
 push({ t: 'init', commands: ['newcmd'] }); push({ t: 'user', uuid: 'u13', text: 'now' });
-const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const browser = await chromium.launch({ executablePath: SHELL_EXE });
 const p = await (await browser.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true })).newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 await p.addInitScript(() => localStorage.setItem('history-fill', '0')); // this tests loading on scroll, not the background fill
 await p.goto(`http://127.0.0.1:${PORT}/#/s/${SID}`);

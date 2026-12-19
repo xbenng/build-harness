@@ -1,8 +1,9 @@
 // node test/e2e-slash.mjs <base> <scratch dir>: the slash-command list walks with ↑↓ and lists (and scrolls to) every match.
 // base: a THROWAWAY instance. It creates one session (no message reaches it: the send route is intercepted) and fakes 60 commands.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3999', CWD = process.argv[3];
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const r = await fetch(BASE + '/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ cwd: CWD }) });
 const { id } = await r.json(); if (!id) { console.log('FAIL create session', r.status); process.exit(1); }

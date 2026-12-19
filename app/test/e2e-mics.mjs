@@ -10,9 +10,10 @@
 import { chromium } from 'playwright';
 import http from 'node:http';
 import { mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base, scratch, shots = '/tmp/e2e-mics'] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const exe = SHELL_EXE;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const APP_UA = 'Build%20Voice/1 CFNetwork/1568.100.1 Darwin/24.0.0';
 const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';

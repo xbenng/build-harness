@@ -6,12 +6,13 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openAllSettings } from './lib/settings.mjs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BASE = process.argv[2] || 'http://localhost:3999';
 let bad = 0; const check = (name, ok) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) bad++; };
 const LIST = '#app-settings .optlist[aria-label="Microphone sensitivity"]';
 
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell'); // the browser this box has
+const exe = SHELL_EXE; // the browser this box has
 const browser = await chromium.launch(existsSync(exe) ? { executablePath: exe } : {});
 try {
 	// a browser (the Mac)

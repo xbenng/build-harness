@@ -1,8 +1,9 @@
 // node test/e2e-search.mjs [base]: ⌃⇧F search over transcripts (POST /api/search) and the filter chips by keyboard.
 // base: a THROWAWAY instance that lists real conversations read-only. Sends nothing; every PATCH is intercepted.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3987';
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = async (b) => (await fetch(BASE + '/api/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json();

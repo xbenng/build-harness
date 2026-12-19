@@ -1,6 +1,6 @@
 // Stubbed-page check that the arrow keys' highlight follows the selection in the files pane and the viewer's folder lists
 // (Ben, 2026-12-02, task board: "the highlighting for item selection in file explorer seems broken when navigating with arrows"), no
-// server: node test/files-arrows-stub.mjs. Desktop only (phones have no arrow keys). What it guards:
+// server: node test/files-arrows-stub.mjs (merged 2026-12-19 with files-more-stub: second context, own fixture, below). Desktop only (phones have no arrow keys). What it guards:
 // - exactly one row is lit at every step, the one with focus, even with the mouse resting over another row (its hover look used to
 //   stay, a second "selection" that also jumped as the list scrolled under the pointer); moving the mouse brings hover back;
 // - the selected row is never under the pane's sticky filter bar (going up it scrolled in behind it);
@@ -8,13 +8,18 @@
 //   (it was redrawn away, so the highlight vanished and the next arrow started over at the top);
 // - from a row's own pin button the arrow goes to the next row, not the first;
 // - Back (Alt+←) lights the row the folder or file was opened from, in the pane and in a folder view.
+// Part 2 (was files-more-stub until 2026-12-19): the files pane's "Show N more" is a stop for the arrow keys (Ben, 2026-12-03: "make the
+// show more selectable via keys ... in file explorer"). The chat links 10 files, so "In this chat"
+// shows 6 and "Show 4 more": ↓ from the 6th row lands on the button (lit like a row), Enter reveals the rest and the focus goes on to
+// the 7th row, ↓ to the 8th; a mouse click on "Show fewer"/"Show more" does not move the focus.
+
 import { launch, ctx, check, summary, waitFor, sleep } from './lib/browser.mjs';
 import { installStub } from './page-stub.mjs';
 
-const ID = 'aaaaaaaa-3333-4333-8444-000000000001', CWD = '/tmp/farrows', now = Date.now();
+const now = Date.now();
 const NAMES = Array.from({ length: 28 }, (_, i) => `file-${String(i + 1).padStart(2, '0')}.txt`);
-const SUB = ['one.txt', 'three.txt', 'two.txt']; // in name order: folder lists are sorted on the page (files-sort-stub)
-const REPLY = 'Notes: ' + NAMES.slice(0, 5).map((n) => `[${n}](${n})`).join(', ') + '.';
+const fixture = (ID, CWD, SUB, nLinks) => {
+const REPLY = 'Notes: ' + NAMES.slice(0, nLinks).map((n) => `[${n}](${n})`).join(', ') + '.';
 const status = { id: ID, cwd: CWD, epoch: 'ep1', awake: true, state: 'idle', bgTasks: [], pending: [], queued: [], model: 'claude-haiku-4-5-20251001', chosen: null, mode: 'bypassPermissions', context: null, title: 'Arrows', account: 'personal' };
 const api = {
 	'GET /api/sessions': { sessions: [{ id: ID, cwd: CWD, account: 'personal', project: 'farrows', title: 'Arrows', firstPrompt: 'a', last: now, createdAt: now, state: 'asleep', bg: 0, asks: [], queued: 0, unread: false, pinned: false }] },
@@ -32,6 +37,8 @@ const api = {
 	[`/api/sessions/${ID}`]: { status }, [`/api/sessions/${ID}/older`]: { events: [], older: 0 }, [`/api/sessions/${ID}/refs`]: { files: [], links: [], media: [], older: 0 },
 };
 const streams = { '/api/feed': [{ t: 'version', version: 'test' }], [`/api/sessions/${ID}/events`]: [{ t: 'hello', version: 'test', epoch: 'ep1', reset: true, older: 0, status, partial: null, project: 'farrows', models: [] }, { t: 'user', uuid: 'u1', text: 'hi' }, { t: 'assistant', uuid: 'a1', blocks: [{ type: 'text', text: REPLY }] }, { t: 'caughtup' }] };
+return { api, streams };
+};
 
 // the focused row, every lit row (a background), and whether the focused one is fully in sight (not under the sticky filter bar)
 const look = (page) => page.evaluate(() => {
@@ -44,6 +51,9 @@ const look = (page) => page.evaluate(() => {
 
 const browser = await launch();
 try {
+	{
+		const ID = 'aaaaaaaa-3333-4333-8444-000000000001', CWD = '/tmp/farrows', SUB = ['one.txt', 'three.txt', 'two.txt']; // in name order: folder lists are sorted on the page (files-sort-stub)
+		const { api, streams } = fixture(ID, CWD, SUB, 5);
 	const c = await ctx(browser, 'desktop', { serviceWorkers: 'block', viewport: { width: 1280, height: 560 } });
 	const page = await c.newPage();
 	const stub = await installStub(page, { api, streams });
@@ -107,5 +117,49 @@ try {
 	await page.screenshot({ path: '/tmp/files-arrows-desktop.png' });
 	check('no page errors', stub.errors.length === 0, stub.errors.join(' | '));
 	await c.close();
+	}
+	{ // part 2: "Show N more" as an arrow stop
+		const ID = 'aaaaaaaa-3333-4333-8444-000000000002', CWD = '/tmp/fmore', SUB = ['one.txt', 'two.txt', 'three.txt'];
+		const { api, streams } = fixture(ID, CWD, SUB, 10);
+	const c = await ctx(browser, 'desktop', { serviceWorkers: 'block', viewport: { width: 1280, height: 720 } });
+	const page = await c.newPage();
+	const stub = await installStub(page, { api, streams });
+	await page.goto(stub.url(`#/s/${ID}`));
+	await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === 10));
+	await page.locator('#files').click();
+	await waitFor(() => page.locator('#viewer .fsec[data-sec="files"] .fmore').count().then((n) => n === 1));
+	const sec = '#viewer .fsec[data-sec="files"]';
+	const focus = () => page.evaluate((s) => { const a = document.activeElement, sec = document.querySelector(s); const rows = [...sec.querySelectorAll('.vrow')].filter((r) => !r.hidden); return { more: a?.classList.contains('fmore') ? a.textContent : null, idx: rows.indexOf(a?.closest?.('.vrow')), lit: a ? getComputedStyle(a).backgroundColor : '', shown: rows.length }; }, sec);
+	check('"In this chat" shows 6 of 10 and a "Show 4 more" button', (await focus()).shown === 6 && (await page.locator(`${sec} .fmore`).textContent()) === 'Show 4 more');
+	await page.locator(`${sec} .vrow`).first().focus();
+	for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+	check('↓ to the 6th row', (await focus()).idx === 5, JSON.stringify(await focus()));
+	await page.keyboard.press('ArrowDown');
+	let f = await focus();
+	check('↓ once more selects "Show 4 more", lit like a row', f.more === 'Show 4 more' && f.lit !== 'rgba(0, 0, 0, 0)', JSON.stringify(f));
+	await page.keyboard.press('ArrowUp');
+	check('↑ goes back to the 6th row', (await focus()).idx === 5);
+	await page.keyboard.press('ArrowDown');
+	// a reply redraws the pane (it links an 11th file): the button stays selected
+	await stub.push('/events', { t: 'assistant', uuid: 'a2', blocks: [{ type: 'text', text: `And [${NAMES[12]}](${NAMES[12]}).` }] });
+	await waitFor(() => page.locator(`${sec} .fmore`).textContent().then((t) => t === 'Show 5 more'));
+	f = await focus();
+	check('a reply redraws the pane: "Show 5 more" is still the selection', f.more === 'Show 5 more', JSON.stringify(f));
+	await page.keyboard.press('Enter'); await sleep(150);
+	f = await focus();
+	check('Enter shows all 11 and the focus goes on to the 7th row', f.shown === 11 && f.idx === 6, JSON.stringify(f));
+	await page.keyboard.press('ArrowDown');
+	check('↓ goes on to the 8th', (await focus()).idx === 7, JSON.stringify(await focus()));
+	await page.locator(`${sec} .fmore`).click(); await sleep(150);
+	f = await focus();
+	check('a mouse click on "Show fewer" folds them and leaves the focus on the button', f.shown === 6 && f.more === 'Show 5 more', JSON.stringify(f));
+	await page.locator(`${sec} .fmore`).click(); await sleep(150);
+	check('a mouse click on "Show 5 more" does not move the focus into the rows', (await focus()).more === 'Show fewer', JSON.stringify(await focus()));
+	await page.locator('.ffilter').fill('file-0'); await sleep(200);
+	check('while filtering the button is not an arrow stop', !(await page.evaluate(() => { const b = document.querySelector('#viewer .fmore'); return b && b.getClientRects().length > 0; })));
+	await page.screenshot({ path: '/tmp/files-more-desktop.png' });
+	check('no page errors', stub.errors.length === 0, stub.errors.join(' | '));
+	await c.close();
+	}
 } finally { await browser.close(); }
 summary();

@@ -11,11 +11,11 @@
 import { chromium } from 'playwright';
 import os from 'node:os';
 import { end } from './lib/end.mjs';
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: e2e-desk-wheel.mjs <base>'); end(2); }
 else {
-const PW = `${os.homedir()}/.cache/ms-playwright`;
-const SHELL = `${PW}/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`, FULL = `${PW}/chromium-1217/chrome-linux64/chrome`;
+const SHELL = SHELL_EXE, FULL = FULL_EXE; // lib/chrome-path.mjs: the newest Playwright builds, else Google Chrome
 let fails = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
 const api = (m, p, b) => fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());

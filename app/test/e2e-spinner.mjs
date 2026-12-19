@@ -2,8 +2,9 @@
 // the OS "Reduce Motion" setting, live-transition and fresh load, desktop and phone. Chromium always; WebKit too when
 // WEBKIT_EXE points at a Playwright WebKit launcher (pw_run.sh). base: a THROWAWAY instance; /api/sessions is faked, nothing is sent.
 import { chromium, webkit } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3994';
-const engines = [['chromium', () => chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' })]];
+const engines = [['chromium', () => chromium.launch({ executablePath: SHELL_EXE })]];
 if (process.env.WEBKIT_EXE) engines.push(['webkit', () => webkit.launch({ executablePath: process.env.WEBKIT_EXE })]);
 let failed = 0;
 for (const [name, launch] of engines) {

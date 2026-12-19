@@ -4,6 +4,7 @@
 // Usage: node app/test/e2e-meeting-mic-taps.mjs <throwaway base> <fake-mic.wav>
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const [base, wav] = process.argv.slice(2);
 if (!base || !wav) { console.error('usage: e2e-meeting-mic-taps.mjs <base> <fake-mic.wav>'); process.exit(2); }
@@ -14,7 +15,7 @@ const projects = await api('GET', '/api/projects').catch(() => null);
 const cwd = process.env.TEST_CWD || projects?.projects?.find((p) => p.name === 'Scratch')?.path;
 
 const browser = await chromium.launch({
-	executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`,
+	executablePath: SHELL_EXE,
 	args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`, '--autoplay-policy=no-user-gesture-required']
 });
 async function meeting() {

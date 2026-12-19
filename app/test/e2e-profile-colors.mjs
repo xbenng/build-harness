@@ -4,8 +4,9 @@
 // Leaves the instance's prefs as it found them (no colours).
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base, dir = '/tmp/e2e-profile-colors'] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const put = (account, color) => fetch(base + '/api/prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acctColor: { account, color } }) });
 await put('personal', ''); await put('work', '#2fc6b3');

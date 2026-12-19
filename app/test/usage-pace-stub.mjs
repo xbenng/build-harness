@@ -65,7 +65,7 @@ try {
 			check(`${run}: the sidebar line shows the hottest overall limit (the amber week), never a model's own week (the red Opus row)`, await line.evaluate((l) => l.dataset.label === 'Current week (all models)' && /^Week/.test(l.querySelector('.utext span').textContent) && l.querySelector('.upace').classList.contains('heat-amber') && Boolean(l.querySelector('.pover'))));
 			const tick = (sel) => page.locator(`${sel} .ptick`);
 			const tickLeft = (sel) => tick(sel).evaluate((t) => parseFloat(t.style.left));
-			const tipText = () => page.locator('#upace-tip:not([hidden])').innerText().catch(() => '');
+			const tipText = () => page.evaluate(() => document.querySelector('#upace-tip:not([hidden])')?.innerText || ''); // read now: a locator's innerText waits up to 30 s for a hidden tip (each "hides it" check took 30 s, the check 192 s)
 			const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${run.replace('/', '-')}-${name}.png`) }); };
 
 			if (kind === 'desktop') {

@@ -12,7 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's 1217 builds, else ~/.local/opt/google-chrome
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's newest builds, else ~/.local/opt/google-chrome
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = '/tmp/e2e-desktop'; mkdirSync(OUT, { recursive: true });

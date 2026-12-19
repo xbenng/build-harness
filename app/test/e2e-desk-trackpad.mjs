@@ -11,7 +11,7 @@ import os from 'node:os';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: e2e-desk-trackpad.mjs <base>'); process.exit(2); }
 const OUT = '/tmp/e2e-desktop'; mkdirSync(OUT, { recursive: true });
-import { SHELL_EXE as SHELL, FULL_EXE as FULL } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's 1217 builds, else ~/.local/opt/google-chrome
+import { SHELL_EXE as SHELL, FULL_EXE as FULL } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's newest builds, else ~/.local/opt/google-chrome
 let fails = 0;
 const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) fails++; };
 const api = (m, p, b) => fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());

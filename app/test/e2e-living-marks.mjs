@@ -4,6 +4,7 @@
 // Usage: node app/test/e2e-living-marks.mjs <throwaway base>   (shots /tmp/e2e-lm-*.png)
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base] = process.argv.slice(2);
 if (!base) { console.error('usage: e2e-living-marks.mjs <base>'); process.exit(2); }
 let failed = 0;
@@ -17,7 +18,7 @@ const { id } = (await req('POST', '/api/sessions', { cwd })).body;
 check('pulse answers with nothing working', Array.isArray((await req('GET', '/api/pulse')).body?.chats));
 await req('POST', `/api/sessions/${id}/messages`, { text: 'Use the Bash tool for each of these, one call at a time, in this order: `ls /tmp > /dev/null`, `cat /etc/hostname`, `head -c 200 /etc/os-release`, then `python3 -c "import time; time.sleep(45)"` (in the foreground, not in the background). After the last one finishes, reply with just: done.' });
 
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell` });
+const browser = await chromium.launch({ executablePath: SHELL_EXE });
 const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.addInitScript(() => localStorage.setItem('prefetch', '0'));

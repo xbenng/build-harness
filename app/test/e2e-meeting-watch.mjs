@@ -6,6 +6,7 @@
 // Usage: node app/test/e2e-meeting-watch.mjs <base of an instance started with MEETING_SNAP_FRESH_MS=3000>   (screenshots in /tmp/e2e-meeting-watch-*.png)
 import { chromium } from 'playwright';
 import os from 'node:os';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 
 const [base] = process.argv.slice(2);
 if (!base) { console.error('usage: e2e-meeting-watch.mjs <base>'); process.exit(2); }
@@ -17,7 +18,7 @@ const projects = await api('GET', '/api/projects').catch(() => null);
 const cwd = process.env.TEST_CWD || projects?.projects?.find((p) => p.name === 'Scratch')?.path;
 const newMeeting = async () => { const { id } = await api('POST', '/api/sessions', cwd ? { cwd } : {}); await api('PATCH', `/api/sessions/${id}`, { meeting: true }); return id; };
 
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell` });
+const browser = await chromium.launch({ executablePath: SHELL_EXE });
 
 // --- desktop: side pane
 const id = await newMeeting();

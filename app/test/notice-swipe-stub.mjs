@@ -33,6 +33,8 @@ try {
 		});
 		const card = page.locator(`#notices .notice[data-sid="${B}"]`);
 		const count = () => card.count();
+		// the card's transform read now, or `none` when it is gone (a locator would wait 30 s for a card that has left)
+		const tf = (none) => page.evaluate(([sel, none]) => { const el = document.querySelector(sel); return el ? el.style.transform : none; }, [`#notices .notice[data-sid="${B}"]`, none]);
 		const home = async () => { if (!page.url().endsWith(`#/s/${A}`)) await page.goto(stub.url(`#/s/${A}`)); await waitFor(() => page.locator('#log .user').count().then((c) => c >= 1)); await sleep(300); };
 		const show = async () => { await card.evaluateAll((els) => els.forEach((e) => e.remove())); stub.push('/api/feed', NOTICE); const ok = await waitFor(() => count().then((n) => n === 1), { timeout: 3000 }); await sleep(250); return ok; };
 		const box = () => card.boundingBox();
@@ -65,7 +67,7 @@ try {
 			// long drags left, down and right remove it, sliding off that way, without opening the chat
 			const offWay = async (x0, y0, x1, y1, re, name) => {
 				await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 12 }); await page.mouse.up();
-				const t = await card.evaluate((el) => el.style.transform).catch(() => '');
+				const t = await tf('');
 				check(`${tag}: a long mouse drag ${name} slides it off ${name}`, re.test(t), t);
 				check(`${tag}: ...and removes it`, await gone()); await sleep(100);
 				check(`${tag}: ...without opening the chat`, onA(), page.url());
@@ -86,7 +88,7 @@ try {
 			await show(); b = await box(); await page.mouse.move(b.x + 100, b.y + b.height / 2);
 			for (let i = 0; i < 4; i++) { await page.mouse.wheel(-25, 0); await sleep(16); }
 			await sleep(60);
-			const wmid = await card.evaluate((el) => el.style.transform).catch(() => 'gone');
+			const wmid = await tf('gone');
 			await sleep(400);
 			check(`${tag}: a small trackpad swipe moves it and springs back`, /^translate\(/.test(wmid) && (await count()) === 1 && (await card.evaluate((el) => el.style.transform)) === '', wmid);
 			for (let i = 0; i < 12; i++) { await page.mouse.wheel(-30, 0); await sleep(16); }
@@ -98,7 +100,7 @@ try {
 			check(`${tag}: a long trackpad swipe left removes it`, await gone() && onA(), page.url());
 			await show(); b = await box(); await page.mouse.move(b.x + 100, b.y + 10);
 			for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -12); await sleep(16); }
-			await sleep(40); const wdown = await card.evaluate((el) => el.style.transform).catch(() => 'gone');
+			await sleep(40); const wdown = await tf('gone');
 			for (let i = 0; i < 14; i++) { await page.mouse.wheel(0, -12); await sleep(16); }
 			check(`${tag}: a trackpad swipe down moves it down`, /^translate\(0px, \d+px\)$/.test(wdown), wdown);
 			check(`${tag}: ...and removes it`, await gone() && onA(), page.url());
@@ -142,7 +144,7 @@ try {
 			check(`${tag}: a notice shows`, await show());
 			const b = await box();
 			await page.mouse.move(b.x + 40, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + 300, b.y + b.height / 2, { steps: 12 }); await page.mouse.up();
-			const t = await card.evaluate((el) => el.style.transform).catch(() => null);
+			const t = await tf(null);
 			check(`${tag}: released, it goes at once without flying off`, t === null || !/translate\((3[5-9]\d|4\d\d)px/.test(t), String(t));
 			check(`${tag}: ...and is removed`, await gone(150) && onA());
 		}

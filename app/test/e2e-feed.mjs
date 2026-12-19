@@ -6,9 +6,10 @@
 // ORIGINS=http://127.0.0.1:<PROXY_PORT> (plus its own) and run this with the same PROXY_PORT (default 3996). Creates empty chats only (shown for 2 min, never spoken to, dropped by the server).
 import net from 'node:net';
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3997';
 const CWD = process.env.TEST_CWD; if (!CWD) { console.error('TEST_CWD = a project folder the test instance knows, e.g. its SCRATCH_DIR'); process.exit(2); }
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const up = new URL(BASE);
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

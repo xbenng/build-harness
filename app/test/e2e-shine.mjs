@@ -5,8 +5,9 @@
 // Screenshots of both looks, desktop and phone, go to the shot dir (default /tmp/e2e-shine).
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [base, sidArg, dir = '/tmp/e2e-shine'] = process.argv.slice(2); mkdirSync(dir, { recursive: true });
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const sid = sidArg || (await (await fetch(base + '/api/sessions')).json()).sessions.find((s) => s.state !== 'running')?.id;
 const VIEWS = { desktop: { viewport: { width: 1280, height: 820 } }, phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } };

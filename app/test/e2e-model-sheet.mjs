@@ -2,8 +2,9 @@
 // ↵ applies, Esc cancels, a click applies at once) and Enter on an empty box pushing the oldest queued message into a running turn.
 // The session must have booted once (so the model list is known); the test sets Opus / Default / ultracode first and ends on Haiku.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const B = process.argv[2] || 'http://127.0.0.1:3996', ID = process.argv[3];
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const b = await chromium.launch({ executablePath: EXE });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const page = await ctx.newPage();
 const errs = [], patches = [], pushes = []; page.on('pageerror', (e) => errs.push(e.message));

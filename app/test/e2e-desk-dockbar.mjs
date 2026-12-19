@@ -3,7 +3,7 @@
 // Loads the desktop page as the chat docks it (?embed=1&dock=1) on a touch screen (where Clipboard is not in the bar), shows every other button, and checks its height.
 import { chromium } from 'playwright';
 import os from 'node:os';
-import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's 1217 builds, else ~/.local/opt/google-chrome
+import { SHELL_EXE, FULL_EXE } from './lib/chrome-path.mjs'; // CHROME_EXE / CHROME_FULL, else Playwright's newest builds, else ~/.local/opt/google-chrome
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: e2e-desk-dockbar.mjs <base>'); process.exitCode = 2; throw new Error('no base'); }
 const PW = `${os.homedir()}/.cache/ms-playwright`;

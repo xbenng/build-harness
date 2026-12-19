@@ -31,19 +31,19 @@ if (a === 'auth' && b === 'login') { console.log('visit: https://claude.com/cai/
 
 let server, browser, page;
 const ENV = { ...process.env }; // the live service's settings must not leak into a throwaway instance (instance.sh scrubs the same ones)
-for (const k of Object.keys(ENV)) if (/^(HOST|TRUSTED_PROXY|ALLOW_IPS|ORIGINS|PUSH_SUBJECT|BUILD_LIVE|BUILD_PROGRESS|PORT|WALL_POWER_.*|JOBS_.*|CJOB_.*|NAS_PROBE|CLAUDE_CODE_.*)$/.test(k)) delete ENV[k];
+for (const k of Object.keys(ENV)) if (/^(HOST|TRUSTED_PROXY|ALLOW_IPS|ORIGINS|PUSH_SUBJECT|BUILD_LIVE|BUILD_PROGRESS|PORT|WALL_POWER_.*|JOBS_.*|CJOB_.*|NAS_PROBE|REMOTE_PORT|REMOTE_URLS|REMOTE_ALLOW|REMOTE_TRUSTED_PROXY|ALLOWED_HOSTS|BUILD_IN_DOCKER|BUILD_REMOTE_PORT|CLAUDE_CODE_.*)$/.test(k)) delete ENV[k];
 try {
-	server = spawn('node', ['server.mjs'], { cwd: path.join(HERE, '..'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...ENV, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: path.join(D, 'data'), SCRATCH_DIR: path.join(D, 'scratch'), PROJECTS_DIR: path.join(D, 'projects'), RESTRICT_CWD: D, ACCOUNTS: `personal:${D}/personal,work:${D}/work`, CLAUDE_LOGIN_BIN: FAKE, LOGIN_EXPIRY: '1', LOGIN_EXPIRY_FIRST_MS: '2500', PUSH_STUB_FILE: STUB, BUILD_CTL_SOCKET: path.join(D, 'ctl.sock'), BOARD_NOTIFY: '0', VOICE_NOTIFY: '0', SHARE_NOTIFY: '0', RECAP_NOTIFY: '0', JOBS_DRYRUN: '1', SEARCH_WARM: '0' } });
+	server = spawn('node', ['server.mjs'], { cwd: path.join(HERE, '..'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...ENV, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: path.join(D, 'data'), SCRATCH_DIR: path.join(D, 'scratch'), PROJECTS_DIR: path.join(D, 'projects'), RESTRICT_CWD: D, ACCOUNTS: `personal:${D}/personal,work:${D}/work`, CLAUDE_LOGIN_BIN: FAKE, LOGIN_EXPIRY: '1', LOGIN_EXPIRY_FIRST_MS: '10000', PUSH_STUB_FILE: STUB, BUILD_CTL_SOCKET: path.join(D, 'ctl.sock'), BOARD_NOTIFY: '0', VOICE_NOTIFY: '0', SHARE_NOTIFY: '0', RECAP_NOTIFY: '0', JOBS_DRYRUN: '1', SEARCH_WARM: '0' } });
 	let log = ''; server.stdout.on('data', (d) => (log += d)); server.stderr.on('data', (d) => (log += d));
 	if (!(await until(() => /build on/.test(log), 20000))) throw new Error('server did not start: ' + log.slice(-400));
 
 	// a pretend browser signs up for Web Push (the stub file records what would be sent) before the boot check runs, so the push goes the normal way
 	const sub = await fetch(BASE + '/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: { endpoint: 'https://push.example.test/lx', keys: { p256dh: 'p', auth: 'a' } }, device: 'Test' }) });
 	check('a pretend device signs up for push', sub.status === 201, String(sub.status));
-	check('the first check pushed once, for personal only (inside the 3-day mark)', await until(() => /\[login-expiry\] personal: pushed d3/.test(log)) && !/\[login-expiry\] work: pushed/.test(log), log.split('\n').filter((l) => /login-expiry/.test(l)).join(' | '));
-	const sent = await until(() => existsSync(STUB) && readFileSync(STUB, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l).payload));
+	check('the first check pushed once, for personal only (inside the 3-day mark)', await until(() => /\[login-expiry\] personal: pushed d3/.test(log), 30000) && !/\[login-expiry\] work: pushed/.test(log), log.split('\n').filter((l) => /login-expiry/.test(l)).join(' | '));
+	const sent = await until(() => { try { const l = existsSync(STUB) && readFileSync(STUB, 'utf8').trim().split('\n').filter(Boolean).map((x) => JSON.parse(x).payload); return l?.length ? l : null; } catch { return null; } }, 30000);
 	check('Web Push carries the title, words and the link that opens that profile\'s sign-in', sent?.length === 1 && sent[0].title === 'Claude sign-in: personal' && /^Ends between .* and .*\. Tap to renew\.$/.test(sent[0].body) && sent[0].url === '/#/signin/personal', JSON.stringify(sent));
-	const saved = await until(() => existsSync(path.join(D, 'data/login-expiry.json')) && JSON.parse(readFileSync(path.join(D, 'data/login-expiry.json'), 'utf8')));
+	const saved = await until(() => { try { const j = JSON.parse(readFileSync(path.join(D, 'data/login-expiry.json'), 'utf8')); return j.profiles?.personal && j.profiles?.work ? j : null; } catch { return null; } }, 30000); // the file is saved after each profile: wait for both
 	check('state file has both profiles, personal marked d7 and d3', saved && saved.profiles.personal.pushed.join() === 'd7,d3' && saved.profiles.work.pushed.length === 0);
 
 	const get = (p) => fetch(BASE + p).then((r) => r.json());
@@ -63,7 +63,7 @@ try {
 	page = await ctx.newPage(); const errors = [];
 	page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 	page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
-	await page.goto(BASE + '/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await page.waitForTimeout(800); await page.screenshot({ path: path.join(SHOTS, 'login-expiry-boot.png') });
+	await page.goto(BASE + '/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: path.join(SHOTS, 'login-expiry-boot.png') });
 	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
 	await page.waitForFunction(() => document.querySelectorAll('#claude-account .acct').length >= 2 && /@example\.com/.test(document.getElementById('claude-account').textContent), null, { timeout: 20000 });
 	const rows = await page.locator('#claude-account .acct').allInnerTexts();

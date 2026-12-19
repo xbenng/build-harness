@@ -8,6 +8,7 @@ import os from 'node:os';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
@@ -78,7 +79,7 @@ const server = http.createServer((req, res) => {
 
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 const browser = await chromium.launch(existsSync(exe) ? { executablePath: exe } : {});
 const errors = [];
 const { mkdirSync } = await import('node:fs'); mkdirSync(SHOTS, { recursive: true });

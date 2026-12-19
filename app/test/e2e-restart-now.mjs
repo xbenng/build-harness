@@ -6,10 +6,11 @@ import { chromium } from 'playwright';
 import { writeFileSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { openAllSettings } from './lib/settings.mjs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const [BASE = 'http://127.0.0.1:3999', DATA] = process.argv.slice(2);
 if (!DATA) { console.error('usage: e2e-restart-now.mjs <base> <dataDir>'); process.exit(2); }
 const FILE = path.join(DATA, 'restart-pending.json');
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 // the confirm comes after the page has asked the server what is busy, so wait for it

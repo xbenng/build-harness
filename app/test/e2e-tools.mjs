@@ -9,9 +9,10 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import os from 'node:os';
 import { openAllSettings } from './lib/settings.mjs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3987', D = process.argv[3], OUT = process.argv[4] || '/tmp/e2e-tools';
 if (!D) { console.error('usage: e2e-tools.mjs <base> <D> [outdir]'); process.exit(2); }
-const EXE = process.env.CHROME || `${os.homedir()}/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell`;
+const EXE = process.env.CHROME || SHELL_EXE;
 fs.mkdirSync(OUT, { recursive: true });
 const SETTINGS = `${D}/p1/settings.json`;
 const denies = () => (JSON.parse(fs.readFileSync(SETTINGS, 'utf8')).deniedMcpServers || []).map((r) => r.serverName);

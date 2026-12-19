@@ -10,7 +10,8 @@
 // Usage: node app/test/voice-echo.mjs http://127.0.0.1:3995   (a throwaway instance, VOICE_MODEL=haiku VOICE_NOTIFY=0; needs voice-svc)
 import { chromium } from 'playwright';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-const base = process.argv[2] || 'http://127.0.0.1:3995', exe = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
+const base = process.argv[2] || 'http://127.0.0.1:3995', exe = SHELL_EXE;
 const SR = 48000, dir = mkdtempSync('/tmp/voice-echo-'), T0 = 3; // Claude starts T0 seconds after the microphone opens
 const wav = (f32) => { const b = Buffer.alloc(44 + f32.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + f32.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(f32.length * 2, 40); f32.forEach((x, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x)) * 32767), 44 + i * 2)); return b; };
 const tts = async (text, voice) => Buffer.from(await (await fetch('http://127.0.0.1:8110/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice, format: 'mp3' }) })).arrayBuffer());

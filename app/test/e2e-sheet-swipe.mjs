@@ -1,8 +1,9 @@
 // Usage: node app/test/e2e-sheet-swipe.mjs <throwaway base>
 // Sheet swipe-down checks with real touch input (CDP Input.dispatchTouchEvent, so the browser scrolls natively).
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2];
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ctx = await b.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
 const cdp = await ctx.newCDPSession(p);

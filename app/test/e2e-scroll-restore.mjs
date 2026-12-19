@@ -9,11 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const BASE = process.argv[2], D = process.argv[3] && fs.realpathSync(process.argv[3]);
 if (!BASE || !D || !D.startsWith('/tmp/')) { console.error('usage: node test/e2e-scroll-restore.mjs <base> <scratch dir under /tmp>'); process.exit(2); }
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = SHELL_EXE;
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? '  · ' + detail : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

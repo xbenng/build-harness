@@ -2,8 +2,9 @@
 // The task board on a phone: sideways swipes change column (real touch input through CDP). /api/board is answered with fake
 // cards, so nothing is sorted or dispatched.
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2] || 'http://127.0.0.1:3999';
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch({ executablePath: SHELL_EXE });
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const now = Date.now();
 const card = (id, col) => ({ id, col, title: `card ${id}`, text: `card ${id}`, state: col === 'inbox' ? 'note' : 'x', source: 'thought', account: 'personal', updated: now - 1000 });

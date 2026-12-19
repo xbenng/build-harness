@@ -6,8 +6,9 @@ import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { tabTitle } from '../public/js/core.js';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2], PROJ = process.argv[3], DIR = process.argv[4]; // start it with PROJECTS_DIR=<projects dir> RESTRICT_CWD=<its parent>
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const api = async (method, url, body) => { const r = await fetch(BASE + url, { method, headers: { 'content-type': 'application/json', origin: BASE }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => ({})); };
 const make = async (cwd, title) => { mkdirSync(cwd, { recursive: true }); const { id, error } = await api('POST', '/api/sessions', { cwd }); if (!id) { console.log(`FAIL create a chat in ${cwd}: ${error}`); process.exit(1); } if (title) await api('PATCH', `/api/sessions/${id}`, { title }); return id; };

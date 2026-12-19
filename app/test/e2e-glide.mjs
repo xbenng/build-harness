@@ -73,28 +73,43 @@ async function run(label, ctxOpts, init) {
 }
 // per frame, where each block on screen is drawn; a block is followed by identity (a redrawn streamed reply by its data-at). A snap
 // is a sudden change of speed: a slide stopped short or a jump with no slide (springs start and stop at rest, so a glide never does)
-const watch = (p, n) => p.evaluate((n) => { window.__mv = { acc: [], back: [], settle: [], why: [], frames: 0, glides: 0 }; const L = document.getElementById('log'); let prev = new Map();
+const watch = (p, n) => p.evaluate((n) => { window.__mv = { acc: [], back: [], settle: [], why: [], frames: 0, glides: 0, dts: [], skipped: 0 }; const L = document.getElementById('log'); let prev = new Map();
 	const key = (el) => (el.classList.contains('prose') && el.dataset.at ? 'r' + el.dataset.at : el);
-	const tick = () => { const lr = L.getBoundingClientRect(), now = new Map();
+	const tick = () => { const lr = L.getBoundingClientRect(), now = new Map(), t = performance.now(), dt = window.__mv.pt == null ? 16.7 : t - window.__mv.pt; window.__mv.pt = t; window.__mv.dts.push(dt);
 		window.__mv.glides = Math.max(window.__mv.glides, document.getAnimations().filter((a) => a.id === 'glide').length);
 		for (const el of L.children) { const r = el.getBoundingClientRect(); if (r.bottom < lr.top || r.top > lr.bottom || !r.height) continue; if (el.getAnimations().some((y) => y.animationName)) continue; // entering
 			now.set(key(el), { y: r.top - lr.top, h: r.height, el }); }
 		for (const [k, v] of now) { const o = prev.get(k); if (!o || Math.abs(v.h - o.h) > 0.5 && v.el.matches('.working, .qdock')) continue; // the end changing size moves its own top
-			const d = v.y - o.y, a = o.d == null ? 0 : d - o.d; v.d = d; window.__mv.acc.push(Math.abs(a));
+			const d = v.y - o.y; v.d = d; v.dt = dt; const judged = o.d != null && dt <= 25 && o.dt <= 25, a = judged ? d - o.d : 0; if (judged) window.__mv.acc.push(Math.abs(a)); else if (o.d != null) window.__mv.skipped++;
 			if (d > 1.5) (window.__mv.settleOk ? window.__mv.settle : window.__mv.back).push(`${v.el.className} +${d.toFixed(1)}`); // settleOk: the test says the reply is done; then the end getting shorter glides down (Ben, 2026-11-27: "Glide down")
-			if (Math.abs(a) > 6 && window.__mv.why.length < 10) window.__mv.why.push(`f${window.__mv.frames} ${v.el.className} ${o.d?.toFixed(1)}→${d.toFixed(1)} g${v.el.getAnimations().filter((x) => x.id === 'glide').length} st${L.scrollTop - (window.__mv.pst ?? 0)} ch${L.clientHeight - (window.__mv.pch ?? 0)} top${(lr.top - (window.__mv.ptop ?? 0)).toFixed(1)} sh${L.scrollHeight - (window.__mv.psh ?? 0)} ` + v.el.getAnimations().filter((x) => x.id === 'glide').map((x) => `[${x.playState} s${Math.round(x.startTime)} c${Math.round(x.currentTime)} ${x.effect.getKeyframes()[0].transform}]`).join('') + ' prev:' + (window.__mv.pan || '')); }
+			if (Math.abs(a) > 6 && window.__mv.why.length < 10) window.__mv.why.push(`f${window.__mv.frames} dt${dt.toFixed(0)} ${v.el.className} ${o.d?.toFixed(1)}→${d.toFixed(1)} g${v.el.getAnimations().filter((x) => x.id === 'glide').length} st${L.scrollTop - (window.__mv.pst ?? 0)} ch${L.clientHeight - (window.__mv.pch ?? 0)} top${(lr.top - (window.__mv.ptop ?? 0)).toFixed(1)} sh${L.scrollHeight - (window.__mv.psh ?? 0)} ` + v.el.getAnimations().filter((x) => x.id === 'glide').map((x) => `[${x.playState} s${Math.round(x.startTime)} c${Math.round(x.currentTime)} ${x.effect.getKeyframes()[0].transform}]`).join('') + ' prev:' + (window.__mv.pan || '')); }
 		prev = now; window.__mv.frames++; Object.assign(window.__mv, { pan: (() => { const r = [...L.querySelectorAll(':scope > .reply')].pop(); return r ? r.className + r.getAnimations().filter((x) => x.id === 'glide').map((x) => `[s${Math.round(x.startTime)} c${Math.round(x.currentTime)} ${x.effect.getKeyframes()[0].transform}]`).join('') : ''; })(), pst: L.scrollTop, pch: L.clientHeight, ptop: lr.top, psh: L.scrollHeight }); };
 	// measured after the frame's own callbacks and layout, just before paint (a ResizeObserver on a probe resized every frame): the
 	// page's stay-at-the-end check runs in a requestAnimationFrame too, and a probe there could run before it and see a frame never drawn
 	const probe = document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0' }));
 	new ResizeObserver(() => { if (window.__mv.frames < n) tick(); else probe.remove(); }).observe(probe);
 	const flip = () => { probe.style.width = probe.style.width === '1px' ? '2px' : '1px'; if (window.__mv.frames < n && probe.isConnected) requestAnimationFrame(flip); }; requestAnimationFrame(flip); }, n);
-const verdict = async (p, label) => { const m = await p.evaluate(() => { const s = window.__mv.acc.slice().sort((a, b) => a - b); return { maxSnap: s.length ? +s[s.length - 1].toFixed(1) : -1, snaps: s.filter((x) => x > 6).length, why: window.__mv.why, back: window.__mv.back.slice(0, 6), nBack: window.__mv.back.length, settle: window.__mv.settle.length, frames: window.__mv.frames, glides: window.__mv.glides, bottom: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight; })() }; });
-	console.log(`   ${label}: ${JSON.stringify(m)}`);
+const measure = (p) => p.evaluate(() => { const s = window.__mv.acc.slice().sort((a, b) => a - b); return { maxSnap: s.length ? +s[s.length - 1].toFixed(1) : -1, snaps: s.filter((x) => x > 6).length, why: window.__mv.why, back: window.__mv.back.slice(0, 6), nBack: window.__mv.back.length, settle: window.__mv.settle.length, skipped: window.__mv.skipped, judged: window.__mv.acc.length, long: window.__mv.dts.filter((d) => d > 25).length, maxDt: Math.round(Math.max(...window.__mv.dts)), frames: window.__mv.frames, glides: window.__mv.glides, bottom: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight; })() }; });
+// A stretch measured frame by frame: watch n frames while act(attempt) streams, then judge it. Speed changes are only judged between frames
+// drawn on time (a frame over 25 ms means the box was busy: across it a steady glide reads as a jump). When it still finds snaps and the box
+// dropped frames during it, the stretch runs once more and the second run is judged; on a box that kept time a snap fails at once, and a real
+// one (a redraw that drops its glide) shows on every run (2026-12-19: the nightly failed by 1-2 px at load 19-30, passing alone)
+const verdict = async (p, label, n, act) => {
+	let m;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		await watch(p, n); await act(attempt); m = await measure(p);
+		console.log(`   ${label}${attempt ? ' (again)' : ''}: ${JSON.stringify(m)}`);
+		const few = m.skipped > 0.2 * (m.judged + m.skipped); // over a fifth of the pairs straddled a late frame: too little was judged
+		if (!few && (!m.snaps || !m.long)) break;
+		if (!attempt) console.log(`   ${label}: ${m.snaps} snaps, ${m.skipped} of ${m.judged + m.skipped} frame pairs not judged (${m.long} of ${m.frames} frames late): measured once more`);
+	}
+	check(`${label}: most frames came on time, so the motion was judged (under a fifth of the frame pairs skipped)`, m.skipped <= 0.2 * (m.judged + m.skipped), `${m.skipped} of ${m.judged + m.skipped} skipped, ${m.long} of ${m.frames} frames late`);
 	check(`${label}: the lines glide up`, m.glides > 0, `max running ${m.glides}`);
-	check(`${label}: nothing on screen snaps (speed changes under 6 px/frame between frames)`, m.snaps === 0, `${m.snaps} snaps of ${m.frames} frames, worst ${m.maxSnap}px: ${m.why.join(' | ')}`);
+	check(`${label}: nothing on screen snaps (speed changes under 6 px/frame between frames drawn on time)`, m.snaps === 0, `${m.snaps} snaps of ${m.judged} judged frame pairs (${m.long} frames late), worst ${m.maxSnap}px: ${m.why.join(' | ')}`);
 	check(`${label}: nothing moves back down while it streams`, m.nBack === 0, `${m.nBack}: ${m.back.join(' ')}`);
-	check(`${label}: the view ends at the bottom`, m.bottom < 2, String(m.bottom)); };
+	check(`${label}: the view ends at the bottom`, m.bottom < 2, String(m.bottom));
+	return m;
+};
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null, part = (n) => !ONLY || ONLY.includes(String(n));
 // 1. Shine: open, then stream
 if (part(1)) {
@@ -192,26 +207,26 @@ if (part(3)) {
 if (part(4)) {
 	const { p, ctx, errs } = await run('phone', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 	// (a) one long reply, streamed a few words at a time, ~3 screens tall at phone width
-	await watch(p, 420);
-	push({ t: 'user', uuid: 'u300', text: 'write me something long' }); await sleep(120);
-	const long = Array.from({ length: 14 }, (_, i) => LONG(60 + i)).join('\n\n');
-	for (let k = 0; k < long.length; k += 18) { push({ t: 'delta', kind: 'text', text: long.slice(k, k + 18) }); await sleep(25); }
-	push({ t: 'assistant', uuid: 'a300', blocks: [{ type: 'text', text: long }] }); await sleep(700);
+	await verdict(p, 'phone, long message', 420, async (n) => {
+		push({ t: 'user', uuid: `u300${n}`, text: 'write me something long' }); await sleep(120);
+		const long = Array.from({ length: 14 }, (_, i) => LONG(60 + i)).join('\n\n');
+		for (let k = 0; k < long.length; k += 18) { push({ t: 'delta', kind: 'text', text: long.slice(k, k + 18) }); await sleep(25); }
+		push({ t: 'assistant', uuid: `a300${n}`, blocks: [{ type: 'text', text: long }] }); await sleep(700);
+	});
 	check('phone: the long reply is taller than the pane', await p.evaluate(() => { const l = document.getElementById('log'), r = [...l.querySelectorAll(':scope > .reply')].pop(); return r && r.offsetHeight > l.clientHeight * 1.5; }));
-	await verdict(p, 'phone, long message');
 	// (b) a live transcript: Claude works (the working line), runs tools, streams a long reply between them, then another
-	await watch(p, 520);
-	push({ t: 'user', uuid: 'u301', text: 'now do some work and tell me as you go' });
-	push({ t: 'status', status: { ...status, state: 'running', since: Date.now() } }); await sleep(120);
-	for (let turn = 0; turn < 2; turn++) {
-		push({ t: 'assistant', uuid: `a31${turn}`, blocks: [{ type: 'tool_use', id: `tl${turn}`, name: 'Bash', input: { command: `echo step ${turn}` } }] }); await sleep(80);
-		push({ t: 'tool_result', uuid: `r31${turn}`, id: `tl${turn}`, parent: null, isError: false, text: `step ${turn}`, images: 0 }); await sleep(80);
-		const txt = Array.from({ length: 8 }, (_, i) => LONG(80 + i + turn * 8)).join('\n\n');
-		for (let k = 0; k < txt.length; k += 18) { push({ t: 'delta', kind: 'text', text: txt.slice(k, k + 18) }); await sleep(25); }
-		push({ t: 'assistant', uuid: `a32${turn}`, blocks: [{ type: 'text', text: txt }] }); await sleep(150);
-	}
-	push({ t: 'status', status: { ...status, state: 'idle' } }); await sleep(700);
-	await verdict(p, 'phone, live transcript');
+	await verdict(p, 'phone, live transcript', 520, async (n) => {
+		push({ t: 'user', uuid: `u301${n}`, text: 'now do some work and tell me as you go' });
+		push({ t: 'status', status: { ...status, state: 'running', since: Date.now() } }); await sleep(120);
+		for (let turn = 0; turn < 2; turn++) {
+			push({ t: 'assistant', uuid: `a31${turn}${n}`, blocks: [{ type: 'tool_use', id: `tl${turn}${n}`, name: 'Bash', input: { command: `echo step ${turn}` } }] }); await sleep(80);
+			push({ t: 'tool_result', uuid: `r31${turn}${n}`, id: `tl${turn}${n}`, parent: null, isError: false, text: `step ${turn}`, images: 0 }); await sleep(80);
+			const txt = Array.from({ length: 8 }, (_, i) => LONG(80 + i + turn * 8)).join('\n\n');
+			for (let k = 0; k < txt.length; k += 18) { push({ t: 'delta', kind: 'text', text: txt.slice(k, k + 18) }); await sleep(25); }
+			push({ t: 'assistant', uuid: `a32${turn}${n}`, blocks: [{ type: 'text', text: txt }] }); await sleep(150);
+		}
+		push({ t: 'status', status: { ...status, state: 'idle' } }); await sleep(700);
+	});
 	// (c) scrolled up into a long reply while it keeps streaming (and Claude keeps working): what he reads stays where it is
 	push({ t: 'user', uuid: 'u302', text: 'one more long one' });
 	push({ t: 'status', status: { ...status, state: 'running', since: Date.now() } }); await sleep(120);
@@ -293,17 +308,18 @@ if (part(5)) for (const [label, opts] of [['desktop', {}], ['phone', { viewport:
 	const { p, ctx, errs } = await run('real ' + label, opts);
 	for (let i = 0; i < 2; i++) { // twice: once on its own, once in a live turn (the working line under it)
 		await p.evaluate(() => { window.__sh = []; const L = document.getElementById('log'), end = () => { const e = L.lastElementChild; return e ? e.offsetTop + e.offsetHeight : 0; }; let last = end(); new MutationObserver(() => { const h = end(); if (h < last - 0.5) window.__sh.push(Math.round(last - h) + (L.querySelector(':scope > .prose.live') ? '' : '(after)')); last = h; }).observe(L, { childList: true, subtree: true, characterData: true }); }); // where the last block ends as laid out (transforms do not count)
-		await watch(p, 900);
-		push({ t: 'user', uuid: `u5${label}${i}`, text: 'tell me what you found' });
-		if (i) push({ t: 'status', status: { ...status, state: 'running', since: Date.now() } });
-		await sleep(150);
-		await streamReal(`a5${label}${i}`, REAL);
-		await p.evaluate(() => { window.__mv.settleOk = true; }); // done: its cursor line and the working line go, and that glides down
-		if (i) push({ t: 'status', status: { ...status, state: 'idle' } });
-		await sleep(900);
-		const sh = await p.evaluate(() => window.__sh);
-		console.log(`   real ${label} ${i ? 'live' : 'alone'}: the transcript got shorter ${sh.length} times: ${sh.slice(0, 20).join(' ')}`);
-		await verdict(p, `real reply, ${label}${i ? ', live turn' : ''}`);
+		await verdict(p, `real reply, ${label}${i ? ', live turn' : ''}`, 900, async (n) => {
+			await p.evaluate(() => { window.__sh = []; });
+			push({ t: 'user', uuid: `u5${label}${i}${n}`, text: 'tell me what you found' });
+			if (i) push({ t: 'status', status: { ...status, state: 'running', since: Date.now() } });
+			await sleep(150);
+			await streamReal(`a5${label}${i}${n}`, REAL);
+			await p.evaluate(() => { window.__mv.settleOk = true; }); // done: its cursor line and the working line go, and that glides down
+			if (i) push({ t: 'status', status: { ...status, state: 'idle' } });
+			await sleep(900);
+			const sh = await p.evaluate(() => window.__sh);
+			console.log(`   real ${label} ${i ? 'live' : 'alone'}: the transcript got shorter ${sh.length} times: ${sh.slice(0, 20).join(' ')}`);
+		});
 	}
 	check(`no page errors (real ${label})`, !errs.length, errs.join(' | '));
 	await ctx.close();

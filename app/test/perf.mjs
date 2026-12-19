@@ -4,12 +4,13 @@
 // It never sends a message; archive/pin PATCHes are intercepted. Numbers: frame deltas come from requestAnimationFrame
 // inside the page during a CDP touch gesture; "cost" is Performance.getMetrics deltas (ms of script / layout / style).
 import { chromium } from 'playwright';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.find((a) => a.startsWith(`--${k}=`)) || '').split('=')[1] ?? d;
 const BASE = args.find((a) => /^https?:/.test(a)) || 'http://127.0.0.1:3996';
 const RATE = Number(opt('rate', 4)), RUNS = Number(opt('runs', 3)), ONLY = opt('only', '').split(',').filter(Boolean);
 const want = (n) => !ONLY.length || ONLY.includes(n);
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };

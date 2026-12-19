@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync, existsSync, statSync, mkdtempSync, copyFil
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { launch, check, summary, sleep } from './lib/browser.mjs';
+import { launch, check, summary, sleep, waitFor } from './lib/browser.mjs';
 import { pdf } from './pdf.mjs';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
@@ -147,6 +147,10 @@ async function desktop() {
 	check(`${label} pdf: kept on, the next PDF opens with its outline: its 12 bookmarks`, o.on !== undefined && o.btn === 'true' && o.n === 12 && /Bookmarks · 12/.test(o.head) && o.labels[0] === '1.1 Introduction part 1', JSON.stringify({ n: o.n, head: o.head, l: o.labels.slice(0, 2) }));
 	await page.locator('#viewer .zdoc').focus(); await page.keyboard.press('+'); await sleep(400);
 	await entry(page, '3.1 Testing part 1').click(); await sleep(400);
+	// 40 px into the section: the jump puts its heading at the very top, where the refresh's allowed drift (under 30 px, checked below) could
+	// mark the section before it (2026-12-19: back 14 px under load, "2.3 Design part 3" marked)
+	await page.evaluate(() => { document.querySelector('#viewer .zdoc').scrollTop += 40; });
+	await waitFor(async () => (await ost(page)).on === '3.1 Testing part 1', { timeout: 3000 });
 	const before = await ost(page);
 	const t = new Date(); utimesSync(path.join(F, 'bookmarks.pdf'), t, t); // "changed on disk": the viewer polls and redraws in place
 	await page.waitForSelector('#viewer .vlive', { timeout: 8000 }).catch(() => {});

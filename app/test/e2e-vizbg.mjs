@@ -3,9 +3,10 @@
 // frames pause (no frames, no polling) when out of sight and go away when switched off. Read-only: no chat is started.
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { SHELL_EXE } from './lib/chrome-path.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:3999', SHOTS = process.argv[3] || '/tmp/e2e-vizbg';
 mkdirSync(SHOTS, { recursive: true });
-const EXE = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const EXE = SHELL_EXE;
 const browser = await chromium.launch({ executablePath: EXE });
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
