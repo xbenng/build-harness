@@ -25,6 +25,7 @@ import { sweepRam } from './secrets.mjs';
 import { deskDrivers, err, clampInt, run, DESK_SLICE } from './desktop-drivers.mjs';
 export { keyOk, DESK_SLICE, FIT_MAX_SIDE, FIT_MAX_AREA, X_ONLY } from './desktop-drivers.mjs';
 
+const LIGHT_MIN_MB = 384; // a desktop that only runs an RDP or VNC client (lib/remoteconnect.mjs): Xvnc plus the client
 export const ID_RE = /^([0-9]{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?)$/; // a display number, t-<name> for a tunnel machine, m-<machine>[.<N>] for a paired machine's screen or virtual desktop (lib/machine-desk.mjs)
 // MemAvailable from /proc/meminfo, in bytes (null where there is none)
 export const memAvailable = async () => { const m = /^MemAvailable:\s+(\d+) kB/m.exec(await fs.readFile('/proc/meminfo', 'utf8').catch(() => '')); return m ? Number(m[1]) * 1024 : null; };
@@ -181,13 +182,14 @@ export class Desktops {
 	cleanFiles(id) { for (const f of [this.sock(id), this.auth(id), this.log(id), path.join(this.dir, `${id}-remote.log`)]) { try { rmSync(f, { force: true }); } catch {} } } // synchronous: gone when stop() returns
 	freeDisplay() { return this.drivers.own.freeDisplay(); }
 
-	async start({ label = null, session = null, by = 'user', width = 1280, height = 800 } = {}) {
+	async start({ label = null, session = null, by = 'user', width = 1280, height = 800, light = false } = {}) { // light: only an RDP/VNC client runs on it
 		// the cap, then free RAM, then the cap again: from that second check up to starting.add() nothing awaits, so two starts at once
 		// still count each other (and at the cap the "stop one of these" list wins over the memory message)
 		if (this.usage().running >= this.max) throw err(409, this.fullMsg());
-		if (this.minFreeMb > 0) {
+		const minMb = light ? Math.min(this.minFreeMb, LIGHT_MIN_MB) : this.minFreeMb; // the floor is sized for a browser; a client desktop needs a few hundred MB (Thomas, 2026-12-19: RDP refused on a 3 GB VM)
+		if (minMb > 0) {
 			const avail = await this.memAvail().catch(() => null);
-			if (avail != null && avail < this.minFreeMb * 1048576) throw err(503, `Only ${(avail / 1073741824).toFixed(1)} GB of memory is free on this box; a new desktop needs at least ${(this.minFreeMb / 1024).toFixed(1)} GB free (the DESKTOP_MIN_FREE_MB setting). Stop a desktop (desktop_stop, or in the Desktop view) or a program you no longer need first.`);
+			if (avail != null && avail < minMb * 1048576) throw err(503, `Only ${(avail / 1073741824).toFixed(1)} GB of memory is free on this box; a new desktop needs at least ${(minMb / 1024).toFixed(1)} GB free (the DESKTOP_MIN_FREE_MB setting). Stop a desktop (desktop_stop, or in the Desktop view) or a program you no longer need first.`);
 		}
 		if (this.usage().running >= this.max) throw err(409, this.fullMsg());
 		const w = clampInt(width, 320, this.maxW, 1280) & ~1, h = clampInt(height, 240, this.maxH, 800) & ~1;

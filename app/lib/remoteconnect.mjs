@@ -280,7 +280,7 @@ export class Remotes {
 		// already on: this host's desktop with its client still running
 		const have = D.list().find((d) => d.kind === 'own' && d.remote?.host === h.name);
 		if (have && (await this.clientAlive(D.get(have.id)))) return { kind: 'remote', desktop: have, already: true, host: await this.pub(h) };
-		const d = have || await D.start({ label: `${PROTOS[h.protocol]} · ${h.name}`, session, by, width, height });
+		const d = have || await D.start({ label: `${PROTOS[h.protocol]} · ${h.name}`, session, by, width, height, light: true });
 		const r = D.get(d.id);
 		try { return await this.run1(h, l, who, r, { have, by }); }
 		catch (e) { await this.killClient(r).catch(() => {}); if (!have) await D.stop(r.id, `${h.name}: ${e.message}`.slice(0, 120)).catch(() => {}); else if (r.preFit) await this.unprobe(r); throw e; } // nothing left half-made (review)
