@@ -424,6 +424,12 @@ async function appSettingsSheet(o) {
 		many ? h('div', { class: 'chips nmchips', role: 'tablist', 'aria-label': 'Profile' }, nmAccts.map((a) => h('button', { class: 'chip-f' + (a === NM_ACCT ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(a === NM_ACCT), 'data-acct': a, onclick: () => { NM_ACCT = a; again(); } }, a, h('span', { class: 'nmcur' }, nmName(a))))) : null,
 		radioList(many ? `Model for new ${NM_ACCT} chats` : 'Model for new chats', nmodels.map((m, i) => ({ value: m.value, name: m.name, desc: m.description, on: i === nm, older: nhaiku >= 0 && i > nhaiku })), setNm),
 		h('div', { class: 'sub' }, `${many ? 'Each profile has its own. ' : ''}Chats started from now on, here or by the board, on all your browsers. Voice chats keep their own model. Existing chats keep theirs; change one in its settings (${CTRL}M).`)];
+	// the permission mode new chats start in (prefs.newMode; lib/new-mode.mjs): build's default is Run freely; a chat keeps its own afterwards
+	const NEW_MODES = [['bypassPermissions', 'Run freely', 'No permission prompts (build\u2019s default).'], ['auto', 'Auto mode', 'Claude Code decides what is safe to run without asking.'], ['acceptEdits', 'Edits allowed', 'File edits go through. Commands ask first, on a card.'], ['default', 'Ask first', 'Asks before edits and commands, on a card.'], ['plan', 'Plan mode', 'Reads and plans. Changes nothing until you approve the plan.']];
+	const nmode = NEW_MODES.some(([v]) => v === prefs.newMode) ? prefs.newMode : 'bypassPermissions';
+	const newModePref = [h('h3', null, 'Permission mode for new chats'), radioList('Permission mode for new chats', NEW_MODES.map(([value, name, desc]) => ({ value, name, desc, on: value === nmode })),
+		(it) => api('PUT', '/api/prefs', { newMode: it.value, tab: TAB }).then(() => { prefs.newMode = it.value; toast(`New chats start in ${it.name}.`); again(); }, fail)),
+		h('div', { class: 'sub' }, 'Chats started from now on, here, by the board or the concierge, on all your browsers. Each chat can change its own mode in its settings.')];
 	// the model of the meeting minutes keeper (Ben, 2026-12-01: "make the meetings minute use sonnet instead. we should make it a setting"): lib/meeting-minutes.mjs, applied at its next pass
 	const mm = ['haiku', 'sonnet', 'opus'].includes(prefs.minutesModel) ? prefs.minutesModel : 'sonnet', mmNames = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
 	const minutesPref = [h('h3', null, 'Meeting minutes model'), radioList('Meeting minutes model', Object.entries(mmNames).map(([value, name]) => ({ value, name: name + (value === 'sonnet' ? ' (default)' : ''), on: value === mm })), (it) => api('PUT', '/api/prefs', { minutesModel: it.value, tab: TAB }).then(() => { toast(`Meeting minutes use ${mmNames[it.value]}.`); again(); }, fail)),
@@ -535,9 +541,9 @@ async function appSettingsSheet(o) {
 	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => (st.enabled || st.machines.length ? mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again))) : machSec.remove())).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // only where MESH_RELAY is set (docs/dev/remote-machines.md)
 	root.append(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
 		group('chats', 'Chats', true,
-			sec('model', newModel), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), machSec, sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
+			sec('model', newModel), sec('new-mode', newModePref), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), machSec, sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
 			sec('chat-info', h('div', { class: 'sub' }, `A chat goes to sleep ${me.sleepAfterMin ?? 30} minutes after its last turn, never while something is running in the background. The next message wakes it in about two seconds.`),
-				h('div', { class: 'sub mt-2' }, 'Chats run without permission prompts.'))),
+				h('div', { class: 'sub mt-2' }, 'New chats start in the permission mode chosen above; each chat can change its own.'))),
 		group('look', 'Look', true,
 			sec('accent', h('h3', null, 'Accent colour (this browser)'), accentBox()),
 			S.accounts.length > 1 && sec('profile-colours', h('h3', null, 'Profile colours (all browsers)'), acctColorBox()),

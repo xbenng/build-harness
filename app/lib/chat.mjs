@@ -1088,7 +1088,7 @@ export class ChatManager {
 		const id = randomUUID();
 		const autoHue = meta.meetingOnly ? null : this.newHue(id);
 		// the model picked for new chats in App Settings (Ben, 2026-11-17), stored as this chat's own pick so it shows in its sheet; unset = Claude Code's default
-		this.store.upsertSession(id, { cwd, account, origin: 'build', createdAt: Date.now(), seenAt: Date.now(), ...(this.modelFor(account) ? { model: this.modelFor(account) } : {}), ...(autoHue != null ? { autoHue } : {}), ...meta });
+		this.store.upsertSession(id, { cwd, account, origin: 'build', createdAt: Date.now(), seenAt: Date.now(), ...(this.modelFor(account) ? { model: this.modelFor(account) } : {}), ...(autoHue != null ? { autoHue } : {}), ...(this.newMode ? { mode: this.newMode } : {}), ...meta }); // newMode: Settings' permission mode for new chats (lib/new-mode.mjs)
 		if (isRemote(machine)) this.store.upsertSession(id, { machine }); const v = new View(this, id, cwd, account, machine); v.loaded = true;
 		this.views.set(id, v);
 		if (!meta.meetingOnly) { this.listCache = this.listing = null; this.pingFeed(); } // a meeting host is in no list
