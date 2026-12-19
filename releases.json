@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.19-1",
+    "edge": "2026.12.19-2",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-2",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:bf54f12a6507de11170d81c8372aa7656aa95a483a9115e8cd2340082e9dc9be",
+          "sizeBytes": 4029481910
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:335512962e1dd10ae5d81dcb79a643b035bd8ca14606525fce0aaa7b71837479",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Outbox test: the Undo case cannot lose the race on a slow runner (its hold is long, the check is that the timer is gone and a late fire sends nothing)",
+        "Remote PDF/picture viewer test: skips its poppler and vips parts where those tools are missing, instead of failing",
+        "GitHub unit runs: poppler installed as the app image has it, and the host-mode refusal test checks one missing variable at a time"
+      ]
+    },
     {
       "version": "2026.12.19-1",
       "date": "2026-12-19",

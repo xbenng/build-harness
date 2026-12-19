@@ -7,6 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { promises as fsp } from 'node:fs';
 import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { getSessionInfo, getSessionMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
 import { ensureIdentity } from '../lib/mesh/keys.mjs';
 import { Machines } from '../lib/machines.mjs';
@@ -412,6 +413,10 @@ function tinyPdf() {
 	const x = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
 	return Buffer.from(out, 'latin1');
 }
+// poppler (PDF pages) and vips (shrunk pictures) are on the maintainer's server and in the checks workflow; a contributor's machine may lack
+// them, so those parts are skipped there rather than failing (as picsize.test does)
+const onPath = (cmd, arg) => spawnSync(cmd, [arg], { stdio: 'ignore' }).error?.code !== 'ENOENT';
+const hasPoppler = onPath('pdfinfo', '-v') && onPath('pdftoppm', '-v'), hasVips = onPath('vipsthumbnail', '--version');
 test('the viewer names a machine\'s files "<machine id>:<path>" so they open from any chat or none, and previews PDFs and pictures from a local copy', async () => {
 	const prev = process.env.BUILD_AGENT_ROOTS; process.env.BUILD_AGENT_ROOTS = os.tmpdir();
 	const w = await world();
@@ -435,19 +440,26 @@ test('the viewer names a machine\'s files "<machine id>:<path>" so they open fro
 		assert.equal(dir.kind, 'dir'); assert.ok(dir.entries.some((e) => e.name === 'paper.pdf'));
 		const lined = await (await get(`${id}:${path.join(w.work, 'notes.md')}:1`)).json();
 		assert.equal(lined.line, 1, ':LINE still works after the machine part');
-		// a PDF: page count from a local copy, page pictures, the outline
+		// a PDF: page count from a local copy, page pictures, the outline (needs poppler)
 		const pdf = await (await get(`${id}:${path.join(w.work, 'paper.pdf')}`)).json();
-		assert.equal(pdf.kind, 'pdf'); assert.equal(pdf.pages, 1, 'a remote PDF gets pages, so the viewer zooms pages instead of a browser frame');
-		const page = await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&page=1&w=400');
-		assert.equal(page.status, 200); assert.match(page.headers.get('content-type'), /png/);
-		const png = Buffer.from(await page.arrayBuffer());
-		assert.equal((await (await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&outline=1')).json()).pages, 1);
-		assert.equal((await fsp.readdir(path.join(data, 'cache', 'remote'))).length, 1, 'one local copy for all three');
-		// a picture asked for at a box comes back shrunk; raw without a box is the file itself, streamed with ranges
+		assert.equal(pdf.kind, 'pdf');
+		let png = Buffer.from('not a picture, only bytes for the raw and range checks');
+		if (hasPoppler) {
+			assert.equal(pdf.pages, 1, 'a remote PDF gets pages, so the viewer zooms pages instead of a browser frame');
+			const page = await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&page=1&w=400');
+			assert.equal(page.status, 200); assert.match(page.headers.get('content-type'), /png/);
+			png = Buffer.from(await page.arrayBuffer());
+			assert.equal((await (await get(`${id}:${path.join(w.work, 'paper.pdf')}`, '&outline=1')).json()).pages, 1);
+			assert.equal((await fsp.readdir(path.join(data, 'cache', 'remote'))).length, 1, 'one local copy for all three');
+		}
+		// a picture asked for at a box comes back shrunk (needs poppler for the picture and vips to shrink it); raw without a box is the
+		// file itself, streamed with ranges
 		await fsp.writeFile(path.join(w.work, 'shot.png'), png);
-		const small = await get(`${id}:${path.join(w.work, 'shot.png')}`, '&raw=1&w=100&h=100');
-		assert.equal(small.status, 200); const sb = Buffer.from(await small.arrayBuffer());
-		assert.ok(sb.length > 0 && sb.length < png.length, `shrunk (${sb.length} < ${png.length})`);
+		if (hasPoppler && hasVips) {
+			const small = await get(`${id}:${path.join(w.work, 'shot.png')}`, '&raw=1&w=100&h=100');
+			assert.equal(small.status, 200); const sb = Buffer.from(await small.arrayBuffer());
+			assert.ok(sb.length > 0 && sb.length < png.length, `shrunk (${sb.length} < ${png.length})`);
+		}
 		const whole = await get(`${id}:${path.join(w.work, 'shot.png')}`, '&raw=1');
 		assert.equal(Buffer.compare(Buffer.from(await whole.arrayBuffer()), png), 0);
 		const part = await fetch(base + encodeURIComponent(`${id}:${path.join(w.work, 'notes.md')}`) + '&raw=1', { headers: { range: 'bytes=2-5' } });

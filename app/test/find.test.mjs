@@ -119,9 +119,14 @@ test('outbox: held, then sent; Undo takes it back; a failure is kept with its te
 	assert.deepEqual([sent[0].to, sent[0].text, sent[0].when], ['chat-1', 'hello', 'after']);
 	await waitFor(() => ob.state(a.id).state === 'sent');
 	assert.equal(await ob.cancel(a.id), null, 'too late to undo');
+	// Undo inside the hold: a long hold for this one, so a slow runner (GitHub's arm64, 2026-12-19) cannot send it before the cancel lands;
+	// then its timer is gone, and even a timer that fired late finds nothing to send
+	ob.holdMs = 60_000;
 	const b = await ob.add({ to: 'chat-2', text: 'never mind' });
+	ob.holdMs = 40;
 	assert.equal((await ob.cancel(b.id)).text, 'never mind');
-	await new Promise((r) => setTimeout(r, 80));
+	assert.equal(ob.timers.has(b.id), false, 'the cancel clears its timer');
+	await ob.fire(b.id);
 	assert.equal(sent.length, 1, 'an undone message never goes out'); assert.equal(ob.state(b.id).state, 'cancelled');
 	fail = true;
 	const c = await ob.add({ to: 'gone', text: 'x' });

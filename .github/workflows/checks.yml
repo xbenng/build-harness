@@ -29,8 +29,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: tools the tests use (ffmpeg for meeting audio, ripgrep for search)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ripgrep
+      - name: tools the tests use (ffmpeg for meeting audio, ripgrep for search, poppler for PDF pages, vipsthumbnail for shrunk pictures)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg ripgrep poppler-utils libvips-tools
       - run: npm ci --omit=dev --no-audit --no-fund
         working-directory: app
       - run: npm test
