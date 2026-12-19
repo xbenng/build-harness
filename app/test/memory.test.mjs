@@ -93,6 +93,7 @@ test('folder detail and note', async () => {
 test('save: rewrites frontmatter + index line; a stale mtime is refused', async () => {
 	const f = await fixture();
 	try {
+		const old = new Date(Date.now() - 60000); await fs.utimes(path.join(f.mem(f.P, f.proj), 'one.md'), old, old); /* else the save can land within the 1 ms mtime tolerance and the stale save below passes */
 		const n = await f.m.note('personal', f.F, 'one.md');
 		const r = await f.m.save({ account: 'personal', folder: f.F, file: 'one.md', mtime: n.mtime, name: 'one', description: 'better', type: 'project', body: '\nNew body.\n', indexLine: '- [One!](one.md) — better' });
 		const t = await fs.readFile(path.join(f.mem(f.P, f.proj), 'one.md'), 'utf8');

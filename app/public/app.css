@@ -2757,6 +2757,12 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 .deskdock.pip[data-c="tr"] .pipsize, .deskdock.pip[data-c="bl"] .pipsize { cursor: nesw-resize; }
 .deskdock.pip[data-c="tr"] .pipsize svg, .deskdock.pip[data-c="bl"] .pipsize svg { transform: scaleX(-1); }
 @media (pointer: coarse) { .pipb, .pipsize { width: 28px; } }
+/* a narrow floating window (a phone's): the handle bar keeps control, More controls and disconnect; share, dock again, full view and pop
+   out move into More controls (the desktop page shows them in its bar below the same width: desk.css) */
+.deskdock.pip { container-type: inline-size; }
+@container (max-width: 257px) { #pipshare:not(.on), #pipdock, #pipexp, #pippop { display: none !important; } } /* sharing on: its red dot stays in sight */
+.pipdots:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-8); }
+.pipb[aria-expanded="true"] { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .deskdock.pip { transition: none; } }
 /* the chat's half of a narrow side-by-side split (a phone): its header keeps the title and the essentials only */
 #chat.dock-narrow #top .sub, #chat.dock-narrow #popwin, #chat.dock-narrow #meetstart, #chat.dock-narrow #tident { display: none !important; }
