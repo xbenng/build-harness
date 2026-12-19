@@ -33,5 +33,6 @@ test('voice page / Shortcut: a new conversation is an ordinary chat with convers
 	assert.equal((await voice.session({ id: 'x' })).id === 'x', false, 'a chat with conversation mode off is not taken over');
 	metas.x.convo = true;
 	assert.equal((await voice.session({ id: 'x' })).id, 'x');
+	await voice.decisions.ready; await voice.audio.use; await voice.decisions.idle(); // Voice's background mkdir and writes land before the rm (ENOTEMPTY otherwise)
 	rmSync(d, { recursive: true, force: true });
 });
