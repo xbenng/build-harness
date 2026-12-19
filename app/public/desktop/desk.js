@@ -195,7 +195,7 @@ async function connect(id) {
 	D.control = ctl != null ? ctl === '1' : d.by !== 'tool';
 	// every desktop opens fitted at its own size (Ben, 2026-11-29: he started :200 at 1280x800 and it became phone-shaped); 'resize
 	// to this screen' only when chosen with the Size button. A new key, so an old remembered 'resize' does not carry over
-	D.mode = localStorage.getItem(`desk-size-${id}`) || 'fit';
+	D.mode = localStorage.getItem(`desk-size-${id}-${d.created || ''}`) || 'fit'; // per desktop, not per number: :200 is reused (a new RDP session kept an old one's Actual size and showed cropped, 2026-12-19)
 	if ((D.mode === 'resize' && (!caps(d).resize || !D.control)) || (TOUCH && D.mode === 'actual')) D.mode = 'fit'; // a phone pinches instead of 'actual'
 	const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/desktop/${id}/ws?t=${encodeURIComponent(t.ticket)}`;
 	const rfb = new RFB($('screen'), url, { wsProtocols: ['binary'], shared: true });
@@ -284,7 +284,7 @@ $('fit').addEventListener('click', () => {
 	const d = curRec(); if (!d) return;
 	const order = (caps(d).resize && D.control ? ['fit', 'actual', 'resize'] : ['fit', 'actual']).filter((m) => !TOUCH || m !== 'actual');
 	D.mode = order[(order.indexOf(D.mode) + 1) % order.length];
-	localStorage.setItem(`desk-size-${d.id}`, D.mode);
+	localStorage.setItem(`desk-size-${d.id}-${d.created || ''}`, D.mode);
 	if (Z.s !== 1) zoomTo(1);
 	apply(); paint();
 	note({ fit: 'Fit to the screen', actual: D.control ? 'Actual size' : 'Actual size: drag to pan', resize: 'The desktop now takes this screen\'s size' }[D.mode]);
