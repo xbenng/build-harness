@@ -51,7 +51,7 @@ export function machineDriver(D) {
 		// for programs a chat starts there: only a virtual desktop has an X display of its own (on that machine)
 		env(r) { if (!r.env) throw err(400, `${r.display || r.id} is ${r.machineName}'s real screen: programs started there appear on it; use desktop_act / desktop_screenshot`); return r.env; },
 		async shot(r, { width = 0, png = false, quality = 5 } = {}) {
-			const s = await machineOf(r).call('desk.shot', { id: r.agentId, width, png, quality });
+			const s = await machineOf(r).call('desk.shot', { id: r.agentId, width, png, quality }).catch((e) => { throw err(e.status || 409, e.message); }); // the machine's own reason (a locked screen), not a 500
 			if (!width || width >= (s.width || 0)) { r.width = s.width; r.height = s.height; }
 			return Buffer.from(s.data, 'base64');
 		},

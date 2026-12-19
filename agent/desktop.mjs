@@ -124,7 +124,10 @@ export async function shot({ id = 'screen', width, png = false, quality = 5 } = 
 		// sets a JPEG quality on one (found on a real Windows 11 machine)
 		const f = path.join(os.tmpdir(), `build-shot-${process.pid}-${crypto.randomBytes(4).toString('hex')}.${png ? 'png' : 'jpg'}`);
 		try {
-			const r = JSON.parse(String(await ps(WIN_BASE + WIN_SHOT, { BUILD_DESK_OUT: f, BUILD_DESK_W: String(W || 0), BUILD_DESK_PNG: png ? '1' : '0' })));
+			const r = JSON.parse(String(await ps(WIN_BASE + WIN_SHOT, { BUILD_DESK_OUT: f, BUILD_DESK_W: String(W || 0), BUILD_DESK_PNG: png ? '1' : '0' }).catch((e) => {
+				// "The handle is invalid": the signed-in session has no screen (left disconnected by an RDP session, or at the sign-in screen)
+				throw /handle is invalid/i.test(`${e.stderr || ''} ${e.message}`) ? err('this PC\'s session has no screen to capture: it is disconnected (an RDP session ended) or at the sign-in screen. Sign in at the PC, or use Open over RDP') : e;
+			})));
 			return { data: (await fsp.readFile(f)).toString('base64'), mime: png ? 'image/png' : 'image/jpeg', width: r.width, height: r.height };
 		} finally { await fsp.rm(f, { force: true }); }
 	}

@@ -14,14 +14,15 @@ export function shotView({ id, d, el, api, control, note, rdp = null }) { // rdp
 	const btn = rdp ? Object.assign(document.createElement('button'), { type: 'button', className: 'btn shotview-rdp', textContent: 'Open over RDP', title: 'A smooth view with full control through Windows\' Remote Desktop. The PC\'s own screen locks while you are connected.', onclick: () => rdp() }) : null;
 	if (btn) el.append(btn);
 	note(rdp ? 'Showing screenshots (a few a second). Open over RDP for a smooth view; the PC\'s own screen locks meanwhile.' : 'No VNC server on that machine: showing screenshots (a few a second).', 6000);
-	let live = true, timer = null, url = null;
+	let live = true, timer = null, url = null, said = '';
 	const tick = async () => {
 		if (!live) return;
 		if (document.visibilityState === 'visible') {
 			try {
 				const w = Math.min(1600, Math.round((img.clientWidth || el.clientWidth || 1280) * (window.devicePixelRatio || 1)));
 				const r = await fetch(`/api/desktop/${encodeURIComponent(id)}/shot?w=${w}&t=${Date.now()}`, { credentials: 'same-origin' });
-				if (r.ok && live) { const u = URL.createObjectURL(await r.blob()); img.src = u; if (url) URL.revokeObjectURL(url); url = u; }
+				if (r.ok && live) { const u = URL.createObjectURL(await r.blob()); img.src = u; if (url) URL.revokeObjectURL(url); url = u; said = ''; }
+				else if (!r.ok && live) { const why = await r.json().then((j) => j.error, () => '') || `no picture (${r.status})`; if (why !== said) { said = why; note(why, 8000); } } // once per reason, not every tick
 			} catch { /* the next tick tries again */ }
 		}
 		if (live) timer = setTimeout(tick, REFRESH_MS);
