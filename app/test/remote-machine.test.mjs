@@ -303,7 +303,7 @@ test('a machine that stays away past the resume window ends the process as a fai
 });
 
 /* ---------- milestone 6: actions that move transcripts ---------- */
-test('a rewind to the first message sets the transcript aside on the machine; Move is refused for a remote chat', async () => {
+test('a rewind to the first message sets the transcript aside on the machine; Move moves a remote chat there, never to another account', async () => {
 	const w = await world();
 	const { ChatManager } = await import('../lib/chat.mjs');
 	const { Store } = await import('../lib/store.mjs');
@@ -316,7 +316,13 @@ test('a rewind to the first message sets the transcript aside on the machine; Mo
 		mgr.paired = w.chat.paired;
 		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
 		const v = await mgr.view(SID);
-		await assert.rejects(mgr.move(v, { cwd: '/home/lab/other' }), (e) => e.status === 409 && /another machine cannot be moved/.test(e.message));
+		await assert.rejects(mgr.move(v, { account: 'work' }), (e) => e.status === 409 && /cannot move to another account/.test(e.message));
+		await assert.rejects(mgr.move(v, { cwd: '/home/lab/gone' }), /does not exist on Lab PC/, 'the new folder must exist on the machine');
+		// moved on the machine: into the new folder's projects dir, its cwd lines rewritten (the shelve below finds it there by id)
+		await mgr.move(v, { cwd: w.work });
+		const moved = path.join(w.claudeDir, 'projects', w.work.replace(/[^a-zA-Z0-9]/g, '-'), `${SID}.jsonl`);
+		assert.ok((await fsp.readFile(moved, 'utf8')).includes(`"cwd":${JSON.stringify(w.work)}`) && !(await fsp.stat(path.join(folder, `${SID}.jsonl`)).then(() => true, () => false)));
+		assert.equal(v.cwd, w.work); assert.equal(store.session(SID).cwd, w.work);
 		const shelved = await mgr.shelveTranscript(v);
 		assert.ok(shelved && shelved.includes(`${path.sep}rewound${path.sep}`));
 		assert.equal(await fsp.stat(path.join(folder, `${SID}.jsonl`)).then(() => true, () => false), false, 'gone from projects/ on the machine');

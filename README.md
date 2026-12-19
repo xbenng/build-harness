@@ -188,7 +188,8 @@ tools and Claude login; build shows it in the same list, with the machine's name
 
 Then New chat on a machine (Settings → Machines) starts a chat in a folder there. Chats survive a dropped connection; the terminal and
 the file viewer of such a chat are on that machine. Not on another machine (yet): run_script, secret forms and the vault (they act on
-build's own computer), Move, the terminal on Windows machines.
+build's own computer), the terminal on Windows machines. Move works within a machine (to another folder there), not to
+another machine or account.
 
 ## Scheduled jobs
 

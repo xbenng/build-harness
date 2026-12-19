@@ -395,7 +395,8 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 		}), { where }],
 		['POST', '/api/sessions/:id/move/**', postOnly(async ({ res, who, v, b }) => {
 			// any folder (lib/folders.mjs: a bare name is a workspace folder); `create` makes a missing one, so a chat can found a new project
-			const dest = b.cwd === undefined || b.cancel ? null : await moveFolder(b.cwd, { ...moveRoots, create: b.create === true });
+			const far = v.machine && v.machine !== 'local', home = far && /^~([\\/]|$)/.test(String(b.cwd || '')) ? await chat.machineProjects?.home(v.machine) : null; // a paired machine's chat: a path there, as given (~ = its home)
+			const dest = b.cwd === undefined || b.cancel ? null : far ? { cwd: home ? home + String(b.cwd).slice(1) : String(b.cwd).trim() } : await moveFolder(b.cwd, { ...moveRoots, create: b.create === true });
 			const to = { cwd: dest?.cwd, account: typeof b.account === 'string' && !b.cancel ? b.account : undefined, prepare: dest?.make || null }; // the folder is made only once the move passed its checks
 			// every route queues (Ben, 2026-12-02): a busy chat, the caller itself included, moves when its work ends; `pending: true` says it was queued
 			const by = who.ctl && b.soon ? (b.from === v.id ? 'self' : 'chat') : 'user';

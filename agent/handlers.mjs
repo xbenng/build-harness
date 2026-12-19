@@ -17,6 +17,8 @@
 //   file.read {path, start, end}    { data }: at most READ_MAX bytes of a file
 //                                   Both only inside this machine's file roots (fileRoots: home, plus BUILD_AGENT_ROOTS), never the agent's
 //                                   own folder (its key); symlinks are judged by where they lead.
+//   session.move {id, from, to}     { rel }: Move: the transcript (and its subagents folder) to the projects folder of `to`, each "cwd"
+//                                   that is exactly `from` rewritten to `to`, line by line; refused when one is already there
 //   session.shelve {id}             { path }: a rewind to the first message sets the transcript (and its subagents folder) aside, under
 //                                   this agent's rewound/ folder, so the session id can start over
 //   agent.update {id, files}        { ok } | { busy } | { error }: build sends its own copy of the agent's files (agent/FILES) when this
@@ -33,9 +35,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+import { createInterface } from 'node:readline';
 
 const gzip = promisify(zlib.gzip);
-import { promises as fsp } from 'node:fs';
+import { promises as fsp, createReadStream, createWriteStream } from 'node:fs';
 import { AGENT_VERSION } from './agent.mjs';
 import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
 import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
@@ -250,6 +253,26 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		await fsp.rename(src, dest);
 		await fsp.rename(src.slice(0, -'.jsonl'.length), dest.slice(0, -'.jsonl'.length)).catch(() => {}); // its subagents folder, when it has one
 		return { path: dest };
+	});
+	mux.handle('session.move', async ({ id, from, to }) => {
+		if (![from, to].every((c) => typeof c === 'string' && path.isAbsolute(c))) throw new Error('from and to are absolute folders');
+		const f = await findSession(claudeDir, id); if (!f) throw new Error('no such conversation here');
+		const src = path.join(claudeDir, 'projects', ...f.rel.split('/')), destDir = path.join(claudeDir, 'projects', to.replace(/[^a-zA-Z0-9]/g, '-')), dest = path.join(destDir, `${id}.jsonl`);
+		if (src === dest) return { rel: f.rel };
+		if (await fsp.stat(dest).then(() => true, () => false)) throw new Error('a conversation with this id is already there');
+		await fsp.mkdir(destDir, { recursive: true });
+		const a = `"cwd":${JSON.stringify(from)}`, b = `"cwd":${JSON.stringify(to)}`, tmp = dest + '.moving';
+		try {
+			await new Promise((resolve, reject) => {
+				const out = createWriteStream(tmp), rl = createInterface({ input: createReadStream(src), crlfDelay: Infinity });
+				out.on('error', reject); rl.on('error', reject);
+				rl.on('line', (line) => { if (!out.write(line.split(a).join(b) + '\n')) { rl.pause(); out.once('drain', () => rl.resume()); } });
+				rl.on('close', () => out.end(resolve));
+			});
+			await fsp.rename(tmp, dest); await fsp.unlink(src);
+		} catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
+		await fsp.rename(src.slice(0, -'.jsonl'.length), dest.slice(0, -'.jsonl'.length)).catch(() => {}); // its subagents folder, when it has one
+		return { rel: path.relative(path.join(claudeDir, 'projects'), dest).split(path.sep).join('/') };
 	});
 	mux.handle('upload.put', async ({ session, name, data }) => {
 		if (!UUID.test(String(session))) throw fail('not a session id', 'EBADID');

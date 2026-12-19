@@ -1544,7 +1544,7 @@ export class ChatManager {
 	   "cwd" rewritten when the folder changes (Claude Code goes back to the recorded directory on resume), and build's record
 	   updated. Claude is told with the next message (meta.movedNote, like CONVO_BRIEF). Never while Claude is busy. */
 	async move(v, { cwd, account, by = 'user', queued = false, prepare = null } = {}) {
-		this.guard(v); if (isRemote(v.machine)) throw Object.assign(new Error('A chat on another machine cannot be moved yet. Start a new chat in the other folder on that machine instead.'), { status: 409 }); // docs/dev/remote-machines.md
+		this.guard(v); const far = isRemote(v.machine) ? this.machineOf(v) : null; if (far && account && account !== v.account) throw Object.assign(new Error('A chat on another machine runs on that machine\'s own Claude login, so it cannot move to another account.'), { status: 409 }); // a paired machine: the agent moves it there (moveSession)
 		const to = this.moveTarget(v, { cwd, account });
 		if (to.cwd === v.cwd && to.account === v.account) return { id: v.id, ...to, moved: false };
 		if (!this.movable(v)) throw Object.assign(new Error('Claude is still busy in this session. Stop it first, then move it.'), { status: 409 });
@@ -1553,9 +1553,9 @@ export class ChatManager {
 		await prepare?.(); await v.live?.sleep('idle'); // prepare: a new folder (lib/folders.mjs), made only now that the move goes ahead
 		const from = { cwd: v.cwd, account: v.account }, planned = this.store.session(v.id)?.pendingMove?.at; // a plan made while this runs survives it
 		const projectsOf = (a) => path.join(acctDir(a) || path.join(HOME, '.claude'), 'projects');
-		const src = transcriptPath(v.id, from.cwd, from.account); if (to.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(to.cwd);
+		const src = far ? 'remote' : transcriptPath(v.id, from.cwd, from.account); if (!far && to.account === DEFAULT_ACCOUNT) await this.hostHistory.ensure(to.cwd);
 		const destDir = path.join(projectsOf(to.account), to.cwd.replace(/[^a-zA-Z0-9]/g, '-')), dest = path.join(destDir, `${v.id}.jsonl`);
-		if (src && src !== dest) {
+		if (far) { if (to.cwd !== from.cwd) await far.moveSession(v.id, from.cwd, to.cwd); } else if (src && src !== dest) {
 			if (existsSync(dest)) throw Object.assign(new Error('A conversation with this id is already there.'), { status: 409 });
 			mkdirSync(destDir, { recursive: true });
 			if (to.cwd !== from.cwd) {
@@ -1588,7 +1588,7 @@ export class ChatManager {
 	moveTarget(v, { cwd, account } = {}) {
 		const to = { cwd: cwd || v.cwd, account: account || v.account };
 		if (!ACCOUNTS.some((a) => a.name === to.account)) throw Object.assign(new Error('unknown account'), { status: 400 });
-		if (this.mayRun && !this.mayRun(to.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 });
+		if (this.mayRun && !isRemote(v.machine) && !this.mayRun(to.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); // a paired machine's folder: checked there (moveSession)
 		return to;
 	}
 	movable(v) { return !v.starting && !busyWhy(v.live, { deep: true }); }

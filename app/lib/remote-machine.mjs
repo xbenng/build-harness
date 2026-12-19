@@ -326,6 +326,8 @@ export class RemoteMachine {
 	}
 	// a rewind to the first message: the transcript is set aside on the machine (its agent keeps it under rewound/), so the next message
 	// starts the same session id over there; the cached copy goes too
+	// Move (lib/chat.mjs move): the transcript into `to`'s projects folder on the machine, its cwd lines rewritten; the cached copy is dropped
+	async moveSession(id, from, to) { await this.checkCwd(to); const r = await this.call('session.move', { id, from, to }); await this.cache._drop(id); return r; }
 	async shelve(id) { const r = await this.call('session.shelve', { id }); await this.cache._drop(id); return r?.path || null; }
 	// the file viewer (routes/files.mjs serveRemote): the same shape lib/remote.mjs fetchInfo gives for an ssh host. Paths are this
 	// machine's; a relative one is taken in the chat's folder.
