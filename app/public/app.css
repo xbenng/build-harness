@@ -3508,3 +3508,13 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .kv .ol .mach-login { display: block; }
 .kv .ol .mach-login.bad { color: var(--bad); }
 .tag.foreigntag { border-style: dashed; color: var(--warn); }
+/* The turn's checklist and recap cards (js/turn-cards.js; lib/turntools.mjs update_plan / wrap_up) */
+.card.turnplan .ct, .card.recap .ct { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.card.turnplan .ct small { font-weight: 400; color: var(--muted); }
+.card.turnplan .todo li { display: flex; gap: var(--sp-2); }
+.card.turnplan .todo .tm { flex: none; width: 1em; text-align: center; color: var(--muted); }
+.card.turnplan .todo .in_progress .tm { color: var(--accent); }
+.card.turnplan .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.card.recap p { margin: 0 0 var(--sp-2); }
+.card.recap .ask { font-weight: 700; }
+.card.recap .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

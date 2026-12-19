@@ -1,0 +1,61 @@
+// The turn's checklist and recap cards (lib/turntools.mjs update_plan / wrap_up): drawn from the tool calls themselves, so a reload
+// shows what the live turn did. One checklist per turn, at the place of its first update_plan, updated in place by later calls (an
+// `advance` call's list comes from its result, the <plan> JSON). The recap is a card of its own after the working steps; its reply
+// buttons send their words as the user's next message. Nothing here runs at load.
+import { h, api, fail } from '/js/core.js';
+
+export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up'];
+const PLAN = /<plan>([\s\S]*?)<\/plan>/;
+const MARK = { completed: '✓', in_progress: '▸', pending: '○' };
+
+// the list after a call, as the server computes it (lib/turntools.mjs nextPlan), for the call's input before its result arrives
+function merge(prev, { intro, items } = {}) {
+	const p = { intro: prev?.intro || '', items: prev?.items || [] };
+	if (typeof intro === 'string') p.intro = intro;
+	if (Array.isArray(items)) p.items = items.map((x) => ({ content: String(x?.content || ''), status: MARK[x?.status] ? x.status : 'pending' }));
+	return p;
+}
+
+// append(node): transcript.js's, which places a node at the end of the open chat's log; S: the page state
+export function initTurnCards({ append, S }) {
+	let plan = null; // this turn's checklist: { el, ids, p }
+	const paint = () => {
+		const p = plan.p || { intro: '', items: [] }, done = p.items.filter((x) => x.status === 'completed').length;
+		plan.el.replaceChildren(
+			h('div', { class: 'ct' }, h('span', null, p.intro || 'Plan'), p.items.length ? h('small', null, `${done} of ${p.items.length}`) : null),
+			h('ul', { class: 'todo' }, p.items.map((x) => h('li', { class: x.status }, h('span', { class: 'tm', 'aria-hidden': 'true' }, MARK[x.status]), h('span', { class: 'sr' }, `${x.status.replace('_', ' ')}: `), x.content))));
+	};
+	const recap = ({ recap: text = '', ask = '', actions = [] } = {}) => {
+		const btns = (Array.isArray(actions) ? actions : []).slice(0, 3).map((a) => String(a)).filter(Boolean);
+		const card = h('div', { class: 'card recap' }, h('div', { class: 'ct' }, 'Recap'),
+			...String(text).split(/\n{2,}/).map((para) => h('p', null, para)),
+			ask ? h('p', { class: 'ask' }, String(ask)) : null,
+			btns.length ? h('div', { class: 'row' }, btns.map((label) => h('button', { class: 'btn sm', type: 'button', onclick: async (e) => {
+				const all = [...card.querySelectorAll('.row button')]; all.forEach((b) => { b.disabled = true; });
+				try { await api('POST', `/api/sessions/${S.current}/messages`, { text: label }); e.target.classList.add('on'); } catch (err) { all.forEach((b) => { b.disabled = false; }); fail(err); }
+			} }, label))) : null);
+		return card;
+	};
+	return {
+		// a tool_use block: true when it was one of these (drawn here, not as a step)
+		use(b) {
+			if (b.name === 'mcp__build__update_plan') {
+				if (!plan) { plan = { el: h('div', { class: 'card turnplan', role: 'status', 'aria-live': 'polite' }), ids: new Set(), p: null }; append(plan.el); }
+				plan.ids.add(b.id);
+				if (Array.isArray(b.input?.items) || typeof b.input?.intro === 'string') { plan.p = merge(plan.p, b.input); paint(); }
+				return true;
+			}
+			if (b.name === 'mcp__build__wrap_up') { append(recap(b.input)); return true; }
+			return false;
+		},
+		// a tool_result event: true when it answered a checklist call (its <plan> is what the list became)
+		result(ev) {
+			if (!plan?.ids.has(ev.id)) return false;
+			const m = !ev.isError && PLAN.exec(ev.text || '');
+			if (m) { try { plan.p = JSON.parse(m[1]); paint(); } catch { /* an older or cut result: the input's list stays */ } }
+			return true;
+		},
+		// a new message from the user starts a new turn: its checklist is a new card
+		newTurn() { plan = null; },
+	};
+}
