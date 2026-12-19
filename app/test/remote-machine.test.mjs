@@ -390,13 +390,14 @@ test('a machine is matched to the profile signed in to the same account; a chat 
 		await fsp.writeFile(w.bin + '.in', '1'); // the fake claude is now signed in as lab@example.com
 		w.m.forgetAccount(); // as a sign-in through build does
 		await w.m.checkCwd(w.work, view);
-		assert.equal(view.account, 'work'); assert.equal(view.payKey, null);
+		assert.equal(view.account, 'work'); assert.equal(view.payKey, null); assert.equal(w.m.foreignAccount, null);
 		const rowsAs = (await w.chat.remotes.rows('personal')).every((r) => r.account === 'work');
 		assert.ok(rowsAs, 'its chats are listed under the work profile');
 		w.chat.remotes.known = { at: Date.now(), list: [{ name: 'personal', email: 'me@example.com' }] }; w.m.forgetAccount();
 		const v2 = { id: SID, account: 'personal', machine: w.st.machine };
 		await w.m.checkCwd(w.work, v2);
 		assert.equal(v2.account, 'personal', 'no profile uses that account: the chat keeps its profile'); assert.equal(v2.payKey, 'account:lab@example.com');
+		assert.equal(w.m.foreignAccount, 'lab@example.com', 'and its chats show that account, not the profile');
 	} finally { await w.done(); }
 });
 

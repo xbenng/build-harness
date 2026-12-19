@@ -158,7 +158,7 @@ export class View {
 		const meta = this.mgr.store.session(this.id) || {};
 		const live = this.live;
 		return {
-			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
+			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label, ...(this.mgr.machineOf(this).foreignAccount ? { foreignAccount: this.mgr.machineOf(this).foreignAccount } : {}) } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
 			state: live ? live.state() : 'asleep',
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)
@@ -1838,7 +1838,7 @@ export class ChatManager {
 			const waiting = v ? v.queued : meta?.queued || [], job = jobOf(info, this.store.data.sessions[id], cwd, storeHasChats);
 			const last = Math.max(msgAt ?? info?.lastModified ?? 0, meta?.lastUserAt || 0, meta?.createdAt || 0, ...waiting.map((q) => q.at || 0));
 			rows.push({
-				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((m) => (m ? { machine: m.id, machineName: m.label, offline: !m.online } : {}))(isRemote(meta?.machine || info?.machine) ? this.machineOf({ machine: meta?.machine || info?.machine }) : null), // a chat on a paired machine (docs/dev/remote-machines.md)
+				id, cwd, account: meta?.account || info?.account || DEFAULT_ACCOUNT, project: projectName(cwd), app: isAppSession(id), ...((m) => (m ? { machine: m.id, machineName: m.label, offline: !m.online, ...(m.foreignAccount ? { foreignAccount: m.foreignAccount } : {}) } : {}))(isRemote(meta?.machine || info?.machine) ? this.machineOf({ machine: meta?.machine || info?.machine }) : null), // a chat on a paired machine (docs/dev/remote-machines.md)
 				// App sessions keep their claude.ai title on claude.ai only; the SDK's summary then falls back to the LAST prompt,
 				// which changes every turn. The first prompt is stable and recognisable (Ben, 2026-11-06).
 				title: jobTitle(meta?.titleByUser ? null : job, info, (meta?.titleByUser && this.namedTitle(id, meta, info)) || info?.customTitle || (isAppSession(id) ? info?.firstPrompt || info?.summary : meta?.title || info?.summary || info?.firstPrompt) || 'New chat'),

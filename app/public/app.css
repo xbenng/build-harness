@@ -3507,3 +3507,4 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .mach-warn { color: var(--warn); }
 .kv .ol .mach-login { display: block; }
 .kv .ol .mach-login.bad { color: var(--bad); }
+.tag.foreigntag { border-style: dashed; color: var(--warn); }

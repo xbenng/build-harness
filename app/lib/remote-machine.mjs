@@ -372,6 +372,8 @@ export class RemoteMachine {
 		this.asking = { gen, p };
 		return p;
 	}
+	// the account this machine is signed in to when none of build's profiles uses it (its chats are then not that profile's), else null
+	get foreignAccount() { return this.auth?.email && !this.profile ? this.auth.email : null; }
 	// what whoami() knew is out of date (a new channel, a sign-in): the next call asks again, and an answer already on its way is dropped
 	forgetAccount() { this.authGen++; this.auth = null; }
 	// before a chat starts here: its profile becomes this machine's account's, or, for an account none of build's profiles uses, it is
