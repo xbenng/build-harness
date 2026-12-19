@@ -223,6 +223,13 @@ test('pairing: the name chosen in build wins, goes into every command, and must 
 		const st = await pair({ dir: w.agentDir, relay: w.url, pairingKey: p.key, name: 'some-hostname', platform: 'linux-x64' });
 		assert.equal(st.name, 'Lab PC (WSL)', 'the agent keeps the name build gave it');
 		assert.deepEqual(w.machines.list().map((m) => m.name), ['Lab PC (WSL)']);
+		// re-adding it: a refused key leaves the old pairing as it was; an accepted one replaces it
+		await assert.rejects(pair({ dir: w.agentDir, relay: w.url, pairingKey: p.key }), /unknown or expired/);
+		assert.equal((await readState(w.agentDir)).machine, st.machine);
+		const p2 = await w.machines.startPairing({ name: 'Lab PC 2' });
+		const st2 = await pair({ dir: w.agentDir, relay: w.url, pairingKey: p2.key, platform: 'linux-x64' });
+		assert.notEqual(st2.machine, st.machine);
+		assert.deepEqual([(await readState(w.agentDir)).machine, (await readState(w.agentDir)).name], [st2.machine, 'Lab PC 2']);
 	} finally { await w.done(); }
 });
 

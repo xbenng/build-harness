@@ -31,7 +31,8 @@ async function main(argv) {
 	if (cmd === 'pair') {
 		const relay = opt('--relay'), key = opt('--key');
 		if (!relay || !key) { console.error('usage: build-agent pair --relay <url> --key <pairing key> [--name NAME]'); return 2; }
-		if (await readState(dir)) { console.error(`already paired (${dir}/state.json); remove that file first to pair again`); return 1; }
+		const old = await readState(dir); // a new key replaces it (re-adding a machine), but only once the new server has approved: pair() writes last
+		if (old) console.log(`Now paired as "${old.name}" (${old.machine}) via ${old.relay}; this replaces that pairing once the new one is accepted.`);
 		const st = await pair({
 			dir, relay, pairingKey: key, ...(opt('--name') ? { name: opt('--name') } : {}),
 			onWaiting: ({ fingerprint: fp }) => console.log(`Waiting for the build server to accept this machine (key ${fp})...`)

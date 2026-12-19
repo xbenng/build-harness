@@ -55,6 +55,7 @@ if (-not $NoService) {
 	$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 	Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 	& $Node "$App\agent\build-agent.mjs" status *> $null
-	if ($LASTEXITCODE -eq 0) { Start-ScheduledTask -TaskName $task; Write-Host 'Started (scheduled task build-agent, at every logon).' }
+	# restart a running one, so an update or a new pairing takes effect now (Start-ScheduledTask alone leaves a running task as it is)
+	if ($LASTEXITCODE -eq 0) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName $task; Write-Host 'Started (scheduled task build-agent, at every logon).' }
 	else { Write-Host 'Installed the scheduled task; pair this machine (build-agent.cmd pair ...), then: Start-ScheduledTask build-agent' }
 }
