@@ -77,6 +77,9 @@ export function shortcutGroups(MAC) {
 			[`${C}E`, 'Files pane: files this chat linked, read or edited, and its folder', 'files'],
 			[`${C}J`, 'Conversation mode on / off (talk and listen)', 'convo'],
 			[`${C}.`, 'Read the last reply aloud / stop reading', 'read'],
+			[`${C}⇧,`, 'Claude’s voice quieter (conversation mode, the voice page, Read aloud; this device)', 'speechdown'],
+			[`${C}⇧.`, 'Claude’s voice louder', 'speechup'],
+			[`${C}${ALT}.`, 'Mute / unmute Claude’s voice (this device)', 'speechmute'],
 			[MAC ? '⌃Esc' : '⌃Esc  ⌃⇧Backspace', 'Stop the current turn (the Stop button; Ctrl+Esc is the Start menu on Windows)', 'stop'],
 			[MAC ? `${C}O  ${ALT}O` : `${ALT}O`, 'Pop the chat out into a window of its own', 'popout'],
 			[A('T'), 'Start a meeting in this chat (a live transcript of the call that Claude sees with each message); again closes it, the transcript is kept. On a chat focused in the list: starts it there and opens that chat', 'meeting'],
@@ -120,6 +123,11 @@ export function shortcutGroups(MAC) {
 
 export function initShortcuts(ctx) {
 	const { MAC, POPOUT, fine, S, $input, $log, openSheet, closeSheet, actions } = ctx;
+	// Claude's voice, beside ⌃. Read aloud (js/speech-vol.js): ⌃⇧, ⌃⇧. quieter / louder (⌃< ⌃>), ⌃⌥. mute; ⌃, stays App Settings.
+	// AltGr (Ctrl+Alt on Windows, js/keys.js) is never taken: it types characters there
+	const nat = { NATIVE: ctx.NATIVE, NV: ctx.NV, nativePost: ctx.nativePost }, sv = (k) => () => import('/js/speech-vol.js').then((m) => toast(m.speechVolKey(k, nat)), () => {}); // loaded on first use
+	Object.assign(actions, { speechdown: sv('down'), speechup: sv('up'), speechmute: sv('mute') });
+	const speechKey = (e) => (!e.ctrlKey || e.metaKey || e.getModifierState?.('AltGraph') ? '' : e.shiftKey && !e.altKey ? { Comma: 'speechdown', Period: 'speechup' }[e.code] : e.altKey && !e.shiftKey && e.code === 'Period' ? 'speechmute' : '') || '';
 	const groups = shortcutGroups(MAC);
 	const visible = (el) => el.getClientRects().length > 0 && !el.closest('[hidden], [inert]') && getComputedStyle(el).visibility !== 'hidden';
 	// every labelled button the current view shows, outside the chat list, the transcript and any sheet
@@ -178,6 +186,7 @@ export function initShortcuts(ctx) {
 		const t = e.target;
 		if (layoutChar(e)) return; // ⌥ typing [ ] { } | @ ~ on a non-US Mac layout is typing, not a shortcut
 		if ((e.key === '/' || (e.code === 'Slash' && !/^[ -~]$/.test(e.key))) && e.ctrlKey && !e.metaKey && !e.altKey && !own(t)) { e.preventDefault(); if (!$('sheet').hidden) closeSheet(); sheet(); return; }
+		{ const k = !own(t) && speechKey(e); if (k) { e.preventDefault(); actions[k](); return; } }
 		if (e.key === 'F6' && !e.ctrlKey && !e.metaKey && !e.altKey && !own(t) && $('sheet').hidden) { e.preventDefault(); region(e.shiftKey ? -1 : 1); return; }
 		if (((e.key === 'Enter' && e.altKey && !e.shiftKey) || (MAC && e.key === 'F10' && e.shiftKey && !e.altKey)) && !e.ctrlKey && !e.metaKey && !own(t) && !e.defaultPrevented && !TEXT(t)) { menuAt(t); e.preventDefault(); return; }
 		{ const n = !POPOUT && !own(t) && $('sheet').hidden && nthKey(e); if (n) { e.preventDefault(); nth(n); return; } }

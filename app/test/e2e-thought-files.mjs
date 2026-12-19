@@ -24,5 +24,12 @@ check('paste: file posted', posts[0]?.files?.[0]?.name === 'note.txt' && posts[0
 await open(); await page.fill('.thoughtsheet textarea', 'see this'); check('drop is taken', await ev('drop')); await sleep(300);
 await page.keyboard.press('Enter'); await sleep(500);
 check('drop: text and file posted', posts[1]?.text === 'see this' && posts[1].files?.length === 1);
+await open(); const fc = page.waitForEvent('filechooser'); await page.click('.thoughtsheet .tattach'); const ch = await fc;
+check('+ button opens the file picker for any type, multiple', ch.isMultiple() && (await page.$eval('.thoughtsheet input[type=file]', (i) => !i.accept)));
+await ch.setFiles([{ name: 'a.zip', mimeType: 'application/zip', buffer: Buffer.from('zip') }, { name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b') }]); await sleep(500);
+check('picked files are held with chips, send enabled', (await page.$$('.thoughtsheet .tthumbs .thumb')).length === 2 && await page.$eval('.thoughtsheet .send', (b) => !b.disabled));
+check('+ is out of the Tab order', await page.$eval('.tattach', (b) => b.tabIndex === -1));
+await page.keyboard.press('Enter'); await sleep(500);
+check('picked: both files posted', posts[2]?.files?.map((f) => f.name).join() === 'a.zip,b.csv');
 check('no page errors', errors.length === 0, errors.join(';'));
 await browser.close(); end(failed ? 1 : 0);

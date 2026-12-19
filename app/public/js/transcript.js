@@ -749,7 +749,7 @@ const reply = (el) => { el.classList.add('reply'); return el; }; const build = h
    AudioContext, so a long reply starts after its first sentence. One reply at a time; the tap is the gesture that unlocks audio.
    With conversation mode on, the bar (voice.js) is told (voiceOutside) so the microphone treats it as Claude speaking: talking
    over it stops the reading (voice-read-stop) when "talk over Claude" is on. */
-const RD = { ctx: null, gen: 0, srcs: new Set(), btn: null, ac: null, nextAt: 0 };
+const RD = { ctx: null, out: null, gen: 0, srcs: new Set(), btn: null, ac: null, nextAt: 0 }; // out: the spoken-replies volume's gain node (js/speech-vol.js speechOut)
 const SPK_SVG = iconSvg('speaker', 14);
 const convoOutside = (on) => { try { $('convo').querySelector('iframe')?.contentWindow.voiceOutside?.(on); } catch {} };
 function readStop() {
@@ -763,13 +763,13 @@ async function readAloud(btn) {
 	const ref = btn?._ref; if (!ref || !S.current) return;
 	if (RD.btn === btn) return readStop(); // the same button again: stop
 	readStop();
-	RD.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); RD.ctx.resume().catch(() => {});
+	RD.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); RD.ctx.resume().catch(() => {}); // in the tap that unlocks audio; the volume's gain node comes with js/speech-vol.js, loaded on first use (no boot request)
 	const mine = RD.gen, ac = RD.ac = new AbortController(); RD.btn = btn;
 	btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true'); btn.title = 'Stop reading'; convoOutside(true);
-	let chain = Promise.resolve();
+	let chain = import('/js/speech-vol.js').then((m) => m.speechOut(RD), () => {}); // before the first sentence is decoded
 	const play = (buf) => {
 		if (mine !== RD.gen) return;
-		const src = RD.ctx.createBufferSource(); src.buffer = buf; src.connect(RD.ctx.destination);
+		const src = RD.ctx.createBufferSource(); src.buffer = buf; src.connect(RD.out || RD.ctx.destination);
 		const at = Math.max(RD.ctx.currentTime + 0.03, RD.nextAt); RD.nextAt = at + buf.duration + 0.08;
 		RD.srcs.add(src); src.onended = () => { RD.srcs.delete(src); if (mine === RD.gen && done && !RD.srcs.size) readStop(); }; src.start(at);
 	};

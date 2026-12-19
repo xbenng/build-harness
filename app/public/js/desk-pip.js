@@ -7,12 +7,14 @@
    window. Nothing runs at load: initPip() is called from initDesk. */
 const BAR = 26, GAP = 8, EDGE = 2; // the handle bar's height; the gap kept to the chat's edges, its header and the message box; the window's border, both sides
 const KEY = 'desk-pip';
-export function initPip({ $, onDock, onExpand, onPop, onClose, onCtl, onShare }) {
-	const P = { ar: 0.625, on: false, c: 'br', w: 0 }; // ar = height / width of the desktop (16:10 until it says)
-	try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && /^[tb][lr]$/.test(s.c)) P.c = s.c; if (s && s.w > 0) P.w = s.w; } catch { /* a bad value: defaults */ }
+export function initPip({ $, onDock, onExpand, onPop, onClose, onCtl, onShare, onTools }) {
+	// ar = height / width of the desktop (16:10 until it says); tools = More controls open (the desktop page's bar and key row inside the
+	// window, their height in chrome, which the page reports); big = a sheet is open in it: the window takes the chat's whole space meanwhile
+	const P = { ar: 0.625, on: false, c: 'br', w: 0, tools: false, chrome: 0, big: false };
+	try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && /^[tb][lr]$/.test(s.c)) P.c = s.c; if (s && s.w > 0) P.w = s.w; if (s?.t) P.tools = true; } catch { /* a bad value: defaults */ }
 	const dock = $('deskdock'), chat = $('chat'), bar = $('pipbar'), grip = $('pipsize');
 	const phone = () => innerWidth < 600;
-	const save = () => localStorage.setItem(KEY, JSON.stringify({ c: P.c, w: Math.round(P.w) }));
+	const save = () => localStorage.setItem(KEY, JSON.stringify({ c: P.c, w: Math.round(P.w), t: P.tools ? 1 : 0 }));
 	// where it may go, in the chat's own coordinates: under the header, above the message box
 	function bounds() {
 		const r = chat.getBoundingClientRect(), top = $('top').getBoundingClientRect(), comp = $('composer')?.getBoundingClientRect();
@@ -26,17 +28,25 @@ export function initPip({ $, onDock, onExpand, onPop, onClose, onCtl, onShare })
 	}
 	const pic = (w) => Math.round((w - EDGE) * P.ar); // the picture's height for a window w wide
 	function geo(B = bounds()) {
-		const w = size(B, P.w || (phone() ? (B.r - B.l) * 0.5 : 360)), hgt = BAR + EDGE + pic(w);
+		// More controls add their height under the picture; the width never follows them (a narrower window wraps the bar taller: a loop), so a
+		// window already as tall as the space gives the controls some of the picture's height instead
+		const w = size(B, P.w || (phone() ? (B.r - B.l) * 0.5 : 360)), hgt = Math.min(BAR + EDGE + pic(w) + P.chrome, B.b - B.t);
 		return { w, hgt, x: P.c[1] === 'l' ? B.l : B.r - w, y: P.c[0] === 't' ? B.t : B.b - hgt };
 	}
 	function put(x, y, w, hgt) {
 		dock.style.left = `${Math.round(x)}px`; dock.style.top = `${Math.round(y)}px`; dock.style.width = `${w}px`; dock.style.height = `${hgt}px`;
-		dock.style.setProperty('--piph', `${hgt - BAR - EDGE}px`); // the picture: exactly the desktop's shape inside the border
+		dock.style.setProperty('--piph', `${hgt - BAR - EDGE}px`); // the frame: the picture (exactly the desktop's shape inside the border) plus any controls
 		dock.dataset.c = P.c;
 	}
-	function place() { if (!P.on) return; const g = geo(); put(g.x, g.y, g.w, g.hgt); }
+	function place() {
+		if (!P.on) return;
+		const B = bounds();
+		if (P.big) return put(B.l, B.t, B.r - B.l, B.b - B.t); // a sheet open inside: room to use it, back to its corner when it closes
+		const g = geo(B); put(g.x, g.y, g.w, g.hgt);
+	}
 	function paint(on) {
-		P.on = on; dock.classList.toggle('pip', on);
+		P.on = on; dock.classList.toggle('pip', on); paintTools();
+		if (!on) P.big = false; // a sheet left open in a window that went away
 		if (on) place(); else { for (const k of ['left', 'top', 'width', 'height']) dock.style[k] = ''; dock.style.removeProperty('--piph'); delete dock.dataset.c; }
 	}
 	// the desktop page says the screen's size: the window takes its shape (a desktop resized later reshapes it)
@@ -81,6 +91,20 @@ export function initPip({ $, onDock, onExpand, onPop, onClose, onCtl, onShare })
 	// view only or in control (the desktop page says, desk.js 'ctlstate'): the pointer button is lit while in control
 	function setCtl(on) { const b = $('pipctl'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Back to view only' : 'Take control'); b.title = on ? 'Controlling: your taps and keys go to the desktop. Tap to go back to view only.' : 'View only: your taps do nothing. Tap to take control.'; }
 	$('pipexp').addEventListener('click', onExpand);
+	// More controls (Ben, 2026-12-19: every control of the docked bar reachable from the floating window too): one toggle shows the desktop
+	// page's own bar and key row inside the window (sound, size, follow, clipboard, settings, keyboard and keys…), kept per device
+	function paintTools() { const b = $('piptools'); b.classList.toggle('on', P.tools); b.setAttribute('aria-expanded', String(P.tools)); b.title = P.tools ? 'Fewer controls' : 'More controls: sound, size, clipboard, keys, settings'; b.setAttribute('aria-label', P.tools ? 'Fewer controls' : 'More controls'); }
+	$('piptools').addEventListener('click', () => { P.tools = !P.tools; save(); paintTools(); onTools?.(); });
+	const setChrome = (hgt) => { hgt = Math.max(0, Math.min(400, Math.round(Number(hgt) || 0))); if (hgt === P.chrome) return; P.chrome = hgt; place(); };
+	const setBig = (on) => { if (on === P.big) return; P.big = on; place(); };
+	// the handle from the keyboard: arrow keys move it to the corner that way (the grip's drag has no keys; the size is kept)
+	$('pipmove')?.addEventListener('keydown', (e) => {
+		const ring = ['tl', 'tr', 'br', 'bl'], k = { ArrowUp: [0, 't'], ArrowDown: [0, 'b'], ArrowLeft: [1, 'l'], ArrowRight: [1, 'r'] }[e.key];
+		let n = P.c;
+		if (k) { const c = P.c.split(''); c[k[0]] = k[1]; n = c.join(''); } else if (e.key === 'Enter' || e.key === ' ') n = ring[(ring.indexOf(P.c) + 1) % 4]; // Enter or Space: the next corner, clockwise
+		else return;
+		e.preventDefault(); if (n !== P.c) { P.c = n; save(); place(); }
+	});
 	if (matchMedia('(pointer: coarse)').matches) $('pippop').remove(); // a computer's thing: phones have no windows to pop into
 	else $('pippop').hidden = false;
 	$('pippop')?.addEventListener('click', onPop);
@@ -88,5 +112,6 @@ export function initPip({ $, onDock, onExpand, onPop, onClose, onCtl, onShare })
 	// the chat or the message box changing size (sidebar, keyboard, a long draft) keeps it in its corner, inside the space
 	const ro = new ResizeObserver(() => { if (P.on && !dock.classList.contains('pip-moving')) place(); });
 	ro.observe(chat); if ($('composer')) ro.observe($('composer'));
-	return { paint, place, setAspect, setCtl, setShare };
+	paintTools();
+	return { paint, place, setAspect, setCtl, setShare, setChrome, setBig, tools: () => P.tools };
 }

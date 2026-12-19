@@ -142,14 +142,14 @@ function paintDock() {
 	$('deskpill').classList.toggle('docked', show); $('deskpill').setAttribute('aria-pressed', String(show));
 	if (!show) { if (DD.frame) { DD.frame.remove(); DD.frame = null; DD.id = null; } return; }
 	if (!DD.frame || DD.id !== d.id) {
-		DD.frame?.remove(); DD.id = d.id; pip.setAspect(16, 10); // the new desktop says its shape once it connects
+		DD.frame?.remove(); DD.id = d.id; pip.setAspect(16, 10); pip.setBig(false); // the new desktop says its shape once it connects
 		DD.frame = h('iframe', { src: `/desktop/?embed=1&dock=1&id=${encodeURIComponent(d.id)}`, title: `Desktop ${d.display}`, allow: 'clipboard-read; clipboard-write' });
 		DD.frame.addEventListener('load', () => DD.frame?.contentWindow?.postMessage(dockMsg(), location.origin));
 		$('deskdock').prepend(DD.frame);
 	}
 }
 // what the dock's position button shows; locked while a meeting holds the side column (top is the only place then)
-const dockMsg = () => ({ t: 'desk', a: 'dockpos', side: $('chat').classList.contains('dock-side'), float: $('chat').classList.contains('dock-float'), locked: $('chat').classList.contains('meet-side'), chat: S.current || null }); // chat: where Share sends (public/desktop/share.js)
+const dockMsg = () => ({ t: 'desk', a: 'dockpos', side: $('chat').classList.contains('dock-side'), float: $('chat').classList.contains('dock-float'), tools: pip.tools(), locked: $('chat').classList.contains('meet-side'), chat: S.current || null }); // chat: where Share sends (public/desktop/share.js)
 // a meeting taking or leaving the side column re-decides the dock's place at once
 new MutationObserver(() => { const c = $('chat'), m = c.classList.contains('meet-side'); if (m !== DD.meet) { DD.meet = m; if (DD.frame || c.classList.contains('docked')) paintDock(); } }).observe($('chat'), { attributes: true, attributeFilter: ['class'] });
 /* pop out (computers; Ben, 2026-11-30): the desktop page opens its own window from the click (so no browser blocks it) and that
@@ -175,7 +175,7 @@ function popOutDock() {
 	try { win.focus(); } catch { /* not ours to focus */ }
 	localStorage.setItem(`desk-popped-${d.id}`, String(Date.now())); paintDock();
 }
-const pip = initPip({ $, onDock: () => setFloat(false), onExpand: () => { if (DD.id) go(`#/desk/${DD.id}`); }, onPop: popOutDock, onShare: () => DD.frame?.contentWindow?.postMessage({ t: 'desk', a: 'sharetoggle' }, location.origin), onClose: dockClose, onCtl: () => DD.frame?.contentWindow?.postMessage({ t: 'desk', a: 'ctl' }, location.origin) });
+const pip = initPip({ $, onDock: () => setFloat(false), onExpand: () => { if (DD.id) go(`#/desk/${DD.id}`); }, onPop: popOutDock, onShare: () => DD.frame?.contentWindow?.postMessage({ t: 'desk', a: 'sharetoggle' }, location.origin), onClose: dockClose, onCtl: () => DD.frame?.contentWindow?.postMessage({ t: 'desk', a: 'ctl' }, location.origin), onTools: () => DD.frame?.contentWindow?.postMessage(dockMsg(), location.origin) });
 /* the full Desktop view's picture-in-picture button: back to the chat it came from with the desktop floating over it; a desktop not in
    that chat yet is docked there first, once Ben says yes (as Open in a chat does, its Claude is told; review: never silently) */
 async function pipHere(id) {
@@ -205,6 +205,8 @@ addEventListener('message', (e) => {
 	if (e.data.a === 'float') setFloat(!DD.float); // the dock bar's float button
 	if (e.data.a === 'fbsize' && e.data.w > 0 && e.data.h > 0) pip.setAspect(Number(e.data.w), Number(e.data.h)); // the desktop's shape: the floating window takes it
 	if (e.data.a === 'expand' && DD.id) go(`#/desk/${DD.id}`);
+	if (e.data.a === 'chrome') pip.setChrome(e.data.h); // the floating window's More controls: the bar and key row's height inside the frame
+	if (e.data.a === 'pipbig') pip.setBig(Boolean(e.data.on)); // a sheet open in the floating window: room for it
 	if (e.data.a === 'popped') paintDock();
 	if (e.data.a === 'shell' && (e.data.machine || e.data.desktop)) openTermHere(null, e.data.machine ? { tunnel: String(e.data.machine) } : { desktop: String(e.data.desktop) });
 	if (e.data.a === 'dockpos' && !$('chat').classList.contains('meet-side') && !DD.float) { localStorage.setItem('desk-dockpos', $('chat').classList.contains('dock-side') ? 'top' : 'side'); paintDock(); }

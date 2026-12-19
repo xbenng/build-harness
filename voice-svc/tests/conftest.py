@@ -8,3 +8,13 @@ def voices_dir(tmp_path, monkeypatch):
     d = tmp_path / "voices"
     monkeypatch.setenv("CHATTERBOX_VOICES_DIR", str(d))
     return d
+
+
+@pytest.fixture(autouse=True)
+def level_file(tmp_path, monkeypatch):
+    """Every test gets its own voice loudness table (speech/level.py): none reads or writes the real one."""
+    f = tmp_path / "voice-loudness.json"
+    monkeypatch.setenv("SPEECH_LEVEL_FILE", str(f))
+    from speech import level
+    level.configure(f, True)
+    return f

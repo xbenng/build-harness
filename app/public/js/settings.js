@@ -474,13 +474,13 @@ async function appSettingsSheet(o) {
 	// (the page CSP allows no blob: media, and the tap is the gesture that unlocks audio on iOS)
 	const voiceTry = (btn) => {
 		if (VOICE_TRY) { const t = VOICE_TRY; VOICE_TRY = null; t.ac.abort(); try { t.src?.stop(); } catch {} btn.textContent = 'Try it'; return; }
-		readStop(); RD.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); RD.ctx.resume().catch(() => {});
+		readStop(); RD.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); RD.ctx.resume().catch(() => {}); const vol = import('/js/speech-vol.js').then((m) => m.speechOut(RD), () => {}); // the volume's gain node (Read aloud's)
 		const me = VOICE_TRY = { ac: new AbortController(), src: null }; btn.textContent = 'Stop';
 		const end = () => { if (VOICE_TRY === me) VOICE_TRY = null; if (btn.isConnected) btn.textContent = 'Try it'; };
 		fetch('/api/voice/sample', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: me.ac.signal }).then(async (r) => {
 			if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `The server said ${r.status}.`);
-			const buf = await RD.ctx.decodeAudioData(await r.arrayBuffer()); if (VOICE_TRY !== me) return;
-			const src = me.src = RD.ctx.createBufferSource(); src.buffer = buf; src.connect(RD.ctx.destination); src.onended = end; src.start();
+			const buf = await RD.ctx.decodeAudioData(await r.arrayBuffer()); await vol; if (VOICE_TRY !== me) return;
+			const src = me.src = RD.ctx.createBufferSource(); src.buffer = buf; src.connect(RD.out || RD.ctx.destination); src.onended = end; src.start();
 		}).catch((e) => { end(); if (e.name !== 'AbortError') fail(e); });
 	};
 	const voiceLoad = (sel) => Promise.all([api('GET', '/api/voice/state'), import('/js/chatterbox-voice.js').then((m) => m.loadCatalog().then((cat) => (cat ? { m, cat } : null)), () => null)]).then(([s, cb]) => { voicePaint(s, cb); if (sel && voiceBox.isConnected) voiceBox.querySelector(sel)?.focus(); }, (e) => { if (e.message !== 'Locked') voiceBox.replaceChildren(h('div', { class: 'sub' }, `Could not check: ${e.message}`)); });
@@ -512,6 +512,8 @@ async function appSettingsSheet(o) {
 	// Conversation sounds (js/cue-settings.js): fetched when the sheet opens, not at page load (no boot request)
 	// Pronunciations (js/lexicon-pref.js): his lexicon for the speech synthesizer, fetched when the sheet opens
 	const lexPrefBox = () => { const box = h('div', null, h('h3', null, 'Pronunciations')); import('/js/lexicon-pref.js').then((m) => { box.replaceChildren(...m.lexiconPref({ h, api, toast, fail })); if (SQ) applyFilter(); }, () => {}); return box; };
+	// Spoken replies (js/speech-vol.js): its volume and mute, loaded when the sheet opens (no boot request)
+	const speechPrefBox = () => { const box = h('div', null, h('h3', null, 'Spoken replies')); import('/js/speech-vol.js').then((m) => { box.replaceChildren(...m.speechVolPref({ h, NATIVE, NV, nativePost, ctrl: CTRL })); if (SQ) applyFilter(); }, () => {}); return box; };
 	const cuePrefBox = () => { const box = h('div', null, h('h3', null, 'Conversation sounds')); import('/js/cue-settings.js').then((m) => { box.replaceChildren(...m.cueSoundsPref({ h, NATIVE, NV, nativePost, S }).flat()); if (SQ) applyFilter(); }, () => {}); return box; };
 	const iphone = NATIVE ? [h('h3', null, appName() === 'iPhone app' ? 'iPhone app' : 'Android app'), h('div', { class: 'sub mb-3' }, 'Google sign-in, and how conversation mode listens (pause length, talking over Claude, sounds).'),
 		h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => { closeSheet(); nativePost({ t: 'settings' }); } }, 'App settings'))] : null;
@@ -559,7 +561,7 @@ async function appSettingsSheet(o) {
 			sec('marks', h('h3', null, 'Sidebar marks (this browser)'), markFxBox()),
 			sec('background', h('h3', null, 'Chat background (this browser)'), vizBgBox()),
 			sec('scratch', scratchPref), sec('jobs', jobsPref)),
-		group('voice', 'Voice & meetings', false, sec('voice', voicePref), sec('mic', sensPref), sec('headset', headsetPref), sec('cues', cuePrefBox()), sec('lexicon', lexPrefBox()), sec('minutes', minutesPref), sec('keep-audio', keepAudioPref({ prefs, radioList, TAB, again })), sec('insights', insightsPref({ prefs, radioList, TAB, again }))),
+		group('voice', 'Voice & meetings', false, sec('voice', voicePref), sec('speech-vol', speechPrefBox()), sec('mic', sensPref), sec('headset', headsetPref), sec('cues', cuePrefBox()), sec('lexicon', lexPrefBox()), sec('minutes', minutesPref), sec('keep-audio', keepAudioPref({ prefs, radioList, TAB, again })), sec('insights', insightsPref({ prefs, radioList, TAB, again }))),
 		group('notify', 'Notifications & security', false, sec('notifications', notifications), sec('faceid', faceId), devSec, sec('public', h('h3', null, 'Public links'), sharePrefs())),
 		group('accounts', 'Accounts & usage', false, sec('accounts', h('h3', null, 'Claude accounts'), account), sec('usage', h('h3', null, 'Usage'), usage), sec('spares', h('h3', null, 'Spare logins'), spares), WP.seen() && sec('power', powerRatePref({ prefs, TAB, again })), sec('tools', h('h3', null, 'Tools & connectors'), toolsSummary()), sec('vault', h('h3', null, 'Vault'), vaultSummary())),
 		group('prompts', 'Prompts', false, sec('shared', h('h3', null, 'Shared prompt (every profile)'), shared), sec('system', h('h3', null, 'System prompts'), promptsSum)),
