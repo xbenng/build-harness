@@ -11,7 +11,7 @@ import { deskShots, savedLine, withSaved } from './desk-shots.mjs';
 export const REMOTE_TOOLS = ['mcp__build__remote_connect', 'mcp__build__remote_hosts'];
 const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
 const SHEET = `the Desktop page's ⋯ settings → Remote computers in build`;
-const desc = (h) => `${h.name}: ${PROTOS[h.protocol]} ${h.address}${h.port ? `:${h.port}` : ''}${h.user ? `, user ${h.domain ? `${h.domain}\\` : ''}${h.user}` : ''}${h.via ? `, through tunnel machine ${h.via}` : ''}; login ${h.login}${h.status?.msg && h.login !== 'missing' ? ` (${h.status.msg})` : ''}${h.tunnel ? `; also a tunnel desktop ${h.tunnel} (no login needed)` : ''}`;
+const desc = (h) => `${h.name}: ${PROTOS[h.protocol]} ${h.address}${h.port ? `:${h.port}` : ''}${h.user ? `, user ${h.domain ? `${h.domain}\\` : ''}${h.user}` : ''}${h.via ? (h.address === '127.0.0.1' ? `, through paired machine ${h.via}'s agent` : `, through tunnel machine ${h.via}`) : ''}; login ${h.login}${h.status?.msg && h.login !== 'missing' ? ` (${h.status.msg})` : ''}${h.tunnel ? `; also a tunnel desktop ${h.tunnel} (no login needed)` : ''}`;
 
 export function remoteTools(live) {
 	const v = live.view;

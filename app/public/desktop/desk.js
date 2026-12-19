@@ -9,11 +9,11 @@
 import RFB from '/desktop/novnc/core/rfb.js';
 import KeyTable from '/desktop/novnc/core/input/keysym.js';
 import keysyms from '/desktop/novnc/core/input/keysymdef.js';
-import { remoteSheet } from '/desktop/remote.js';
+import { remoteSheet, connect as connectHost } from '/desktop/remote.js';
 import { paintPublic } from '/desktop/public-watch.js';
 import { initShare } from '/desktop/share.js';
 import { initFollow } from '/desktop/follow.js';
-import { initMouseZoom } from '/desktop/zoom.js';
+import { initMouseZoom } from '/desktop/zoom.js'; import { shotView } from '/desktop/shot-view.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs, ...kids) => {
@@ -158,7 +158,7 @@ async function attach(display) { try { const j = await api('POST', '/api/desktop
 // a drag in progress is released first, while the connection still takes input. keep: the stream is coming back to this same
 // desktop (the page went to the background, the frame hid), so its last picture stays up meanwhile (stale*, below)
 function disconnect(keep = false) {
-	endGesture(); soundStop(); share.leave();
+	endGesture(); soundStop(); share.leave(); D.shots?.stop(); D.shots = null;
 	const r = D.rfb, el = D.rfbEl, drew = drawn(); D.rfb = null; D.rfbEl = null; D.rfbAt = 0;
 	if (r) { try { r.disconnect(); } catch {} }
 	if (!keep) staleDrop();
@@ -180,7 +180,7 @@ function staleKeep(el, id) {
 }
 function staleDrop() { clearTimeout(STALE.t); STALE.el?.remove(); STALE.el = null; STALE.id = null; }
 async function connect(id) {
-	const d = D.list.find((x) => x.id === id); if (!d) return;
+	const d = D.list.find((x) => x.id === id); if (!d) return; if (d.vnc === false) { if (D.shots?.id === id) return; disconnect(); staleDrop(); document.querySelector('#screen > .empty')?.remove(); const v = shotView({ id, d, el: $('screen'), api, control: () => D.control, note, rdp: d.machine?.rdp ? () => connectHost({ h, api, sheet, note, open, load }, { name: d.machine.id }) : null }); D.shots = { id, stop: v.stop }; D.control = sessionStorage.getItem(`desk-ctl-${id}`) === '1'; paint(); return; } // a machine desktop with no VNC server there: screenshots (shot-view.js)
 	const token = D.connecting = {};
 	let t;
 	try { t = await api('POST', `/api/desktop/${id}/ticket`); }
@@ -195,7 +195,7 @@ async function connect(id) {
 	D.control = ctl != null ? ctl === '1' : d.by !== 'tool';
 	// every desktop opens fitted at its own size (Ben, 2026-11-29: he started :200 at 1280x800 and it became phone-shaped); 'resize
 	// to this screen' only when chosen with the Size button. A new key, so an old remembered 'resize' does not carry over
-	D.mode = localStorage.getItem(`desk-size-${id}`) || 'fit';
+	D.mode = localStorage.getItem(`desk-size-${id}-${d.created || ''}`) || 'fit'; // per desktop, not per number: :200 is reused (a new RDP session kept an old one's Actual size and showed cropped, 2026-12-19)
 	if ((D.mode === 'resize' && (!caps(d).resize || !D.control)) || (TOUCH && D.mode === 'actual')) D.mode = 'fit'; // a phone pinches instead of 'actual'
 	const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/desktop/${id}/ws?t=${encodeURIComponent(t.ticket)}`;
 	const rfb = new RFB($('screen'), url, { wsProtocols: ['binary'], shared: true });
@@ -229,6 +229,16 @@ async function connect(id) {
 		if (first && document.visibilityState === 'visible') { D.nextTry = 0; load(); return; }
 		if (document.visibilityState === 'visible') note(e.detail?.clean ? 'Disconnected' : `Connection lost, retrying in ${Math.round(wait / 1000)} s…`, wait);
 	});
+	rfb.addEventListener('credentialsrequired', (e) => { // a VNC password, or a Mac's own login (user + password: Apple's ARD type, which macOS Screen Sharing prefers)
+		const k = `desk-pw-${id}`, ku = `desk-user-${id}`, want = e.detail?.types || ['password'], name = d.display || id;
+		let u = want.includes('username') ? sessionStorage.getItem(ku) || prompt(`${name}: the macOS user name to sign in with (Screen Sharing)`, '') : null;
+		if (want.includes('username') && !u) { rfb.disconnect(); return; }
+		const p = sessionStorage.getItem(k) || prompt(want.includes('username') ? `${name}: the password for ${u}` : `${name} asks for its VNC password (macOS: the Screen Sharing password)`);
+		if (!p) { rfb.disconnect(); return; }
+		sessionStorage.setItem(k, p); if (u) sessionStorage.setItem(ku, u);
+		rfb.sendCredentials(u ? { username: u, password: p } : { password: p });
+	});
+	rfb.addEventListener('securityfailure', () => { sessionStorage.removeItem(`desk-pw-${id}`); sessionStorage.removeItem(`desk-user-${id}`); note('The login was refused.', 5000); });
 	rfb.addEventListener('clipboard', (e) => { const t = e.detail?.text || ''; if (t && t !== D.remoteClip) clipToast(t); D.remoteClip = t; });
 	paint();
 }
@@ -283,7 +293,7 @@ $('fit').addEventListener('click', () => {
 	const d = curRec(); if (!d) return;
 	const order = (caps(d).resize && D.control ? ['fit', 'actual', 'resize'] : ['fit', 'actual']).filter((m) => !TOUCH || m !== 'actual');
 	D.mode = order[(order.indexOf(D.mode) + 1) % order.length];
-	localStorage.setItem(`desk-size-${d.id}`, D.mode);
+	localStorage.setItem(`desk-size-${d.id}-${d.created || ''}`, D.mode);
 	if (Z.s !== 1) zoomTo(1);
 	apply(); paint();
 	note({ fit: 'Fit to the screen', actual: D.control ? 'Actual size' : 'Actual size: drag to pan', resize: 'The desktop now takes this screen\'s size' }[D.mode]);

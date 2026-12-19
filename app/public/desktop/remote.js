@@ -40,10 +40,12 @@ async function test(ctx, x, btn) {
 	catch (e) { ctx.note(e.message, 6000); btn.disabled = false; btn.textContent = was; }
 }
 
-async function connect(ctx, x, close) {
+export async function connect(ctx, x, close = () => {}) { // also the RDP button on a Windows machine's screenshots (shot-view.js)
 	ctx.note(`Connecting to ${x.name}…`, 0);
 	try {
-		const r = await ctx.api('POST', `/api/remote/${x.name}/connect`, {}, 60_000);
+		// an RDP session takes this view's size in device pixels (sharp on a Retina screen), at most 2560x1600 keeping its shape
+		const el = document.getElementById('screen'), w = (el?.clientWidth || innerWidth) * (devicePixelRatio || 1), hh = (el?.clientHeight || innerHeight) * (devicePixelRatio || 1), k = Math.min(1, 2560 / w, 1600 / hh);
+		const r = await ctx.api('POST', `/api/remote/${x.name}/connect`, { width: Math.round(w * k / 2) * 2, height: Math.round(hh * k / 2) * 2 }, 60_000);
 		if (r.kind === 'tunnel') { ctx.note(''); close(); ctx.open(r.desktop.id); return; }
 		if (r.kind === 'need-login') { ctx.note('Enter the password first', 3000); return editSheet(ctx, r.host, { pw: true }); }
 		if (r.kind === 'need-user') { ctx.note('Add the user name first', 3000); return editSheet(ctx, r.host); }

@@ -21,6 +21,7 @@ import { checkTarget, secretBody, writeSecret, secretRoots } from './secrets.mjs
 import { DESK_SLICE } from './desktop.mjs';
 import { killGroup } from './desktop-drivers.mjs';
 import { pidStarted, procStart, procGroup } from './proc-id.mjs';
+import { rdpForward } from './machine-rdp.mjs';
 
 const RUN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'remote-run.sh');
 export const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
@@ -60,6 +61,7 @@ export class Remotes {
 		Object.assign(this, { file, credDir: credDir || path.join(home, '.config'), home, desktops, tunnel, systemd, freerdp, vncviewer, dataDir, off });
 		this.rdpEnv = opensslConf ? { OPENSSL_CONF: opensslConf } : {}; // FreeRDP only: OpenSSL's legacy provider for NTLM's MD4/RC4 (lib/config.mjs FREERDP_OPENSSL_CONF)
 		this.roots = roots || [...secretRoots(), this.credDir]; // where a login file may be: a secret form's places, and this server's own login folder
+		this.fwd = new Map(); // desktop id -> a paired machine's RDP forward (lib/machine-rdp.mjs)
 		this.hosts = new Map(); this.loaded = null; this.busy = new Map(); this.writing = Promise.resolve(); // busy: name -> {what, p}, one login attempt per host at a time (review)
 		if (desktops) desktops.remoteKill = (r) => this.killClient(r); // a desktop that stops takes its client with it
 	}
@@ -166,6 +168,9 @@ export class Remotes {
 		if (s?.state === 'refused' && state !== 'refused' && (mtime == null || s.mtime == null || mtime === s.mtime)) return;
 		h.status = { state, at: Date.now(), ...(mtime != null ? { mtime } : {}), ...(msg ? { msg: String(msg).slice(0, 200) } : {}) }; this.save();
 	}
+	// a paired machine by id (a host's via), or null; machineScreen: a Windows machine's screen with Remote Desktop on, by its name or id
+	paired(id) { return this.desktops?.paired?.()?.get(String(id)) || null; }
+	machineScreen(name) { const n = String(name).toLowerCase(); return this.desktops?.list().find((d) => d.kind === 'machine' && d.machine?.rdp && !d.machine.virtual && [d.id, `m-${d.machine.id}`, d.machine.id, String(d.machine.name).toLowerCase()].includes(n)) || null; }
 	tunnelDesk(name) { const n = String(name).toLowerCase(); return this.desktops?.list().find((d) => d.kind === 'tunnel' && (d.id === `t-${n}` || String(d.display).toLowerCase() === n)) || null; }
 
 	// Test: RDP signs in and out at once (+auth-only: no session, nobody bumped); VNC only says what the server offers
@@ -229,6 +234,12 @@ export class Remotes {
 		if (!name) throw err(400, 'host: a saved name or an address');
 		if (!a.protocol && !a.address && !a.skipTunnel) { const t = this.tunnelDesk(name); if (t) return { kind: 'tunnel', desktop: t }; }
 		let h = this.hosts.get(name);
+		const ms = !h && !a.address ? this.machineScreen(name) : null;
+		if (ms) { // a paired Windows machine: RDP through its agent, saved like any host (its own login; the sheet changes it)
+			const mname = String(ms.machine.name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63) || ms.machine.id;
+			h = this.hosts.get(mname);
+			if (!h) { await this.upsert({ name: mname, address: '127.0.0.1', protocol: 'rdp', user: a.user || this.desktops.get(ms.id)?.user || '', via: ms.machine.id }, { by }); h = this.hosts.get(mname); }
+		}
 		if (!h) {
 			const address = String(a.address || name);
 			if (!NAME_RE.test(name)) name = address.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63);
@@ -269,7 +280,7 @@ export class Remotes {
 		// already on: this host's desktop with its client still running
 		const have = D.list().find((d) => d.kind === 'own' && d.remote?.host === h.name);
 		if (have && (await this.clientAlive(D.get(have.id)))) return { kind: 'remote', desktop: have, already: true, host: await this.pub(h) };
-		const d = have || await D.start({ label: `${PROTOS[h.protocol]} · ${h.name}`, session, by, width, height });
+		const d = have || await D.start({ label: `${PROTOS[h.protocol]} · ${h.name}`, session, by, width, height, light: true });
 		const r = D.get(d.id);
 		try { return await this.run1(h, l, who, r, { have, by }); }
 		catch (e) { await this.killClient(r).catch(() => {}); if (!have) await D.stop(r.id, `${h.name}: ${e.message}`.slice(0, 120)).catch(() => {}); else if (r.preFit) await this.unprobe(r); throw e; } // nothing left half-made (review)
@@ -277,11 +288,14 @@ export class Remotes {
 	async run1(h, l, who, r, { have, by }) {
 		const D = this.desktops, d = r;
 		await fs.rm(this.logOf(r), { force: true });
-		const viaM = h.via ? this.tunnel?.find(h.via) : null;
-		if (h.via && !viaM) { if (!have) await D.stop(d.id, 'tunnel machine offline').catch(() => {}); return { kind: 'failed', msg: `tunnel machine ${h.via} is not online`, host: await this.pub(h) }; }
-		const lport = viaM ? await freePort() : null;
+		const pm = h.via ? this.paired(h.via) : null; // a paired machine (lib/machine-rdp.mjs): RDP through its agent
+		const viaM = h.via && !pm ? this.tunnel?.find(h.via) : null;
+		if (pm && !pm.online) { if (!have) await D.stop(d.id, 'machine offline').catch(() => {}); return { kind: 'failed', msg: `${pm.label} is offline`, host: await this.pub(h) }; }
+		if (h.via && !pm && !viaM) { if (!have) await D.stop(d.id, 'tunnel machine offline').catch(() => {}); return { kind: 'failed', msg: `tunnel machine ${h.via} is not online`, host: await this.pub(h) }; }
+		if (pm) { this.fwd.get(r.id)?.close(); this.fwd.set(r.id, await rdpForward(pm)); }
+		const lport = viaM ? await freePort() : pm ? this.fwd.get(r.id).port : null;
 		const addr = this.target(h);
-		const target = viaM ? (h.protocol === 'vnc' ? `127.0.0.1::${lport}` : `127.0.0.1:${lport}`) : addr;
+		const target = viaM || pm ? (h.protocol === 'vnc' ? `127.0.0.1::${lport}` : `127.0.0.1:${lport}`) : addr;
 		// VNC: the viewer opens in a window on an oversized desktop, so the window takes the remote screen's size (fit() below); with
 		// no RandR to resize the desktop it goes full screen at once, as before (the remote's top-left corner when it is larger)
 		// what fit() and a failed connect on a reused desktop go back to; only while this VNC attempt runs (unprobe() clears it)
@@ -289,7 +303,7 @@ export class Remotes {
 		const fit = h.protocol === 'vnc' && (await D.resize(r.id, PROBE.w, PROBE.h).then(() => true, (e) => { console.log(`[remote] ${h.name}: no fit (${e.stderr || e.message})`); return false; }));
 		if (!fit) delete r.preFit;
 		const args = h.protocol === 'rdp'
-			? ['stdbuf', '-oL', '-eL', this.freerdp, `/v:${target}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', '/f', '/cert:ignore', "/auth-pkg-list:!kerberos", '-gfx', '-aero', '-wallpaper', '/bpp:16', '/network:lan', '/log-level:INFO']
+			? ['stdbuf', '-oL', '-eL', this.freerdp, `/v:${target}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', '/f', '-decorations', '/cert:ignore', "/auth-pkg-list:!kerberos", '-gfx', '-aero', '-wallpaper', '/bpp:16', '/network:lan', '/log-level:INFO']
 			: ['stdbuf', '-oL', '-eL', this.vncviewer, ...(fit ? [] : ['-FullScreen']), '-AlertOnFatalError=0', '-ReconnectOnError=0', ...(who.user ? [] : ['-SecurityTypes=VncAuth,None']), target]; // no user: never the macOS login, which would ask for one
 		const env = { ...D.env(r.id), ...(h.protocol === 'rdp' ? this.rdpEnv : {}), ...(h.protocol === 'vnc' && who.user && !l.two ? { VNC_USERNAME: who.user } : {}),
 			...(viaM ? { RC_VIA_BIN: this.tunnel.bin, RC_VIA_ID: viaM.id, RC_VIA_PORT: String(h.port || (h.protocol === 'vnc' ? 5900 : 3389)), RC_LOCAL_PORT: String(lport), ...(this.tunnel.relay ? { TUNNEL_RELAY: this.tunnel.relay } : {}) } : {}) };
@@ -297,7 +311,7 @@ export class Remotes {
 		r.remote = { host: h.name, protocol: h.protocol, at: Date.now() };
 		await this.launch(r, [RUN, h.protocol, l.path, line, '--', ...args], env);
 		D.save(); if (by === 'tool') D.touch(r.id, `connecting to ${h.name} (${PROTOS[h.protocol]})`); // the page says "Claude: …" only for Claude's
-		console.log(`[remote] connect ${h.name} (${h.protocol} ${addr}${viaM ? ` via tunnel ${viaM.name}` : ''}) on :${r.id} by ${by}`);
+		console.log(`[remote] connect ${h.name} (${h.protocol} ${addr}${viaM ? ` via tunnel ${viaM.name}` : pm ? ` through ${pm.label}'s agent` : ''}) on :${r.id} by ${by}`);
 		const out = await this.watch(r, h.protocol);
 		if (out.state === 'gone') return { kind: 'failed', msg: 'its desktop was stopped while connecting', host: await this.pub(h) };
 		if (out.state === 'starting') { // no answer in 30 s: keep listening a while, so a late refusal still sets the guard (review)
@@ -391,6 +405,7 @@ export class Remotes {
 		return st === 'active' || st === 'activating';
 	}
 	async killClient(r) {
+		this.fwd.get(r?.id)?.close(); this.fwd.delete(r?.id);
 		if (!r?.remote) return;
 		if (r.remote.pid && (await pidStarted(r.remote.pid, r.remote.pidStart))) await killGroup(r.remote.pid);
 		if (r.remote.unit) await run('systemctl', ['--user', 'stop', `${r.remote.unit}.service`]).catch(() => {});

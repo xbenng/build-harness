@@ -188,6 +188,32 @@ Every way of starting a chat can put it on a paired machine (`lib/machine-projec
 - **Voice** "new chat in X" also finds "X on <machine>"; with no folder named it starts in Home on the profile's default machine.
 - `/new` and forks stay on the chat's machine.
 
+## Desktops on machines
+
+Paired machines get what the build host has (`lib/desktop.mjs`): virtual desktops, screenshots, clicks and keys, a live view, and the
+`desktop_*` tools. They are a fourth desktop kind, `machine`, next to own, attach and tunnel; ids `m-<machine id>` (its real screen)
+and `m-<machine id>.<N>` (a virtual desktop on a Linux machine). The agent does the work on the machine (`agent/desktop.mjs`); build's
+driver (`lib/machine-desk.mjs`) calls it over the end-to-end channel.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Virtual desktops | Xvnc + openbox, the host's own `desktop-run.sh` | no (the real screen) | no (the real screen) |
+| Real screen | the logged-in X display | the main display | the console session |
+| Screenshots, input | ffmpeg x11grab, xdotool (as on the host) | `screencapture`; CoreGraphics events through JXA | PowerShell: CopyFromScreen, SendInput |
+| Live view | the desktop's RFB socket; x0vncserver for the real screen | Screen Sharing's VNC (127.0.0.1:5900, its password asked in the viewer) | a VNC server on 127.0.0.1:5900 if one runs |
+| Setup | tigervnc, openbox, xdotool, ffmpeg | allow Screen Recording and Accessibility for the agent's node; Screen Sharing on to watch | none to control; a VNC server (e.g. TightVNC) to watch smoothly |
+
+- **Live view.** Build serves a machine desktop's RFB on the same 0600 unix socket as every desktop (`Desktops.sock(id)`): each
+  viewer that connects gets its own `desk.vnc` stream to the agent, which pipes it to the machine's RFB source. The page, share
+  links and the WebSocket bridge are unchanged.
+- **Screenshot fallback.** A desktop with no RFB source (`caps.vnc: false`) is shown by the page as a picture refreshed about twice a
+  second; a click or typed key on it is sent as a `desktop_act` action. Claude's tools work the same either way.
+- **Chats on a machine.** `desktop_start` in a chat running on a paired machine starts the desktop there (Linux) and says the
+  `DISPLAY` to use on that machine; on macOS and Windows it offers the real screen. `desktop_start` takes `machine` to choose
+  another machine (or "local" for the build host).
+- **Input on a real screen** moves the person's own pointer and keyboard focus: it is the same trust as running commands there, and
+  the tools say which screen they act on.
+
 ## Updating agents
 
 Agents follow their build server's code (`lib/agent-update.mjs`, `agent/bundle-id.mjs`). `agent/FILES` lists the agent's files

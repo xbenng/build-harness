@@ -4,6 +4,7 @@ agent/agent.mjs
 agent/build-agent.mjs
 agent/claude-proc.mjs
 agent/handlers.mjs
+agent/desktop.mjs
 agent/pty.mjs
 agent/install.sh
 agent/install.ps1
@@ -14,4 +15,5 @@ app/lib/mesh/relay-client.mjs
 app/lib/mesh/ws.mjs
 app/lib/wsbridge.mjs
 app/lib/pty-helper.py
+app/lib/desktop-run.sh
 runner/windows/build-mcp.mjs

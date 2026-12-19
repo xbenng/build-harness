@@ -65,18 +65,65 @@ export function desktopTools(live) {
 	// still act on it by id, it just is not docked. Ben docks one with Open in a chat or the chat's Desktop sheet.
 	const dockHere = (d) => { if (AUTO_DOCK && !d.session && /^[0-9a-f-]{36}$/.test(String(v.id))) { try { desks().link(d.id, v.id, true); } catch {} } };
 	const img = (jpg) => ({ type: 'image', data: jpg.toString('base64'), mimeType: 'image/jpeg' });
-	const name = (d) => (d.kind === 'tunnel' ? `${d.id} (tunnel machine ${d.machine?.name || d.display})` : `:${d.id}`); // a record or its pub()
+	const name = (d) => (d.kind === 'tunnel' ? `${d.id} (tunnel machine ${d.machine?.name || d.display})` : d.kind === 'machine' ? `${d.id} (${d.display})` : `:${d.id}`); // a record or its pub()
+	// a paired machine's desktop (lib/machine-desk.mjs): what it is, and how this chat uses it
+	const howMachine = (d) => {
+		const m = d.machine || {}, here = v.machine && v.machine === m.id;
+		const lines = d.machine?.virtual
+			? [`Virtual desktop ${d.display}${d.width ? ` (${d.width}x${d.height})` : ''} is running on ${m.name}.`,
+				here ? `This chat runs on ${m.name}: start GUI programs on it from your shell with:  export ${Object.entries(desks().env(d.id)).map(([k, x]) => `${k}=${x}`).join(' ')}  (in the background, &)`
+					: `This chat does not run on ${m.name}, so it cannot start programs there itself: drive the desktop with desktop_act and desktop_screenshot.`]
+			: [`${m.name}'s real screen (${d.id})${d.width ? `, ${d.width}x${d.height}` : ''}. ${m.name} runs ${m.os === 'darwin' ? 'macOS' : m.os === 'win32' ? 'Windows' : m.os || 'an unknown system'}, which has no hidden virtual desktops: actions move the real pointer and type into whatever has focus there, so say what you are about to do.`,
+				here ? `This chat runs on ${m.name}: programs you start there open on this screen.` : ''];
+		return [...lines, `${cap(USER_NAME)} can watch it in build (the Desktop button in this chat's header)${d.vnc ? '' : `; ${m.name} has no VNC server for it, so build shows it as pictures refreshed a few times a second${m.hint ? ` (${m.hint})` : ''}`}.`,
+			'Use desktop_act for clicks, typing and keys and desktop_screenshot to look. Coordinates are the desktop\'s own from the top left (the screenshot\'s, unless you shrank it with max_width).',
+			d.machine?.virtual ? 'Stop it with desktop_stop when the work is done.' : ''].filter(Boolean).join('\n');
+	};
+	// desktop_start on a paired machine: a virtual desktop where it can have one (Linux), else its real screen, docked in this chat
+	const rtools = remoteTools(live);
+	// a Windows machine with Remote Desktop on: RDP through its agent first (Thomas, 2026-12-19: "RDP, VNC as fallback"), unless the
+	// real screen was asked for (screen: true). null: not such a machine, so startOnMachine shows its real screen
+	const rdpFirst = async (mid, a) => {
+		const drv = desks().drivers?.machine; if (!drv || a.screen) return null;
+		await drv.sync().catch(() => {});
+		const r = desks().list().find((d) => d.kind === 'machine' && d.machine?.id === mid && !d.machine.virtual);
+		if (!r?.machine?.rdp) return null;
+		const out = await rtools.find((t) => t.name === 'remote_connect').handler({ host: mid, width: a.width || 1920, height: a.height || 1200 }, {});
+		const note = `${r.machine.name} is Windows with Remote Desktop on, so this is an RDP session through its agent: smooth, with full control, but the PC's own screen locks while it is connected, and someone signed in there is signed out of the screen. For its real screen without RDP (screenshots, or VNC if one is installed), call desktop_start with screen: true.`;
+		return { ...out, content: [{ type: 'text', text: note }, ...(out.content || [])] };
+	};
+	const startOnMachine = async (mid, a) => {
+		const drv = desks().drivers?.machine, m = desks().paired?.()?.get(mid);
+		if (!drv || !m) throw new Error('that machine is not paired');
+		const caps = await m.call('desk.caps', {}).catch(() => null);
+		if (!caps) throw new Error(`${m.label} is offline, or its agent is too old to have desktops (it updates itself when it connects)`);
+		if (caps.virtual) {
+			const have = mine().filter((d) => d.kind === 'machine' && d.machine?.id === mid && d.machine?.virtual && !d.docked);
+			const d = have.length && !a.new ? have.at(-1) : desks().pub(await drv.start(mid, { label: a.label, session: v.id, width: a.width, height: a.height }));
+			return (have.length && !a.new ? '(this chat\'s desktop there was already running)\n' : '') + howMachine(desks().pub(desks().get(d.id)));
+		}
+		if (!caps.screen) throw new Error(`${m.label} has no desktop build can use${caps.hint ? `: ${caps.hint}` : ''}`);
+		await drv.sync(); const id = `m-${mid}`, r = desks().get(id);
+		dockHere(desks().pub(r));
+		return `${m.label} has no virtual desktops${caps.os === 'linux' ? ` (${caps.hint})` : ''}; using its real screen.\n` + howMachine(desks().pub(r));
+	};
 	// who a tunnel machine is: machines join with no approval, so the tools say when one is new and where it came from
 	const who = (t) => [t.osVersion || t.os, t.user && `user ${t.user}`, t.hostname && `host ${t.hostname}`, t.addr && `from ${t.addr}`, t.ephemeral ? 'temporary' : 'installed',
 		t.isNew ? `NEW: joined ${joinedAgo(t.joined)}, check it is the machine ${USER_NAME} means before typing anything secret` : null].filter(Boolean).join(', ');
 	return [
-		tool('desktop_start', `Start a virtual desktop (an X display on this machine with a window manager) that ${USER_NAME} can watch live from build, for GUI and browser work ("click ops"). Returns its DISPLAY and XAUTHORITY: start programs there yourself, then drive them with desktop_act and look with desktop_screenshot. Reuses this chat's running desktop unless new: true. At most ${desks()?.max ?? 16} desktops run at once on the box (when all are in use it says which; stop one first).`, {
+		tool('desktop_start', `In a chat on a paired machine (or with machine), the desktop is on that machine: a virtual desktop on Linux, its real screen on macOS and Windows. Otherwise: start a virtual desktop (an X display on this machine with a window manager) that ${USER_NAME} can watch live from build, for GUI and browser work ("click ops"). Returns its DISPLAY and XAUTHORITY: start programs there yourself, then drive them with desktop_act and look with desktop_screenshot. Reuses this chat's running desktop unless new: true. At most ${desks()?.max ?? 16} desktops run at once on the box (when all are in use it says which; stop one first).`, {
 			label: z.string().optional().describe(`What it is for, shown to ${USER_NAME} (e.g. "Kalshi login")`),
 			width: z.number().optional().describe('Pixels (default 1280)'), height: z.number().optional().describe('Pixels (default 800)'),
-			new: z.boolean().optional().describe('Start another one even if this chat already has one')
+			new: z.boolean().optional().describe('Start another one even if this chat already has one'),
+			machine: z.string().optional().describe('A paired machine (its name), or "local" for the computer build runs on. Default: the machine this chat runs on. A Linux machine gets a virtual desktop; a Windows machine with Remote Desktop on gets an RDP session (its own screen locks meanwhile); macOS and other Windows machines offer their real screen'),
+			screen: z.boolean().optional().describe('With a Windows machine: its real screen instead of an RDP session')
 		}, async (a) => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
 			try {
+				const named = a.machine ? live.mgr.machineProjects?.resolve(a.machine) : undefined; // a machine, null = local, undefined = none named (or unknown)
+				if (a.machine && named === undefined) return text(`No machine "${a.machine}". Machines: local${(live.mgr.machineProjects?.machines() || []).map((x) => `, ${x.name}`).join('')}`, true);
+				const mid = a.machine ? named?.id : v.machine && v.machine !== 'local' ? v.machine : null;
+				if (mid) return (await rdpFirst(mid, a)) || text(await startOnMachine(mid, a));
 				if (!a.new && starting.has(v.id)) await starting.get(v.id).catch(() => {});
 				const have = mine().filter((d) => d.kind === 'own' && !d.docked); // its own, not one docked here from another chat
 				const reuse = have.length && !a.new;
@@ -127,7 +174,7 @@ export function desktopTools(live) {
 		tool('desktop_list', `List build's desktops (id, size, which chat owns it, viewers), ${USER_S} tunnel machines with a desktop (ids t-<name>), and other X displays on this machine ${USER_NAME} can watch.`, {}, async () => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
 			const ds = desks().list(), xs = desks().displays().filter((x) => !x.attached);
-			const row = (d) => d.kind === 'tunnel' ? `${d.id}: tunnel machine "${d.display}" (${who(d.tunnel)})${d.width ? `, ${d.width}x${d.height}` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}${d.chats?.includes(v.id) ? ' [docked in this chat]' : ''}` : `${d.display} ${d.kind === 'attach' ? '(existing display, shown on demand)' : `${d.width}x${d.height}`}${d.label ? ` "${d.label}"` : ''}${d.session === v.id ? ' [this chat]' : d.chats?.includes(v.id) ? ' [docked in this chat]' : d.session ? ` [chat ${d.session.slice(0, 8)}]` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}`;
+			const row = (d) => d.kind === 'tunnel' ? `${d.id}: tunnel machine "${d.display}" (${who(d.tunnel)})${d.width ? `, ${d.width}x${d.height}` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}${d.chats?.includes(v.id) ? ' [docked in this chat]' : ''}` : `${d.kind === 'machine' ? `${d.id}: ` : ''}${d.display} ${d.kind === 'attach' ? '(existing display, shown on demand)' : `${d.width}x${d.height}`}${d.kind === 'machine' && !d.machine?.virtual ? `, ${d.machine?.os || 'machine'}${d.machine?.rdp ? ', Remote Desktop on (desktop_start opens RDP; it locks that screen)' : d.vnc ? ', live view by VNC' : ', screenshots'}` : ''}${d.label ? ` "${d.label}"` : ''}${d.session === v.id ? ' [this chat]' : d.chats?.includes(v.id) ? ' [docked in this chat]' : d.session ? ` [chat ${d.session.slice(0, 8)}]` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}`;
 			const u = desks().usage();
 			return text([`${u.running} of ${u.max} of build's own desktops in use.`, ds.length ? `Desktops:\n${ds.map(row).join('\n')}` : 'No desktops are running.', xs.length ? `Other X displays: ${xs.map((x) => `${x.display} (${x.server})`).join(', ')}` : ''].filter(Boolean).join('\n'));
 		}, { alwaysLoad: true }),
@@ -142,6 +189,6 @@ export function desktopTools(live) {
 				return text(stop === 'detach' ? `Stopped watching :${d.id} (the display itself keeps running).` : `Desktop :${d.id} stopped.`);
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		...remoteTools(live) // remote_connect, remote_hosts (lib/remotetools.mjs)
+		...rtools // remote_connect, remote_hosts (lib/remotetools.mjs)
 	];
 }

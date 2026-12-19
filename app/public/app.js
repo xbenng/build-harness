@@ -326,7 +326,7 @@ function routeTo() {
 	if (qa) { history.replaceState(null, '', routeTo.last || (S.current ? `#/s/${S.current}` : '#/')); routeTo(); setTimeout(qa, 0); return; } // the board, jobs or a chat stays as it was
 	routeTo.last = location.hash || '#/';
 	if (routeWn(location.hash, [showBoard, showJobs, showTerm, showViz, showDesk, showMem, showMtg])) return; if (location.hash === '#/projects') { showBoard(false); showJobs(false); showTerm(false); showViz(false); showDesk(false); return showMem(true); } showMem(false); if (routeMtg(location.hash, [showBoard, showJobs, showTerm, showViz, showDesk])) return; // #/meetings (js/meetings.js)
-	const dk = /^#\/desk(?:\/(\d{1,4}|t-[a-z0-9._-]{1,40}))?$/.exec(location.hash); // a display, or t-<name>: a tunnel machine
+	const dk = /^#\/desk(?:\/(\d{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?))?$/.exec(location.hash); // a display, or t-<name>: a tunnel machine
 	if (dk) { showBoard(false); showJobs(false); showTerm(false); showViz(false); return showDesk(true, dk[1] || null); }
 	showDesk(false);
 	if (location.hash === '#/viz') { showBoard(false); showJobs(false); showTerm(false); return showViz(true); }

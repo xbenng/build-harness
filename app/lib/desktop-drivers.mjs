@@ -13,6 +13,7 @@
 //   env(r) (X display for programs) · shot(r, o) · act(r, actions, o) · size(r) · resize(r, w, h) · audio(r, hi)
 //   sendFile(r, file, name) for a kind whose files go somewhere other than this machine's ~/Downloads (local: true kinds use that)
 //   refuseStop(r) throws when it is not build's to stop.
+import { machineDriver } from './machine-desk.mjs';
 import { spawn, execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promises as fs, existsSync, mkdirSync, readFileSync, readdirSync, openSync, closeSync } from 'node:fs';
@@ -57,7 +58,7 @@ const noSound = (r) => { throw err(404, `no sound for :${r.id} (only build's own
 
 export function deskDrivers(D) {
 	const x = xDriver(D);
-	return { own: ownDriver(D, x), attach: attachDriver(D, x), tunnel: tunnelDriver(D) };
+	return { own: ownDriver(D, x), attach: attachDriver(D, x), tunnel: tunnelDriver(D), machine: machineDriver(D) }; // machine: a paired machine's desktops (lib/machine-desk.mjs)
 }
 
 /* ---------- what build's own and attached desktops share: an X display on this machine (xdotool, ffmpeg) ---------- */
