@@ -27,7 +27,8 @@ import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
 const gunzip = promisify(zlib.gunzip);
-export const LIST_MAX = 300;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
+export const LIST_MAX = 300;
+export const WHOAMI_MS = 10 * 60_000;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
 const ENDS_BATCH = 32;
 
 // The first and last 64 KB of a transcript (what getSessionInfo reads) at their places in a sparse file of the transcript's size and
@@ -45,7 +46,10 @@ async function writeEnds(file, e, mtimeMs) {
 	const t = new Date(mtimeMs); await fsp.utimes(file, t, t);
 }
 // What a chat's environment may carry to another machine: Claude Code's and the SDK's own switches and the chat's control token.
-// Never credentials (a spare login's token, an API key), config locations, or anything describing this server (PATH, HOME, ...).
+// Not config locations or anything describing this server (PATH, HOME, ...), and no credential from this server's environment: a spare
+// login's token or API key goes only when that spare pays for the chat (payEnv), as it would for a chat here. The channel is end-to-end
+// encrypted, and the agent keeps it in that one process's environment, never on disk.
+export const payEnv = (pay) => (!pay?.token ? {} : pay.kind === 'api' ? { ANTHROPIC_API_KEY: pay.token } : { CLAUDE_CODE_OAUTH_TOKEN: pay.token });
 const PASS = /^(CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_AGENT_|MCP_|DISABLE_|ENABLE_|MAX_THINKING_TOKENS$|BASH_(DEFAULT|MAX)_TIMEOUT_MS$|BUILD_CTL_TOKEN$)/;
 export const remoteEnv = (env) => Object.fromEntries(Object.entries(env || {}).filter(([k, v]) => typeof v === 'string' && PASS.test(k)));
 
@@ -230,12 +234,13 @@ export class TranscriptCache {
 
 /* ---------- the machine ---------- */
 export class RemoteMachine {
-	constructor({ id, machines, cacheRoot, inAccount }) {
+	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
 		this.id = id; this.remote = true; this.machines = machines; this.inAccount = inAccount;
 		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
 		this.procs = new Set(); // claude processes running there for this server (RemoteProcess), named to the agent at every new link
+		this.auth = null; this.profile = null; this.profileOf = profileOf; this.authGen = 0; this.asking = null; // whoami(): its Claude account and the profile here that uses it
 		this.index = new SessionIndex({
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
 			list: async () => (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
@@ -255,7 +260,7 @@ export class RemoteMachine {
 		if (!this.online) return off();
 		try {
 			const rows = await this.index.rows(account, (fn) => this.inAccount(account, fn, this.listRoot));
-			this.lastRows = rows.map((r) => ({ ...r, machine: this.id, account }));
+			this.lastRows = rows.map((r) => ({ ...r, machine: this.id, account: this.profile || account })); // listed under the profile its account is
 			return this.lastRows;
 		} catch { return off(); }
 	}
@@ -268,11 +273,12 @@ export class RemoteMachine {
 	async call(method, params, opts) { return (await this.mux()).call(method, params, opts); }
 	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
 	// woken again never has two processes writing its transcript
-	onLink(mux) { mux.call('claude.keep', { keys: [...this.procs].map((p) => p.key) }).catch(() => {}); }
+	onLink(mux) { mux.call('claude.keep', { keys: [...this.procs].map((p) => p.key) }).catch(() => {}); this.forgetAccount(); this.whoami().catch(() => {}); }
 
-	spawner() {
+	// pay: the spare login paying for this chat (ChatManager.choosePayer), or none: the machine's own sign-in
+	spawner(_viewId, { pay = null } = {}) {
 		return ({ command, args, cwd, env, signal }) => {
-			const p = new RemoteProcess(() => this.mux(), { args: claudeArgs(command, args), ...(cwd ? { cwd } : {}), env: remoteEnv(env) }, { onEnd: (x) => this.procs.delete(x) });
+			const p = new RemoteProcess(() => this.mux(), { args: claudeArgs(command, args), ...(cwd ? { cwd } : {}), env: { ...remoteEnv(env), ...payEnv(pay) } }, { onEnd: (x) => this.procs.delete(x) });
 			this.procs.add(p);
 			if (signal) {
 				const onAbort = () => p.kill('SIGTERM');
@@ -281,9 +287,11 @@ export class RemoteMachine {
 			return p;
 		};
 	}
-	async checkCwd(cwd) {
+	// view: the chat about to start here; it learns which account this machine is signed in to (bindAccount)
+	async checkCwd(cwd, view = null) {
 		const [r, info] = await Promise.all([this.call('cwd.check', { path: cwd }), this.call('info', {})]);
 		this.info = info;
+		if (view) await this.bindAccount(view);
 		if (!r?.dir) throw fail(409, `This chat's folder ${cwd} does not exist on ${this.label}. Make that folder there, or start a new chat on ${this.label} in another folder.`, 'NO_CWD');
 	}
 	// fn(opts) is an SDK transcript reader; id: the chat it is about (its transcript is fetched first). Profiles share the machine's
@@ -337,6 +345,7 @@ export class RemoteMachine {
 	claudeRun(args) { const p = new RemoteProcess(() => this.mux(), { args, env: {} }, { onEnd: (x) => this.procs.delete(x) }); this.procs.add(p); p.on('error', () => {}); return p; }
 	login() {
 		return (this._login ||= new ClaudeLogin({
+			onSignedIn: () => { this.forgetAccount(); this.whoami().catch(() => {}); }, // a new account maybe: learn it again
 			spawn: (args) => this.claudeRun(args),
 			exec: (args) => new Promise((resolve, reject) => {
 				const p = this.claudeRun(args); let out = '';
@@ -345,20 +354,57 @@ export class RemoteMachine {
 			})
 		}));
 	}
+	/* Which Claude account this machine is signed in to, and which of build's profiles that is. Usage limits belong to the account, and
+	   several machines (and build itself) may share one, so a chat here is that profile's chat: its limits, spare logins, fallback model
+	   and usage meter are the profile's, shared with every other computer on the same account. Asked of the machine (`claude auth status`)
+	   at most every WHOAMI_MS, again at each new channel and after a sign-in. */
+	async whoami({ fresh = false } = {}) {
+		if (!fresh && this.auth && Date.now() - this.auth.at < WHOAMI_MS) return this.auth;
+		if (this.asking?.gen === this.authGen) return this.asking.p; // one question at a time
+		const gen = this.authGen;
+		const p = (async () => {
+			const st = await this.login().status();
+			const profile = st.email ? await this.profileOf(st.email) : null;
+			const auth = { at: Date.now(), known: st.known, loggedIn: st.loggedIn, email: st.email || null, plan: st.plan || null };
+			if (gen === this.authGen) { this.auth = auth; this.profile = profile; } // asked before a sign-in or a new channel: stale, not kept
+			return auth;
+		})().finally(() => { if (this.asking?.p === p) this.asking = null; });
+		this.asking = { gen, p };
+		return p;
+	}
+	// what whoami() knew is out of date (a new channel, a sign-in): the next call asks again, and an answer already on its way is dropped
+	forgetAccount() { this.authGen++; this.auth = null; }
+	// before a chat starts here: its profile becomes this machine's account's, or, for an account none of build's profiles uses, it is
+	// tracked on its own (view.payKey "account:<email>": no spare logins, its own limits; lib/failover.mjs machineLimit)
+	async bindAccount(view) {
+		const a = await this.whoami().catch(() => null);
+		if (this.profile) { view.account = this.profile; view.payKey = null; }
+		else view.payKey = a?.email ? `account:${a.email.toLowerCase()}` : `machine:${this.id}`;
+	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
 	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
 	async put(sessionId, name, buf) { return (await this.call('upload.put', { session: sessionId, name, data: Buffer.from(buf).toString('base64') }, { timeoutMs: 120_000 })).path; }
 }
 
 // The paired machines as Machines, for ChatManager.remotes: get(id) answers null for an id that is not (or no longer) paired.
+// profiles(): build's profiles and the account each is signed in to, [{ name, email }] (server.mjs: each profile's `claude auth status`)
 export class RemoteMachines {
-	constructor({ machines, cacheRoot, inAccount }) { this.machines = machines; this.cacheRoot = cacheRoot; this.inAccount = inAccount; this.byId = new Map(); }
+	constructor({ machines, cacheRoot, inAccount, profiles = async () => [] }) {
+		this.machines = machines; this.cacheRoot = cacheRoot; this.inAccount = inAccount; this.byId = new Map();
+		this.profiles = profiles; this.known = null;
+	}
+	// the profile signed in to `email`, or null (cached for WHOAMI_MS: a profile's account changes only with a sign-in)
+	async profileOf(email) {
+		if (!this.known || Date.now() - this.known.at > WHOAMI_MS) this.known = { at: Date.now(), list: await this.profiles().catch(() => []) };
+		const e = String(email || '').toLowerCase();
+		return this.known.list.find((p) => p.email && p.email.toLowerCase() === e)?.name || null;
+	}
 	// every paired machine's chats (RemoteMachine.rows), for ChatManager.sessions()
 	async rows(account) { return (await Promise.all([...this.machines.machines.keys()].map((id) => this.get(id)?.rows(account) || []))).flat(); }
 	get(id) {
 		if (!this.machines.get(id)) { this.byId.delete(id); return null; }
 		let m = this.byId.get(id);
-		if (!m) { m = new RemoteMachine({ id, machines: this.machines, cacheRoot: this.cacheRoot, inAccount: this.inAccount }); this.byId.set(id, m); }
+		if (!m) { m = new RemoteMachine({ id, machines: this.machines, cacheRoot: this.cacheRoot, inAccount: this.inAccount, profileOf: (e) => this.profileOf(e) }); this.byId.set(id, m); }
 		return m;
 	}
 }

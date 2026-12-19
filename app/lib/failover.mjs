@@ -12,7 +12,7 @@ export const SPARE_KEEPS = 'same folder, conversation, memory and local tools; c
 
 export async function failover(mgr, v, live) {
 	if (v.live !== live) return;
-	if (isRemote(v.machine)) return machineLimit(mgr, v, live); // another machine's own login: no spare or API key is ever sent there
+	if (isRemote(v.machine) && v.payKey) return machineLimit(mgr, v, live); // a machine on an account none of build's profiles uses
 	const SP = mgr.spares, label = (l) => spareLabel(SP, l), model = live.model, fam = family(model);
 	// only this chat's model's own cap (Fable's weekly cap) refused it: the login itself still has room for other models (2026-12-10)
 	const scoped = fam && !SP.limitedUntil(live.payer) && SP.limitedUntil(scopedKey(live.payer, fam)) ? fam : null;
@@ -60,19 +60,20 @@ export async function modelFallback(mgr, v, live, fam, to, stay, { login = v.acc
 	finally { v.switching = false; v.pushStatus(); mgr.drain(v); }
 }
 
-/* A chat on another machine (docs/dev/remote-machines.md) hit its usage limit. That machine's own Claude login pays for it (live.payer is
-   "machine:<id>", so the limit is recorded against the machine, never against this chat's profile here), and build never sends a token
-   or key to another machine, so there is no spare to move to: only another model on the same login when just one model's weekly cap is
-   used up (as modelFallback does here), else a note and a wake when the machine's limit resets. Spares kept on the machine itself are
-   the planned way to carry on there (docs/dev/remote-machines.md, "Spare logins on machines"). */
+/* A chat on another machine signed in to a Claude account that none of build's profiles uses hit its usage limit (docs/dev/remote-machines.md,
+   "Usage limits and accounts"). A machine on one of the profiles' accounts is that profile's chat and goes through the failover above like
+   any other. This one is tracked on its own (live.payer "account:<email>"), and build's spare logins belong to its profiles, so: another
+   model on the same login when just one model's weekly cap is used up (as modelFallback does for a profile), else a note and a wake when
+   the limit resets. */
 export async function machineLimit(mgr, v, live) {
 	const SP = mgr.spares, login = live.payer, model = live.model, fam = family(model), name = mgr.machineOf(v).label;
-	const who = { login, label: `Claude login on ${name}` };
+	const email = login.startsWith('account:') ? login.slice('account:'.length) : '';
+	const who = { login, label: `Claude login${email ? ` ${email}` : ''} on ${name}` };
 	const stay = (text) => { live.switching = false; v.tried = null; if (text) v.emit({ t: 'note', text }); return live.afterTurn(); };
 	const scoped = fam && !SP.limitedUntil(login) && SP.limitedUntil(scopedKey(login, fam)) ? fam : null;
 	const pol = SP.policyOf(v.account), to = scoped && pol.modelFallback && family(pol.modelFallback) !== fam ? pol.modelFallback : null;
 	if (to) return modelFallback(mgr, v, live, fam, to, stay, who);
 	const woke = await limitWake(SP, mgr.wakes, v, Date.now(), model, who), at = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 	const why = SP.reason(login, model) || 'until it resets';
-	return stay(`The ${who.label} is out (${why}). Spare logins and API keys are not used on other machines.${scoped ? ' Pick another model to carry on now.' : ''}${woke ? ` build wakes this chat when it resets (${at(woke)}).` : ''}`);
+	return stay(`The ${who.label} is out (${why}). That account is not one of build's profiles, so no spare login is used for it (sign ${name} in to a profile's account to share its spares).${scoped ? ' Pick another model to carry on now.' : ''}${woke ? ` build wakes this chat when it resets (${at(woke)}).` : ''}`);
 }

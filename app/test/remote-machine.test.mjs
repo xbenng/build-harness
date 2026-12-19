@@ -43,7 +43,7 @@ process.stdin.on('end', () => process.exit(0));
 process.on('SIGTERM', () => process.exit(143));
 `;
 
-async function world({ handle, procOpts = {} } = {}) {
+async function world({ handle, procOpts = {}, profiles } = {}) {
 	const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'remote-test-'));
 	const relay = await new Relay({ dataDir: path.join(root, 'relay') }).load();
 	const srv = relay.server(); srv.listen(0, '127.0.0.1'); await once(srv, 'listening');
@@ -53,7 +53,7 @@ async function world({ handle, procOpts = {} } = {}) {
 	relay.addOwner(id.pub);
 	const chat = {};
 	let mesh = null; // handle(req, res, mesh): server.mjs's handler runs the door's gate first; a test handler does the same through `mesh`
-	mesh = wireMachines({ DATA: path.join(root, 'data'), chat, inAccount, handle: (req, res) => (handle ? handle(req, res, mesh) : (res.writeHead(200), res.end('ok'))), http, who: { ip: 'ctl-socket', ok: true, local: true, ctl: true }, env });
+	mesh = wireMachines({ DATA: path.join(root, 'data'), chat, inAccount, handle: (req, res) => (handle ? handle(req, res, mesh) : (res.writeHead(200), res.end('ok'))), http, who: { ip: 'ctl-socket', ok: true, local: true, ctl: true }, env, profiles });
 	await mesh.ready;
 	await until(() => mesh.machines.info().connected, 5000, 'relay');
 	const machines = mesh.machines;
@@ -68,7 +68,7 @@ async function world({ handle, procOpts = {} } = {}) {
 	await until(() => machines.online.has(st.machine), 5000, 'agent online');
 	const m = chat.remotes.get(st.machine);
 	const done = async () => { loop.stop(); resetProcs(); machines.stop(); srv.closeAllConnections?.(); srv.close(); await fsp.rm(root, { recursive: true, force: true }); };
-	return { root, relay, machines, m, st, loop, claudeDir, work, chat, done };
+	return { root, relay, machines, m, st, loop, claudeDir, work, chat, bin, done };
 }
 
 test('remoteEnv: Claude Code switches and the chat token pass; credentials and this server\'s paths never do', () => {
@@ -377,5 +377,38 @@ test('a machine is signed in to Claude from build: the link comes from claude on
 		await login.start();
 		const st = await login.finish('good');
 		assert.equal(st.loggedIn, true); assert.equal(st.email, 'lab@example.com');
+	} finally { await w.done(); }
+});
+
+/* ---------- usage limits and accounts ---------- */
+test('a machine is matched to the profile signed in to the same account; a chat there becomes that profile\'s, or is tracked on its own', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world({ profiles: async () => [{ name: 'personal', email: 'me@example.com' }, { name: 'work', email: 'LAB@example.com' }] });
+	try {
+		const view = { id: SID, account: 'personal', machine: w.st.machine };
+		await w.m.checkCwd(w.work, view);
+		assert.equal(view.payKey, `machine:${w.st.machine}`, 'signed out: nothing to match yet');
+		await fsp.writeFile(w.bin + '.in', '1'); // the fake claude is now signed in as lab@example.com
+		w.m.forgetAccount(); // as a sign-in through build does
+		await w.m.checkCwd(w.work, view);
+		assert.equal(view.account, 'work'); assert.equal(view.payKey, null);
+		const rowsAs = (await w.chat.remotes.rows('personal')).every((r) => r.account === 'work');
+		assert.ok(rowsAs, 'its chats are listed under the work profile');
+		w.chat.remotes.known = { at: Date.now(), list: [{ name: 'personal', email: 'me@example.com' }] }; w.m.forgetAccount();
+		const v2 = { id: SID, account: 'personal', machine: w.st.machine };
+		await w.m.checkCwd(w.work, v2);
+		assert.equal(v2.account, 'personal', 'no profile uses that account: the chat keeps its profile'); assert.equal(v2.payKey, 'account:lab@example.com');
+	} finally { await w.done(); }
+});
+
+test('a spare login paying for a remote chat reaches its process; the server\'s own credentials never do', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world();
+	try {
+		const run = async (opts, env) => {
+			const p = w.m.spawner('chat', opts)({ command: 'claude', args: [], cwd: w.work, env });
+			const out = lines(p); await once(p, 'spawn'); await until(() => out.length, 5000, 'start line');
+			p.stdin.end(); await new Promise((r) => p.once('exit', r)); return out[0].env;
+		};
+		assert.equal((await run({ pay: { login: 'spare:max2', token: 'sk-ant-oat01-spare', kind: 'oauth' } }, {})).oauth, 'sk-ant-oat01-spare');
+		assert.equal((await run({}, { CLAUDE_CODE_OAUTH_TOKEN: 'server-own', ANTHROPIC_API_KEY: 'server-key' })).oauth, null);
 	} finally { await w.done(); }
 });

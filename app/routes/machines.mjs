@@ -20,7 +20,8 @@ export function machinesRoutes({ machines, remotes = () => null }) {
 		['GET', '/api/machines/:id/login', async ({ res, params }) => {
 			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');
 			if (!m.online) return json(res, 200, { known: false, offline: true });
-			return json(res, 200, await m.login().status());
+			const st = await m.login().status(), profile = st.email ? await m.profileOf(st.email) : null; // the profile whose account it is: limits and spares are shared with it
+			return json(res, 200, { ...st, profile });
 		}, { where: { id: ID } }],
 		['POST', '/api/machines/:id/login/:step', async ({ req, res, params }) => {
 			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');

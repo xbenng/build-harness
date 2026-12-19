@@ -239,40 +239,44 @@ test('review fixes: the stored pick outranks the process being replaced; a Fable
 	rmSync(d, { recursive: true, force: true });
 });
 
-/* ---------- a chat on another machine (docs/dev/remote-machines.md) ---------- */
-// The chat runs on its machine's own Claude login (payer "machine:<id>"): its limits are recorded there, never against this chat's
-// profile, and no spare login or API key ever pays for it (build sends no token to another machine).
-function remoteSetup(opts) {
+/* ---------- a chat on another machine (docs/dev/remote-machines.md, "Usage limits and accounts") ---------- */
+// A machine signed in to a profile's account runs that profile's chats: limits, spares and fallback are the profile's, shared with every
+// computer on the account. Only a machine on an account no profile uses is tracked on its own (view.payKey "account:<email>").
+function remoteSetup(opts, { payKey = null } = {}) {
 	const t = setup(opts);
-	t.v.machine = 'lab-pc-1a2b3c';
+	t.v.machine = 'lab-pc-1a2b3c'; t.v.payKey = payKey;
 	t.mgr.remotes = new Map([['lab-pc-1a2b3c', { id: 'lab-pc-1a2b3c', label: 'Lab PC', online: true }]]);
-	t.v.live = t.proc('machine:lab-pc-1a2b3c');
+	t.v.live = t.proc(payKey || 'work');
 	const wakes = []; t.mgr.wakes = { waiting: () => [], cancel() {}, create: async (_id, w) => { wakes.push(w); return w; } };
 	return { ...t, wakes };
 }
 
-test('remote chat, Fable cap on its machine: Opus on the machine\'s same login; the profile here is untouched', async () => {
-	const t = remoteSetup({ spares: ['max2'] });
-	const old = t.v.live;
-	t.mgr.spares.note(old.payer, fableCap(Date.now()), old.model);
+test('remote chat on the work account: its limit is the work profile\'s, and a spare login carries it on as it would here', async () => {
+	const t = remoteSetup({ spares: ['max2'], key: false });
+	const old = t.v.live, now = Date.now();
+	t.mgr.spares.note(old.payer, { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.round(now / 1000) + 3600 }, old.model);
+	assert.ok(t.mgr.spares.limitedFor('work', FABLE) > 0, 'the work account is out, for every computer on it');
 	await t.mgr.failover(t.v, old);
-	assert.equal(t.meta.model, 'opus');
-	assert.match(t.notes[0], /Fable's own weekly cap on the Claude login on Lab PC is used up .* now runs on Opus on the same login/);
-	assert.equal(t.mgr.spares.limitedFor('work', FABLE), 0, 'the work profile here is not marked out');
-	assert.equal(t.v.pay, null, 'no spare pays for a remote chat');
+	assert.equal(old.slept, true);
+	assert.equal(t.v.pay?.login, 'spare:max2'); assert.equal(t.v.live.payer, 'spare:max2');
+	assert.match(t.notes[0], /The work login hit its usage limit\. Carrying on with the spare login "max2"/);
 	t.done();
 });
 
-test('remote chat, whole-login limit on its machine: no spare, no API key; a note and a wake at the reset', async () => {
-	const t = remoteSetup({ spares: ['max2'] });
+test('remote chat on an account no profile uses: no spare; another model, or a note and a wake at the reset', async () => {
+	const t = remoteSetup({ spares: ['max2'] }, { payKey: 'account:lab@example.com' });
 	const old = t.v.live, now = Date.now();
-	t.mgr.spares.note(old.payer, { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.round(now / 1000) + 3600 }, old.model);
+	t.mgr.spares.note(old.payer, fableCap(now), old.model);
 	await t.mgr.failover(t.v, old);
-	assert.equal(old.slept, false, 'the process is not replaced: nothing else could pay');
-	assert.equal(t.sent.length, 0); assert.equal(t.v.pay, undefined);
-	assert.match(t.notes[0], /The Claude login on Lab PC is out \(.*until .*\)\. Spare logins and API keys are not used on other machines\. build wakes this chat when it resets/);
-	assert.equal(t.wakes.length, 1); assert.match(t.wakes[0].message, /The Claude login on Lab PC's usage limit has reset/);
-	assert.equal(t.mgr.spares.limitedFor('work', FABLE), 0, 'the work profile here is not marked out');
-	assert.equal(t.mgr.payerStale(t.v), false, 'and its idle process is never "replaced" by a spare');
-	t.done();
+	assert.equal(t.meta.model, 'opus', 'a one-model cap: the fallback model on the same login');
+	assert.match(t.notes[0], /Fable's own weekly cap on the Claude login lab@example\.com on Lab PC is used up/);
+	const u = remoteSetup({ spares: ['max2'] }, { payKey: 'account:lab@example.com' }), o2 = u.v.live;
+	u.mgr.spares.note(o2.payer, { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.round(now / 1000) + 3600 }, o2.model);
+	await u.mgr.failover(u.v, o2);
+	assert.equal(o2.slept, false); assert.equal(u.sent.length, 0); assert.equal(u.v.pay, undefined);
+	assert.match(u.notes[0], /The Claude login lab@example\.com on Lab PC is out .*not one of build's profiles, so no spare login is used for it.*build wakes this chat when it resets/);
+	assert.equal(u.wakes.length, 1);
+	assert.equal(u.mgr.spares.limitedFor('work', FABLE), 0, 'the work profile is untouched');
+	assert.equal(u.mgr.payerStale(u.v), false);
+	t.done(); u.done();
 });

@@ -30,14 +30,15 @@ const OTHER = new Set(['SIGUSR1', 'SIGUSR2', 'SIGCONT', 'SIGSTOP', 'SIGTSTP', 'S
 const KEY = /^[0-9a-f]{32}$/;
 
 // Variables the server may not set for a process here: they describe the server's computer, not this one (runner/build-runner's
-// list, plus the credentials and config locations build never forwards to another machine).
+// list, plus config locations). CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY may come: build sends one only when a spare login pays for
+// the chat (app/lib/remote-machine.mjs payEnv), as it does for its own chats; it stays in that process's environment, never on disk.
 export const DENY = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'PWD', 'OLDPWD', 'HOSTNAME', 'SHLVL', '_', 'MAIL', 'container',
 	'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TZ', 'TERMINFO', 'TERMINFO_DIRS', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
 	'NODE_ENV', 'NODE_VERSION', 'YARN_VERSION', 'UV_THREADPOOL_SIZE', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE',
 	'GIT_EXEC_PATH', 'GIT_TEMPLATE_DIR', 'GIT_SSH_COMMAND', 'DBUS_SESSION_BUS_ADDRESS', 'DBUS_SYSTEM_BUS_ADDRESS', 'SSH_AUTH_SOCK',
 	'SSH_AGENT_PID', 'GPG_AGENT_INFO', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'INVOCATION_ID', 'JOURNAL_STREAM', 'SYSTEMD_EXEC_PID',
 	'MANAGERPID', 'NOTIFY_SOCKET', 'WATCHDOG_PID', 'WATCHDOG_USEC', 'CLAUDE_RUNNER', 'CLAUDE_BIN', 'BUILD_RUNNER_SOCKET', 'BUILD_CTL_SOCKET',
-	'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'BUILD_PROGRESS', 'USERPROFILE', 'APPDATA',
+	'CLAUDE_CONFIG_DIR', 'ANTHROPIC_AUTH_TOKEN', 'BUILD_PROGRESS', 'USERPROFILE', 'APPDATA',
 	'LOCALAPPDATA', 'PROGRAMDATA', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'HOMEDRIVE', 'HOMEPATH']);
 const DENY_PREFIX = ['LD_', 'DYLD_', 'PYTHON', 'LC_', 'XDG_', 'npm_', 'NPM_', 'COREPACK_', 'DOCKER_', 'BUN_', 'LISTEN_', 'GCONV_', 'MALLOC_'];
 const DENY_UP = new Set([...DENY].map((n) => n.toUpperCase())), PREFIX_UP = DENY_PREFIX.map((p) => p.toUpperCase());

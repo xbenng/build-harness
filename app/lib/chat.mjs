@@ -230,7 +230,7 @@ export class Live {
 		// progress bars (Ben, 2026-11-16): every command this session starts inherits the file build watches (see ChatManager.pollProgress)
 		const env = accountEnv(view.account), pfile = view.mgr.progressFile(view.id);
 		// who pays (lib/spares.mjs): the profile's own login, or a spare's token over the same config folder (same tools)
-		chatEnv(env, view.pay); this.payer = isRemote(view.machine) ? `machine:${view.machine}` : view.pay?.login || view.account; // a remote chat runs on its machine's own login: its limits are that machine's, never this profile's // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
+		chatEnv(env, view.pay); this.payer = isRemote(view.machine) && view.payKey ? view.payKey : view.pay?.login || view.account; // a remote chat is its machine's account's profile chat; an account no profile uses is tracked on its own (payKey) // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
 		this.local = isLocal(this.model) && startLocal(this, env, view); this.env = env; this.compact = startCompact(meta, this.mgr.compactPrefs, env); // compact: where this process compacts (lib/compaction.mjs, read once at start) // a local model: its own server, no Anthropic login (lib/local-llm.mjs). run_script's commands (lib/script.mjs) get the same env as Claude's own
 		try { mkdirSync(path.dirname(pfile), { recursive: true }); writeFileSync(pfile, ''); view.progOff = 0; view.bars = new Map(); env.BUILD_PROGRESS = pfile; env.PYTHONPATH = [path.join(HOME, '.local/lib/build'), env.PYTHONPATH].filter(Boolean).join(':'); if (!String(env.PATH || '').split(':').includes(path.join(HOME, '.local/bin'))) env.PATH = `${path.join(HOME, '.local/bin')}:${env.PATH || ''}`; } catch (e) { console.error('progress file', e.message); }
 		// the system prompt (lib/prompts.mjs): the segments of this kind of chat plus its own prompt, read now; promptStale() compares
@@ -263,7 +263,7 @@ export class Live {
 			canUseTool: (name, input, opts) => this.canUseTool(name, input, opts),
 			hooks: { PreToolUse: [{ hooks: [(input) => this.dangerHook(input)] }] },
 			// own systemd scope, outside build.service's memory cap (lib/scope.mjs; Ben, 2026-11-17)
-			spawnClaudeCodeProcess: this.mgr.machineOf(view).spawner(view.id, { host: onHost(view), hostCwd: resume ? view.hostCwd : undefined }), // undefined when off: the SDK's own spawn; host mode: per chat (lib/host-chat.mjs), a resume starts in the folder spelling its transcript has
+			spawnClaudeCodeProcess: this.mgr.machineOf(view).spawner(view.id, { host: onHost(view), hostCwd: resume ? view.hostCwd : undefined, pay: view.pay }), // undefined when off: the SDK's own spawn; host mode: per chat (lib/host-chat.mjs), a resume starts in the folder spelling its transcript has
 			stderr: (s) => { noteStderr(this, s); if (/error|fatal/i.test(s)) console.error(`[claude ${view.id.slice(0, 8)}]`, s.trim().slice(0, 400)); }
 		};
 		const self = this;
@@ -1111,7 +1111,7 @@ export class ChatManager {
 	// still loads, but Claude Code loads no claude.ai connectors and no claude.ai-synced skills (anthropic-skills:*)
 	// the model a chat's next process runs: its pick (newer than a process being replaced), else the live one's, else the last it ran
 	chatModel(v) { const meta = this.store.session(v.id) || {}; return meta.model || v.live?.model || meta.ran || null; }
-	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model) || isRemote(v.machine)) { v.pay = null; return; } // a remote chat runs on that machine's own login: build never sends it a token // a local chat uses no login at all (lib/local-llm.mjs)
+	choosePayer(v) { if (wantsLocal(this.store.session(v.id)?.model) || (isRemote(v.machine) && v.payKey)) { v.pay = null; return; } // a remote chat on an account no profile uses: no spare pays for it // a local chat uses no login at all (lib/local-llm.mjs)
 		const own = v.account, model = this.chatModel(v), pick = this.spares.choose(own, v.tried || undefined, { model }), was = v.pay?.login || own;
 		v.pay = pick.login === own ? null : pick;
 		if (!v.switching && pick.login !== was) {
@@ -1124,7 +1124,7 @@ export class ChatManager {
 	   per token; the next message goes to the own login, and a refusal there stops the chat with a note instead (2026-12-10). */
 	payerStale(v) {
 		const live = v.live;
-		if (!live || live.local || isRemote(v.machine) || busyWhy(live, { deep: true }) || v.queued.length) return false; // a remote chat has no spares to move to
+		if (!live || live.local || (isRemote(v.machine) && v.payKey) || busyWhy(live, { deep: true }) || v.queued.length) return false; // an unmatched remote account has no spares to move to
 		const want = this.spares.choose(v.account, v.tried || undefined, { model: live.model || this.chatModel(v), quiet: true });
 		return want.login !== live.payer && (!want.none || this.spares.kindOf(live.payer) === 'api');
 	}
@@ -1141,7 +1141,7 @@ export class ChatManager {
 	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.remotes?.get(v.machine) || new MissingMachine(v.machine); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
 
 	async wake(v, { resumeAt } = {}) {
-		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
+		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
 		// the previous process on this transcript must be gone first (see Live.sleep)
 		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT && !isRemote(v.machine)) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
 		const fresh = v.freshNext; v.freshNext = false; // fresh: the transcript was missing, this process starts a new session under the same id (lib/fresh-start.mjs)

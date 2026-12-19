@@ -25,7 +25,9 @@ export function initMachines({ openSheet, closeSheet }) {
 		// its Claude sign-in, asked of the machine after the row is drawn (a `claude auth status` there)
 		const loginLine = (m) => {
 			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : '');
-			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = !st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out'; if (st.known && !st.loggedIn) el.classList.add('bad'); }, () => { el.textContent = ''; });
+			// which of build's profiles that account is: its chats share that profile's usage limits, spare logins and fallback model
+			const prof = (st) => (!st.loggedIn || !st.email ? '' : st.profile ? ` · ${st.profile} profile` : ' · not one of build\u2019s profiles: its limits are tracked on their own, with no spare logins');
+			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); }, () => { el.textContent = ''; });
 			return el;
 		};
 		const row = (m) => h('div', { class: 'kv' },
