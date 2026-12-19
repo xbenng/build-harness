@@ -280,6 +280,41 @@ test('a chat found on a machine and touched here stays on that machine, offline,
 	} finally { await w.done(); }
 });
 
+test('a machine that is connected but does not answer is shown offline, its chats with it, and comes back when it answers; a running chat goes on', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const w = await world(), seen = [];
+	const { ChatManager } = await import('../lib/chat.mjs'); const { Store } = await import('../lib/store.mjs');
+	try {
+		const id = w.st.machine, cwd = '/home/lab/proj', folder = path.join(w.claudeDir, 'projects', '-home-lab-proj'); await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'from the lab', cwd) + botLine('a1', 'u1', 'hello', cwd));
+		const mgr = new ChatManager({ store: new Store(path.join(w.root, 'meta.json')), dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } }); mgr.paired = w.chat.paired;
+		assert.equal((await mgr.list({})).find((r) => r.id === SID).offline, false);
+		const p = w.m.spawner('chat', {})({ command: 'claude', args: [], cwd: w.work, env: {} }), out = lines(p); await once(p, 'spawn');
+		Object.assign(w.machines, { checkMs: 120, recheckMs: 150 }); w.m.slowMs = 60; w.machines.on('presence', (x) => seen.push(x.online));
+		const amux = w.loop.mux, real = amux.methods.get('cwd.check'); let held = true; const never = new Promise(() => {});
+		amux.handle('cwd.check', (a) => (held ? never : real(a))); // what a held file read looks like from here
+		w.m.call('cwd.check', { path: w.work }, { timeoutMs: 5000 }).catch(() => {});
+		await until(() => !w.m.online, 3000, 'shown offline'); assert.deepEqual(seen, [false]);
+		mgr.listCache = mgr.listing = null; const row = (await mgr.list({})).find((r) => r.id === SID); assert.equal(row.machine, id, 'not a chat on this computer'); assert.equal(row.offline, true);
+		p.stdin.write('still here\n'); await until(() => out.some((o) => o.echo === 'still here'), 3000, 'the running chat'); assert.equal(p.reconnects || 0, 0, 'over the same link'); assert.equal(w.loop.mux, amux);
+		await new Promise((r) => setTimeout(r, 500)); assert.equal(w.m.online, false, 'still offline while it does not answer');
+		held = false; await until(() => w.m.online, 3000, 'back'); assert.deepEqual(seen, [false, true]);
+		p.stdin.end(); await once(p, 'exit');
+	} finally { await w.done(); }
+});
+test('a link that went dead under a connected machine is made again; a slow answer alone changes nothing', async () => {
+	const w = await world(), seen = [];
+	try {
+		await w.m.call('cwd.check', { path: w.work }); // the link is made by the first call
+		Object.assign(w.machines, { checkMs: 150, recheckMs: 150 }); w.m.slowMs = 50; w.machines.on('presence', (x) => seen.push(x.online));
+		w.loop.mux.handle('slow', () => new Promise((r) => setTimeout(() => r('done'), 300)));
+		assert.equal(await w.m.call('slow', {}), 'done'); await new Promise((r) => setTimeout(r, 100)); assert.deepEqual(seen, [], 'it answered the check');
+		const old = w.loop.mux; old._serve = async () => {}; // takes every request, answers none
+		w.m.call('cwd.check', { path: w.work }, { timeoutMs: 400 }).catch(() => {});
+		await until(() => w.loop.mux && w.loop.mux !== old, 5000, 'a fresh link'); await until(() => w.m.online, 5000, 'online');
+		assert.equal((await w.m.call('cwd.check', { path: w.work })).dir, true);
+	} finally { await w.done(); }
+});
+
 /* ---------- milestone 5: surviving disconnects ---------- */
 function lines(p) {
 	const out = []; let buf = '';
