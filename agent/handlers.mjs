@@ -310,10 +310,14 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('desk.vnc', (stream, header) => pipeDesk(stream, () => desk.vncSocket(String(header?.id || 'screen')), 'no VNC server for this desktop: build shows screenshots'));
 	mux.onStream('desk.rdp', (stream) => pipeDesk(stream, () => desk.rdpSocket(), 'no Remote Desktop here'));
 	async function pipeDesk(stream, open, none) {
-		let up = null;
+		// held until the local connection is open: a channel stream drops data nobody listens for, and an RDP client speaks first
+		// (its opening request was lost while the port check ran, so some connects hung: "nothing answered", 2026-12-19)
+		const early = []; let up = null;
+		stream.on('data', (b) => (up ? up.write(b) : early.push(b)));
 		try { up = await open(); } catch (e) { stream.reset(e.message); return; }
 		if (!up) { stream.reset(none); return; }
-		up.on('data', (b) => stream.write(b)); stream.on('data', (b) => up.write(b)); // as build's streamSocket: the channel has no backpressure event
+		for (const b of early.splice(0)) up.write(b);
+		up.on('data', (b) => stream.write(b)); // as build's streamSocket: the channel has no backpressure event
 		const end = () => { try { up.destroy(); } catch {} try { stream.end(); } catch {} };
 		up.once('close', end); up.once('error', end); stream.once('end', end); stream.once('close', end);
 	}
