@@ -2338,11 +2338,9 @@ html[data-theme="obsidian"] .srow-wrap.past .under { opacity: 1; }
 /* the record of a batch: the questions side by side, the next one peeking */
 .qrecord.multi { display: flex; align-items: flex-start; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 6px; }
 .qrecord.multi > .qr { flex: 0 0 min(86%, 420px); scroll-snap-align: start; margin-bottom: 0; border: 1px solid var(--line); border-radius: var(--r-8); padding: 8px 12px; }
-/* phones (2026-11-19): bigger dots to tap, and an option's description on one line; a long press shows the rest (.full) */
+/* phones (2026-11-19): bigger dots to tap. An option's description wraps here too: it was cut to one line with a long press for the rest, which nobody finds (Thomas, 2026-12-19) */
 @media (pointer: coarse) {
 	.qdot { width: 30px; height: 32px; }
-	.qform .qopt { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-	.qform .qopt:not(.full) span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* Living marks (Ben, 2026-11-19; app.js "Living marks", lib/pulse.mjs): a working chat's mark carries an SVG of 56 px centred on it,

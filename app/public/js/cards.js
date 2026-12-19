@@ -82,22 +82,12 @@ function questionForm(ev, onSent) {
 	const isDone = (p) => !!(p.sel.size || p.other.trim());
 	const sendBtn = h('button', { class: 'btn go qsend', type: 'button', disabled: true, title: isMac() ? 'Send (⌘↵ or ⌃↵)' : 'Send (Ctrl+Enter)' }, multi ? 'Send answers' : 'Send answer');
 	let cur = Math.min(n - 1, Math.max(0, saved?.cur || 0));
-	const held = (b) => !!b._held; // a long press ended on it: the click its release makes is not a pick, however long it was held
 	const blocks = ev.questions.map((q, qi) => {
 		const opts = h('div', { class: 'qopts' });
 		(q.options || []).forEach((o, oi) => {
-			const b = h('button', { class: 'qopt', type: 'button', onclick: () => { if (held(b)) return; const p = picks[qi]; if (q.multiSelect) { p.sel.has(o.label) ? p.sel.delete(o.label) : p.sel.add(o.label); } else { p.sel.clear(); p.sel.add(o.label); p.other = ''; other.value = ''; } for (const x of opts.children) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); } },
+			const b = h('button', { class: 'qopt', type: 'button', onclick: () => { const p = picks[qi]; if (q.multiSelect) { p.sel.has(o.label) ? p.sel.delete(o.label) : p.sel.add(o.label); } else { p.sel.clear(); p.sel.add(o.label); p.other = ''; other.value = ''; } for (const x of opts.children) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); } },
 				h('b', null, fine && oi < 9 ? h('i', { class: 'qkey', 'aria-hidden': 'true' }, String(oi + 1)) : null, o.label), o.description ? h('span', null, o.description) : null);
 			b.dataset.l = o.label; opts.append(b);
-			// on a phone the description is one line; a long press shows all of it, and is not a pick (Ben, 2026-11-19)
-			if (!fine && o.description) {
-				let t = null, x0 = 0, y0 = 0;
-				const stop = () => { clearTimeout(t); t = null; };
-				b.addEventListener('touchstart', (e) => { const p = e.touches[0]; x0 = p.clientX; y0 = p.clientY; stop(); b._held = false; t = setTimeout(() => { t = null; b._held = true; b.classList.toggle('full'); }, 450); }, { passive: true });
-				b.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (Math.hypot(p.clientX - x0, p.clientY - y0) > 8) stop(); }, { passive: true });
-				b.addEventListener('touchend', () => { stop(); if (b._held) setTimeout(() => { b._held = false; }, 500); }, { passive: true }); b.addEventListener('touchcancel', stop, { passive: true });
-				b.addEventListener('contextmenu', (e) => e.preventDefault());
-			}
 		});
 		const other = h('input', { class: 'qother', type: 'text', placeholder: 'Something else', autocomplete: 'off', oninput: () => { const p = picks[qi]; p.other = other.value; if (other.value && !q.multiSelect) { p.sel.clear(); for (const x of opts.children) x.classList.remove('on'); } ready(); } });
 		// Sean, 2026-09-30: every answer can carry a note. One tap opens it, so a batch of questions stays short.
@@ -273,7 +263,7 @@ function questionForm(ev, onSent) {
 	// a pick in a single-choice question slides on to the next question (by mouse and touch too: that is the carousel); only the
 	// keyboard's focus follows to the Send button after the last one
 	root.addEventListener('click', (e) => {
-		const o = e.target.closest?.('.qopt'); if (!o || held(o)) return;
+		const o = e.target.closest?.('.qopt'); if (!o) return;
 		const qi = blocks.indexOf(o.closest('.qblock')); if (qi < 0 || ev.questions[qi]?.multiSelect) return;
 		if (e.detail === 0) nextQuestion();
 		else if (multi) { const after = picks.findIndex((p, i) => i > qi && !isDone(p)), any = picks.findIndex((p) => !isDone(p)); const to = after >= 0 ? after : any; clearTimeout(slideT); if (to >= 0 && to !== qi) slideT = setTimeout(() => { if (cur === qi) go(to); }, 260); }
