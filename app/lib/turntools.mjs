@@ -1,14 +1,16 @@
 // A chat's own turn tools on build's in-process MCP server (lib/script.mjs scriptServer), next to the wake and question tools:
 //   update_plan   a live checklist the page shows as a card at the top of the turn (js/turn-cards.js), updated in place
 //   wrap_up       the turn's recap as a card of its own, apart from the working text, with an optional question and reply buttons
+//   hand_off      a new chat that carries on this one's work from a written summary (lib/handoff.mjs)
 //   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note here when its state or checks
 //                 change, until it is merged or closed (lib/pr-watch.mjs)
 // Borrowed from the Claude desktop app's update_plan / wrap_up / PR linking (Thomas, 2026-12-19). Always allowed (TURN_TOOLS): they
-// only touch this chat. The page draws the first two from the tool call itself, so a reload shows the same cards.
+// only touch this chat (hand_off starts one with the same permission mode). The page draws the first two from the tool call itself, so a reload shows the same cards.
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { handOff, handResult } from './handoff.mjs';
 
-export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr'];
+export const TURN_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__watch_pr', 'mcp__build__hand_off'];
 const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
 const STATUS = ['pending', 'in_progress', 'completed'];
 const ITEMS_MAX = 30, ITEM_MAX = 300;
@@ -53,6 +55,14 @@ export function turnTools(live) {
 			const n = Array.isArray(actions) ? Math.min(actions.length, 3) : 0;
 			return text(`Shown as this turn's recap${n ? ` with ${n} reply button${n === 1 ? '' : 's'}` : ''}. End your turn now.`);
 		}, { alwaysLoad: true }),
+		tool('hand_off', `Hand this chat's work to a NEW chat that starts clean and carries on from your summary; this chat gets a card linking to it. Use it when the user asks to hand off, when the work should move to another machine or project, or when this chat is so long that a fresh start with a good summary beats compaction. Never for a separate side task. The new chat knows ONLY the summary, so write it for someone who has seen nothing. It works in this chat's folder, machine and account unless you say otherwise; uncommitted files do not travel to another machine, so commit and push first. After it returns, end your turn: the new chat owns the work.`, {
+			summary: z.string().describe('The whole handoff: the goal, what is done, what is left, key files, branches and commands, decisions and constraints (what the user said they want or do not want), open questions'),
+			title: z.string().optional().describe("The new chat's title (default: this chat's)"),
+			project: z.string().optional().describe("Another project, as in the picker (default: this chat's folder)"),
+			machine: z.string().optional().describe('Another computer by name, or "local" for the one build runs on (default: this chat\'s); without project, the project of the same name there'),
+			account: z.string().optional().describe("Another profile (default: this chat's)"),
+			model: z.string().optional().describe('A model for the new chat, or "default" (default: the one picked for this chat)')
+		}, async (a) => { try { return text(handResult(await handOff(live, a))); } catch (e) { return text(`Not handed off: ${e.message || e}`, true); } }, { alwaysLoad: true }),
 		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and puts a note in this chat. One pull request per chat; stop: true unlinks it.`, {
 			url: z.string().optional().describe('The pull request URL, e.g. https://github.com/owner/repo/pull/12'),
 			stop: z.boolean().optional().describe('Stop watching and remove the chip')

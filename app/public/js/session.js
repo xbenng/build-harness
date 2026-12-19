@@ -2,7 +2,7 @@
 // the jump anchor, suggestions, openSession, branches, seen and stop. Moved verbatim out of app.js (wave 3): `R` and `stuck` are reached
 // as `app.R` and `app.stuck`; what a later init returns comes in as a wrapper (so do checkVersion and lockedOut, from js/shell.js).
 import { $, h, api, ago, toast, fail, userRe, fitHeight } from '/js/core.js';
-import { headPill, onApi, usd } from '/js/apicost.js'; import { prChip } from '/js/turn-cards.js';
+import { headPill, onApi, usd } from '/js/apicost.js'; import { prChip, handChip } from '/js/turn-cards.js';
 import { noteMark, headIdent, headFolder, folderColor } from '/js/marks.js';
 import { tagPair, foreignTag } from '/js/row-parts.js'; import { ctxGauge, ctxTok, ctxFor } from '/js/activity.js';
 import { bareModel, shortModel as shortModelOf, headLabel } from '/js/model-label.js'; import { icon } from '/js/icons.js'; import { headWake } from '/js/wake-marks.js';
@@ -268,7 +268,7 @@ function setStatus(st) {
 	$('sub').replaceChildren(where, h('span', { class: 's1' }),
 		h('span', { class: 's2', title: '' }, hm.text, // title '': the context card replaces the title box's tooltip here
 			pct != null ? h('span', { class: `ctx h-${g.level}`, role: 'img', style: `--p:${Math.min(100, pct)}${g.color ? `;color:${g.color}` : ''}`, 'aria-label': g.words }) : null, pct >= 60 ? h('span', { class: 'ctxn', style: g.color ? `color:${g.color}` : null }, ctxTok(st.context.used)) : null, // a ring, not the words (Ben, 2026-12-01); its tokens beside it from 60 % of the auto-compact point (2026-12-13)
-			headPill(st, S.api), prChip(st.pr))); // prChip: a pull request linked to the chat (js/turn-cards.js). headPill: a spare login or API key paying; in API usage mode what the chat has cost (js/apicost.js)
+			headPill(st, S.api), prChip(st.pr), handChip(st.handedFrom))); // handChip: the chat this one carries on (lib/handoff.mjs). prChip: a pull request linked to the chat (js/turn-cards.js). headPill: a spare login or API key paying; in API usage mode what the chat has cost (js/apicost.js)
 	$('titlebox').title = `${$('meta').textContent}. Model and chat settings`;
 	// phones: the same line as a chip inside the message box (the line under it is hidden there), model + context only
 	const chip = $('mchip'); chip.textContent = [hm.text, pct != null ? `${pct}%` : null].filter(Boolean).join(' · ');

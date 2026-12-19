@@ -8,11 +8,12 @@
 // The checklist folds (Ben, 2026-12-19: "task list card should be collapsible"): its title is a button with the fold chevron the
 // sidebar's folds use; folded, the card is one line, "3 of 7 done · now: <step>". One fold state per device (localStorage
 // `turnplan-folded`), for every checklist: a tap on one folds or opens them all, the docked one and those in the transcript.
-import { h, api, fail } from '/js/core.js';
+import { h, api, fail, goHash } from '/js/core.js';
 import { foldChev } from '/js/fold-motion.js';
 
-export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up'];
+export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__hand_off'];
 const PLAN = /<plan>([\s\S]*?)<\/plan>/;
+const UUID = /^[0-9a-f-]{36}$/i, HAND = /<handoff>([\s\S]*?)<\/handoff>/;
 const MARK = { completed: '✓', in_progress: '▸', pending: '○' };
 const FOLD_KEY = 'turnplan-folded';
 const folded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch { return false; } };
@@ -38,6 +39,7 @@ function merge(prev, { intro, items } = {}) {
 // being drawn is happening now (not a reload's replay); dock(): the #planbar element
 export function initTurnCards({ append, S, live = () => true, dock = () => document.getElementById('planbar') }) {
 	let plan = null; // this turn's checklist: { el, spot (its place in the log), docked, ids, p }
+	const hands = new Map(); // a hand_off call's id -> its card, until its result says which chat it went to
 	let last = null; // this turn's recap card, moved to the turn's end when it ends
 	const settle = () => { // into its place in the transcript; the recap to the end of the turn
 		if (last) { if (last.isConnected) append(last); last = null; }
@@ -77,6 +79,13 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 			} }, label))) : null);
 		return card;
 	};
+	// where the work went, with a button that opens it (the page offers; it never moves by itself)
+	const handed = (el, ev) => {
+		let to = null; try { to = ev.isError ? null : JSON.parse(HAND.exec(ev.text || '')?.[1] || 'null'); } catch { /* a cut result */ }
+		if (!UUID.test(to?.id || '')) { el.replaceChildren(h('div', { class: 'ct' }, 'Not handed off'), h('p', null, String(ev.text || '').replace(/^Not handed off: /, ''))); return; }
+		el.replaceChildren(h('div', { class: 'ct' }, 'Handed off'), h('p', null, 'This work carries on in ', h('b', null, to.title || 'a new chat'), '.'),
+			h('div', { class: 'row' }, h('a', { class: 'btn sm go', href: `#/s/${to.id}` }, 'Open the new chat')));
+	};
 	return {
 		// a tool_use block: true when it was one of these (drawn here, not as a step)
 		use(b) {
@@ -92,10 +101,12 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 				return true;
 			}
 			if (b.name === 'mcp__build__wrap_up') { last = append(recap(b.input)); return true; }
+			if (b.name === 'mcp__build__hand_off') { const el = h('div', { class: 'card handoff', role: 'status' }, h('div', { class: 'ct' }, 'Handing off…')); hands.set(b.id, el); append(el); return true; }
 			return false;
 		},
-		// a tool_result event: true when it answered a checklist call (its <plan> is what the list became)
+		// a tool_result event: true when it answered a checklist call (its <plan> is what the list became) or a hand-off
 		result(ev) {
+			const hand = hands.get(ev.id); if (hand) { hands.delete(ev.id); handed(hand, ev); return true; }
 			if (!plan?.ids.has(ev.id)) return false;
 			const m = !ev.isError && PLAN.exec(ev.text || '');
 			if (m) { try { plan.p = JSON.parse(m[1]); paint(); } catch { /* an older or cut result: the input's list stays */ } }
@@ -106,10 +117,15 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		// the turn ended (its result): the checklist settles into the transcript
 		settle,
 		// another chat opens (the log is emptied): nothing of this one stays docked
-		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; },
+		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; hands.clear(); },
 	};
 }
 
+// the chat header's link back to the chat whose work this one carries on (lib/handoff.mjs; st.handedFrom)
+export function handChip(from) {
+	if (!UUID.test(from?.id || '')) return null;
+	return h('a', { class: 'tag handtag', href: `#/s/${from.id}`, title: `Continued from “${from.title || 'another chat'}”`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); goHash(`#/s/${from.id}`); } }, `Continued from ${from.title || 'another chat'}`);
+}
 // the chat header's chip for a pull request linked to the chat (lib/pr-watch.mjs; st.pr): its number, state and checks, a link to it
 const CHECKS = { passing: '✓ checks', failing: '✗ checks', running: '⋯ checks' };
 export function prChip(pr) {

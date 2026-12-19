@@ -159,7 +159,7 @@ export class View {
 		const live = this.live;
 		return {
 			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label, ...(this.mgr.machineOf(this).foreignAccount ? { foreignAccount: this.mgr.machineOf(this).foreignAccount } : {}) } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
-			state: live ? live.state() : 'asleep', ...(meta.pr ? { pr: meta.pr } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs)
+			state: live ? live.state() : 'asleep', ...(meta.pr ? { pr: meta.pr } : {}), ...(meta.handedFrom ? { handedFrom: meta.handedFrom } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs); handedFrom: the chat whose work it carries on (lib/handoff.mjs)
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)
 			tasks: live ? live.taskList() : [],
