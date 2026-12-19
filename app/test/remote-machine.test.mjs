@@ -204,6 +204,12 @@ test('the chat list shows a machine\'s chats from the ends of their transcripts,
 		calls.length = 0;
 		rows = await w.chat.paired.rows('personal');
 		assert.deepEqual(calls, ['sessions.files', 'session.ends']);
+		// bookkeeping appended to an idle chat (no message) does not move it: its time is its last real message, not the file's
+		const msgTime = rows[0].lastModified;
+		await new Promise((r) => setTimeout(r, 30));
+		await fsp.appendFile(path.join(folder, `${SID}.jsonl`), line({ type: 'cost-state', sessionId: SID, timestamp: new Date(Date.now() + 60_000).toISOString() }));
+		rows = await w.chat.paired.rows('personal');
+		assert.equal(rows[0].lastModified, msgTime);
 		w.loop.stop();
 		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
 		rows = await w.chat.paired.rows('personal');

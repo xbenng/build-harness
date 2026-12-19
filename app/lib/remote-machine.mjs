@@ -19,6 +19,7 @@ import zlib from 'node:zlib';
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import { SessionIndex } from './session-index.mjs';
 import { claudeArgs } from './runner.mjs';
+import { lastMessageAt } from './transcripts.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
 import { remoteTermCommand } from './remote-term.mjs';
 import { ClaudeLogin } from './login.mjs';
@@ -243,8 +244,9 @@ export class RemoteMachine {
 		this.auth = null; this.profile = null; this.profileOf = profileOf; this.authGen = 0; this.asking = null; // whoami(): its Claude account and the profile here that uses it
 		this.index = new SessionIndex({
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
-			list: async () => (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
-				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...f.rel.split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel })),
+			list: async () => { const files = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
+				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...f.rel.split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel }));
+				this.listFiles = new Map(files.map((f) => [f.id, f.file])); return files; }, // id -> its copy, for rows()' message times
 			prepare: async (_a, todo) => {
 				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
 					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
@@ -260,7 +262,10 @@ export class RemoteMachine {
 		if (!this.online) return off();
 		try {
 			const rows = await this.index.rows(account, (fn) => this.inAccount(account, fn, this.listRoot));
-			this.lastRows = rows.map((r) => ({ ...r, machine: this.id, account: this.profile || account })); // listed under the profile its account is
+			// a row's time is its last real message, read from the copy of the transcript's end (lib/transcripts.mjs lastMessageAt, as for a
+			// local chat), not the file's time: Claude Code appends bookkeeping lines to idle chats that would move them up Recent
+			const msgAt = (r) => { const f = this.listFiles?.get(r.sessionId); return (f && lastMessageAt(f)) || r.lastModified; };
+			this.lastRows = rows.map((r) => ({ ...r, lastModified: msgAt(r), machine: this.id, account: this.profile || account })); // listed under the profile its account is
 			return this.lastRows;
 		} catch { return off(); }
 	}
