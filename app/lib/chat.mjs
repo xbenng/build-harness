@@ -40,7 +40,7 @@ import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_RE
 import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs';
 import { askDeclineText, askDoneEv, askAnswerText, answersText, secretCard } from './asks.mjs';
 import * as RH from './restart-hold.mjs';
-import { UNSENT } from './restart-hold.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
+import { UNSENT } from './restart-hold.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
 import { PUBLIC_ORIGIN, USER_NAME, USER_S, cap, reEsc } from './site.mjs';
 import { HueBag, markOf } from './marks.mjs'; export { cleanMark, markOf } from './marks.mjs';
 export { askDeclineText, askDoneEv, askAnswerText, answersText };
@@ -1062,7 +1062,7 @@ export class ChatManager {
 			// in meta.json, so an evicted view or a restart shows (and resumes from) the rewound state.
 			const cutAt = this.store.session(v.id)?.resumeAt;
 			if (cutAt) { const i = msgs.findIndex((m) => m.uuid === cutAt); if (i >= 0) msgs = msgs.slice(0, i + 1); }
-			for (const m of msgs) for (const ev of normalize(m, v, { live: false })) {
+			for (const m of await withEarlier(this, v, msgs)) for (const ev of normalize(m, v, { live: false })) { // withEarlier: the SDK gives only the chain since the last compaction; what came before, from the transcript (lib/pre-compact.mjs)
 				v.emit(ev);
 				// a script's inner calls are not in the transcript: they come from its side file (lib/script.mjs)
 				if (ev.t === 'assistant' && !ev.parent) for (const b of ev.blocks) if (b.type === 'tool_use' && b.name === SCRIPT_TOOL) for (const s of scriptSteps(this.dataDir, v.id, b.id)) v.emit(s);

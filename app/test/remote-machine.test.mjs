@@ -649,3 +649,30 @@ test('machine desktops: a virtual desktop on a Linux machine starts, is listed, 
 		rec = null;
 	} finally { if (rec) { await drv.kill(rec).catch(() => {}); await drv.gone(rec).catch(() => {}); } await w.done(); await fsp.rm(dir, { recursive: true, force: true }); }
 });
+
+test('a compacted chat on a paired machine shows what came before its compaction too (lib/pre-compact.mjs reads build\'s copy)', async () => {
+	const w = await world();
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const { Store } = await import('../lib/store.mjs');
+	try {
+		const cwd = '/home/lab/proj', folder = path.join(w.claudeDir, 'projects', '-home-lab-proj');
+		await fsp.mkdir(folder, { recursive: true });
+		const L = (o) => JSON.stringify({ sessionId: SID, cwd, timestamp: new Date().toISOString(), isSidechain: false, ...o });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), [
+			L({ type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content: 'before the compaction' } }),
+			L({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { role: 'assistant', model: 'x', content: [{ type: 'text', text: 'old answer' }] } }),
+			L({ type: 'system', subtype: 'compact_boundary', uuid: 'b1', parentUuid: null, logicalParentUuid: 'a1', compactMetadata: { trigger: 'auto', preTokens: 1 } }),
+			L({ type: 'user', uuid: 's1', parentUuid: 'b1', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } }),
+			L({ type: 'user', uuid: 'u2', parentUuid: 's1', message: { role: 'user', content: 'after the compaction' } }),
+		].join('\n') + '\n');
+		const store = new Store(path.join(w.root, 'meta.json'));
+		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
+		mgr.paired = w.chat.paired;
+		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
+		const v = await mgr.view(SID);
+		const said = v.events.filter((e) => e.t === 'user').map((e) => e.text);
+		assert.ok(said.includes('before the compaction'), `the earlier message is shown (got ${JSON.stringify(said)})`);
+		assert.ok(said.includes('after the compaction'));
+		assert.ok(said.indexOf('before the compaction') < said.indexOf('after the compaction'), 'in order');
+	} finally { await w.done(); }
+});
