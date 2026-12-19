@@ -15,6 +15,7 @@ async function copy(text) {
 	try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Select the text and copy it.'); }
 }
 
+const MAC_NODE = '~/.local/share/build-agent/node/bin/node'; // the agent's own Node (agent/install.sh)
 // S: the page state (app.js; a module, so not a global): the profiles for "Machine for new chats"
 export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaultAccount: '' } }) {
 	// the section in App Settings; st = GET /api/machines, again() repaints the whole sheet
@@ -31,6 +32,11 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); }, () => { el.textContent = ''; });
 			return el;
 		};
+		// macOS permissions (agent/install.sh says the same): a prompt nobody answers holds whatever asked
+		const macHint = () => h('details', { class: 'mach-mac' }, h('summary', null, 'Mac permissions'),
+			h('p', null, 'macOS asks on the Mac’s own screen before build may open Desktop, Documents, Downloads, iCloud Drive or a network volume, and the request waits until someone answers. “Don’t Allow” keeps them closed and answers at once.'),
+			h('p', null, 'To let chats there use them: System Settings → Privacy & Security → Full Disk Access → + → ⌘⇧G → ', h('code', null, MAC_NODE), ', then run ', h('code', null, 'launchctl kickstart -k gui/$(id -u)/dev.build.agent'), '. It lets the agent and every chat on that Mac read all files, Mail and Messages included.'),
+			h('p', null, 'For its desktop: allow Screen Recording and Accessibility for the same program, and turn on Screen Sharing for a smooth live view.'));
 		const row = (m) => h('div', { class: 'kv' },
 			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
 				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m)),
@@ -43,7 +49,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			h('div', { class: 'sub mb-3' }, 'Other computers build can run chats on, through build-agent and your relay. A chat there uses that computer’s files, tools and Claude login; build only shows it.'),
 			!st.connected ? h('div', { class: 'sub mb-3 mach-warn', role: 'status' }, `Not connected to the relay ${st.relay}${st.error ? ` (${st.error})` : ''}. If it is new, add this server to it: `,
 				h('code', { class: 'mach-cmd' }, st.addOwner), ' ', h('button', { class: 'btn sm', type: 'button', onclick: () => copy(st.addOwner) }, 'Copy')) : null,
-			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'),
+			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'), st.machines.some((m) => /^darwin/.test(m.platform || '')) ? macHint() : null,
 			h('div', { class: 'row mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine')),
 			st.machines.length ? newMachinePref(st) : null,
 			h('div', { class: 'sub mt-2' }, `This server’s key: ${st.fingerprint}. A machine shows it when it pairs: they should match.`));
