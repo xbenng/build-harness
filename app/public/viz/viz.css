@@ -225,4 +225,4 @@ body.lite .char .aura { animation: none; }
 @media (min-width: 900px) { #vmenu { display: none; } }
 body.bg #top, body.bg #lanes, body.bg #legend, body.bg #panel, body.bg #tip, body.bg #zoomout, body.bg #empty { display: none !important; }
 body.bg #stage { margin: 0; }
-body.bg { background: var(--bg); }
+html:has(body.bg), body.bg { background: transparent; } /* behind a chat the page's own colour and shade show through: in Safari with the page zoomed, the frame's content filled only part of it and its own dark background ended in a hard edge (2026-12-19) */
