@@ -21,8 +21,11 @@ import { readTail, taskSummary } from '../lib/task-summary.mjs';
 async function createRemote(chat, b, res) {
 	const m = chat.paired?.get(String(b.machine));
 	if (!m) throw new HttpError(404, 'no such machine');
-	const cwd = String(b.cwd ?? '').trim();
-	if (!cwd) throw new HttpError(400, 'a folder on that machine is needed');
+	let cwd = String(b.cwd ?? '').trim();
+	const home = !cwd || cwd === '~' || /^~[\\/]/.test(cwd) ? await chat.machineProjects?.home(m.id) : null; // no folder: its home; ~/x: in its home
+	if (!cwd) cwd = home || '';
+	else if (home && cwd.startsWith('~')) cwd = home + cwd.slice(1);
+	if (!cwd) throw new HttpError(409, `${m.label} is offline, and build does not know its home folder yet: give a full path`);
 	try { await m.checkCwd(cwd); } catch (e) { throw new HttpError(e.status || 503, e.message); }
 	const v = await chat.create({ cwd, account: b.account || DEFAULT_ACCOUNT, machine: m.id });
 	return json(res, 201, { id: v.id, status: v.status(), machine: m.id });
@@ -52,6 +55,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// no cwd: the profile's default folder for new chats, or Home when it has none or it is gone (lib/default-folder.mjs; 2026-12-03)
 			const b = await body(req);
 			if (!ACCOUNTS.some((a) => a.name === (b.account || DEFAULT_ACCOUNT))) throw new HttpError(400, 'unknown account');
+			if (b.machine === 'default') b.machine = chat.newMachineFor ? await chat.newMachineFor(b.account || DEFAULT_ACCOUNT) : 'local'; // the machine this profile's new chats start on (Settings)
 			if (b.machine && b.machine !== 'local') return createRemote(chat, b, res); // a paired machine's folder: checked there, never resolved here
 			if (!String(b.cwd ?? '').trim() && defaults) b.cwd = (await defaults.resolve(b.account || DEFAULT_ACCOUNT)).cwd;
 			const dest = await moveFolder(b.cwd, { ...moveRoots, create: b.create === true });

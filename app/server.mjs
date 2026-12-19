@@ -9,7 +9,7 @@
 // not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted } from './lib/restart-wakes.mjs';
-import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs';
+import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs';
 import http from 'node:http';
 import { promises as fs, mkdirSync, existsSync, readdirSync, statSync, readFileSync, realpathSync, unlinkSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -473,13 +473,13 @@ async function prefsPut(b) {
 		// default, kept as an explicit choice); without it, the older one-for-all value, which profiles with no pick of their own still follow
 		if (b.account != null) { if (!ACCOUNTS.some((a) => a.name === b.account)) throw new HttpError(400, 'unknown account'); P.newModels[b.account] = m; ev.newModels = P.newModels; }
 		else { P.newModel = ev.newModel = m; chat.newModel = m || null; } }
-	cardDraftPut(P, b, ev, at); powerRatePut(P, b, ev); if (prefsCompact(P, b, ev)) chat.compactPrefs = P.compact; if (b.newFolder != null) await defaults.put(P, b, ev); // the folder new chats with no project start in, per profile (Ben, 2026-12-03; lib/default-folder.mjs): '' = Home; prefsCompact: the one auto-compact default (lib/compaction.mjs)
+	cardDraftPut(P, b, ev, at); powerRatePut(P, b, ev); if (prefsCompact(P, b, ev)) chat.compactPrefs = P.compact; if (b.newFolder != null) await defaults.put(P, b, ev); putNewMachine(P, b, ev, { accounts: ACCOUNTS, machineIds: () => chat.machineProjects?.ids() || [] }); // the folder new chats with no project start in, per profile (Ben, 2026-12-03; lib/default-folder.mjs): '' = Home; prefsCompact: the one auto-compact default (lib/compaction.mjs)
 	// a colour per profile (Ben, 2026-11-17: "allow for selecting color by profile"): its tag on chats and its filter chip; '' = the accent
 	if (b.acctColor && typeof b.acctColor === 'object') { const { account, color } = b.acctColor;
 		if (!ACCOUNTS.some((a) => a.name === account)) throw new HttpError(400, 'unknown account');
 		if (typeof color !== 'string' || (color && !/^#[0-9a-f]{6}$/i.test(color))) throw new HttpError(400, 'color must be #rrggbb or empty');
 		P.acctColors ||= {}; if (color) P.acctColors[account] = color.toLowerCase(); else delete P.acctColors[account]; ev.acctColors = P.acctColors; }
-	if (!ev.accent && !ev.draft && ev.working == null && ev.newModel == null && !ev.newModels && !ev.acctColors && ev.restartHold == null && ev.hideScratch == null && ev.showJobs == null && ev.showTunnel == null && !ev.pinnedProjects && ev.followDefault == null && ev.powerRate == null && ev.minutesModel == null && ev.keepAudio == null && ev.keepVoiceAudio == null && ev.meetingInsights == null && !ev.newFolders && !ev.card && !ev.compact) throw new HttpError(400, 'nothing to save');
+	if (!ev.accent && !ev.draft && ev.working == null && ev.newModel == null && !ev.newModels && !ev.acctColors && ev.restartHold == null && ev.hideScratch == null && ev.showJobs == null && ev.showTunnel == null && !ev.pinnedProjects && ev.followDefault == null && ev.powerRate == null && ev.minutesModel == null && ev.keepAudio == null && ev.keepVoiceAudio == null && ev.meetingInsights == null && !ev.newFolders && !ev.newMachines && !ev.card && !ev.compact) throw new HttpError(400, 'nothing to save');
 	prefsWrite = prefsWrite.then(async () => { const tmp = PREFS_FILE + '.tmp'; await fs.writeFile(tmp, JSON.stringify(P), { mode: 0o600 }); await fs.rename(tmp, PREFS_FILE); }).catch((e) => console.error('prefs write failed:', e.message));
 	chat.feed.send(ev);
 	return { ok: true, at: ev.card?.at || at };
@@ -508,8 +508,8 @@ const ROUTES = new Routes([
 	...modelsRoutes({ chat }),
 	...meRoutes({ auth }),
 	...usageRoutes({ chat, DEFAULT_ACCOUNT }),
-	...projectsRoutes({ projects, root: PROJECTS, home: HOME, defaults, nested: nestedProjects }),
-	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired }),
+	...projectsRoutes({ projects, root: PROJECTS, home: HOME, defaults, nested: nestedProjects, paired: () => chat.machineProjects && { machines: chat.machineProjects.machines(), projects: chat.machineProjects.list(), newMachines: Object.fromEntries(ACCOUNTS.map((a) => [a.name, null])), newMachineFor: chat.newMachineFor } }),
+	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects }),
 	...restartRoutes({ chat, restartSelf }), ...updatesRoutes({ updates }),
 	...shareRoutes({ setShareEnabled: (on) => shares.setEnabled(on), shareInfo, chat }), ...shareItemRoutes({ items: () => SHI, chat, HOME, DATA, FILE_ROOTS, FILE_RULES, base: () => SHARE_BASE, isOn: () => shares.enabled }), ...shareUploadRoutes({ chat, board, defaults, DATA, HOME, PROJECTS, SCRATCH, ACCOUNTS, DEFAULT_ACCOUNT, UUID }), // phone share: lib/share-upload.mjs
 	...outboxRoutes({ DATA, chat, UUID }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)
@@ -622,7 +622,7 @@ appLinkInit(DATA);
 // Local control socket (tools/build-mcp.mjs): see docs/features/build-control-and-concierge.md "Driving build from a session". A unix socket in a 0700 runtime
 // dir, mode 0600, is the credential: only processes running as this user can open it, so it is treated like a local caller
 // that is allowed past the passkey lock (even with LOCK_LOCAL=1). It never carries Face ID approvals or passkey management.
-const CTL_WHO = { ip: 'ctl-socket', ok: true, local: true, ctl: true }; const door = openDoor((req, res) => handle(req, res), ctlTcp(), { http, who: CTL_WHO }); const mesh = wireMachines({ DATA, chat, inAccount, handle: (req, res) => handle(req, res), http, who: CTL_WHO, profiles: () => Promise.all(ACCOUNTS.map(async (a) => ({ name: a.name, email: (await loginFor(a.name).status()).email }))) }); // mesh: remote machines (lib/machines-wire.mjs) // the same handler and rules (`ctl: 'never'`, no /api/auth/, no browsers) on TCP with a per-chat token: Windows host mode only
+const CTL_WHO = { ip: 'ctl-socket', ok: true, local: true, ctl: true }; const door = openDoor((req, res) => handle(req, res), ctlTcp(), { http, who: CTL_WHO }); const mesh = wireMachines({ DATA, chat, inAccount, prefs: () => prefsLoad(), handle: (req, res) => handle(req, res), http, who: CTL_WHO, profiles: () => Promise.all(ACCOUNTS.map(async (a) => ({ name: a.name, email: (await loginFor(a.name).status()).email }))) }); // mesh: remote machines (lib/machines-wire.mjs) // the same handler and rules (`ctl: 'never'`, no /api/auth/, no browsers) on TCP with a per-chat token: Windows host mode only
 // the two Shortcut paths: a valid bearer is mandatory for every caller that is not a process on this box (architecture review, 2026-11-25)
 const handle = (req, res) => {
 	const deny = (status, msg) => { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', ...(req.socket.server === remoteServer ? { connection: 'close' } : {}) }); res.end(msg); }; // a refusal on the remote port ends its connection

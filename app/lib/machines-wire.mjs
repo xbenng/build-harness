@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { Duplex } from 'node:stream';
 import { machinesConfig } from './config.mjs';
+import { MachineProjects, newMachineFor } from './machine-projects.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
 import { openDoor } from './ctl-tokens.mjs';
@@ -27,7 +28,7 @@ export function streamSocket(s) {
 	return sock;
 }
 
-export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, profiles }) { // env: tests only (unset = lib/config.mjs reads the real one)
+export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, profiles, prefs = async () => ({}) }) { // env: tests only (unset = lib/config.mjs reads the real one)
 	const cfg = machinesConfig(env, DATA);
 	if (!cfg.relay) return { machines: null, door: { gate: () => null }, ready: Promise.resolve() };
 	const machines = new Machines({ relay: cfg.relay, dir: cfg.dir, agentUrl: cfg.agentUrl });
@@ -36,6 +37,9 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	const remotes = chat.paired = new RemoteMachines({ machines, cacheRoot: path.join(cfg.dir, 'cache'), inAccount, profiles }); // profiles(): [{ name, email }], to match machines' accounts
 	machines.onMux = (mux, id) => { mux.onStream('ctl', (s) => door.server.emit('connection', streamSocket(s))); remotes.get(id)?.onLink(mux); };
 	machines.on('presence', () => chat.pingFeed?.());
+	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
+	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });
+	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
 	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message));
 	return { machines, door, ready };
 }

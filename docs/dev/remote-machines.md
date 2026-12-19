@@ -169,6 +169,23 @@ personal one). So build tracks limits per account, through its profiles:
   it, and when it runs out the chat moves to the fallback model (a one-model cap) or stops with a note and a wake at the reset
   (lib/failover.mjs machineLimit). Signing that machine in to a profile's account (milestone 9) gives it the profile's spares.
 
+## Choosing a machine
+
+Every way of starting a chat can put it on a paired machine (`lib/machine-projects.mjs`):
+
+- **Projects per machine.** Each machine lists its own projects: its home, the folders under its projects folders (the agent's
+  `projects.list`: `BUILD_AGENT_PROJECTS`, else whichever of `~/projects`, `~/src`, `~/code`, `~/dev`, `~/repos`, … exist) and the
+  folders of its recent chats. build keeps the last list per machine, so an offline machine still shows its projects (marked
+  offline). `GET /api/projects` returns them as `machineProjects` (each with `machine`), with `machines` and `newMachines`.
+- **Default machine per profile.** Settings → "Machine for new chats" (prefs `newMachines { <account>: id }`; none = this computer).
+  New chat starts on it; `POST /api/sessions { machine: "default" }` resolves it on the server. A new chat on a machine with no folder
+  starts in that machine's home; `~/x` is taken in its home. Folders typed in New chat complete on the machine (`folders.complete`).
+- **The concierge and the task board** pick the machine like the project: the dispatcher sees each project's machine and each recent
+  chat's machine, and chooses the project's machine, else the machine of recent chats on the same topic, else the profile's default.
+  A machine the concierge names (`send` with `machine`) wins. A chat on another machine is never reused for the thought.
+- **Voice** "new chat in X" also finds "X on <machine>"; with no folder named it starts in Home on the profile's default machine.
+- `/new` and forks stay on the chat's machine.
+
 ## Windows agents
 
 In scope from milestone 1; the agent's tests run on all three platforms. What differs:

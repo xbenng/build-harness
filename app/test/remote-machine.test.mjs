@@ -437,3 +437,44 @@ test('a spare login paying for a remote chat reaches its process; the server\'s 
 		assert.equal((await run({}, { CLAUDE_CODE_OAUTH_TOKEN: 'server-own', ANTHROPIC_API_KEY: 'server-key' })).oauth, null);
 	} finally { await w.done(); }
 });
+
+test('each machine lists its own projects: home, its projects folders, its chats\' folders; folders complete on the machine', async () => {
+	const w = await world();
+	const was = process.env.BUILD_AGENT_PROJECTS;
+	try {
+		const projs = path.join(w.root, 'projs');
+		for (const d of ['beta', 'alpha', '.hidden']) await fsp.mkdir(path.join(projs, d), { recursive: true });
+		process.env.BUILD_AGENT_PROJECTS = projs; // the agent runs in this process
+		const mp = w.chat.machineProjects, id = w.st.machine;
+		assert.deepEqual(mp.machines().map((m) => [m.id, m.name, m.online]), [[id, 'Lab PC', true]]);
+		await mp.refresh(id);
+		w.m.lastRows = [{ cwd: '/srv/older', lastModified: 1 }, { cwd: '/srv/newest', lastModified: 2 }];
+		const list = mp.list();
+		assert.deepEqual(list.map((p) => [p.name, p.path, p.machine, p.machineName]), [
+			['Home', os.homedir(), id, 'Lab PC'], ['alpha', path.join(projs, 'alpha'), id, 'Lab PC'], ['beta', path.join(projs, 'beta'), id, 'Lab PC'],
+			['newest', '/srv/newest', id, 'Lab PC'], ['older', '/srv/older', id, 'Lab PC']]);
+		assert.equal(await mp.home(id), os.homedir());
+		assert.deepEqual((await mp.complete(id, path.join(projs, 'al'))).map((f) => f.path), [path.join(projs, 'alpha')]);
+		assert.deepEqual((await mp.complete(id, projs + path.sep)).map((f) => f.name), ['alpha', 'beta'], 'hidden folders only when typed');
+		assert.deepEqual(await mp.complete(id, 'relative/path'), []);
+		assert.equal(mp.resolve('lab pc').id, id); assert.equal(mp.resolve('Lab').id, id); assert.equal(mp.resolve('local'), null); assert.equal(mp.resolve('nowhere'), undefined);
+		assert.equal(await w.chat.newMachineFor('personal'), 'local', 'no pick: this server');
+		// offline: what it had, marked offline, and nothing is asked of it
+		w.loop.stop(); await until(() => !w.machines.online.has(id), 5000, 'offline');
+		assert.ok(mp.list().every((p) => p.offline) && mp.list().some((p) => p.name === 'alpha'));
+	} finally { if (was == null) delete process.env.BUILD_AGENT_PROJECTS; else process.env.BUILD_AGENT_PROJECTS = was; await w.done(); }
+});
+
+test('the machine a profile\'s new chats start on: saved per profile, only a paired machine, "local" when it is gone', async () => {
+	const { putNewMachine, newMachineFor } = await import('../lib/machine-projects.mjs');
+	const P = {}, ev = {}, accounts = [{ name: 'personal' }, { name: 'work' }], ids = () => ['lab-pc-1a2b3c'];
+	assert.equal(putNewMachine(P, {}, ev, { accounts, machineIds: ids }), false);
+	assert.throws(() => putNewMachine(P, { newMachine: { account: 'nope', machine: 'local' } }, ev, { accounts, machineIds: ids }), /unknown account/);
+	assert.throws(() => putNewMachine(P, { newMachine: { account: 'work', machine: 'other' } }, ev, { accounts, machineIds: ids }), /paired machine/);
+	putNewMachine(P, { newMachine: { account: 'work', machine: 'lab-pc-1a2b3c' } }, ev, { accounts, machineIds: ids });
+	assert.deepEqual(ev.newMachines, { work: 'lab-pc-1a2b3c' });
+	assert.equal(newMachineFor(P, 'work', ids), 'lab-pc-1a2b3c'); assert.equal(newMachineFor(P, 'personal', ids), 'local');
+	assert.equal(newMachineFor(P, 'work', () => []), 'local', 'a removed machine: back to this server');
+	putNewMachine(P, { newMachine: { account: 'work', machine: 'local' } }, ev, { accounts, machineIds: ids });
+	assert.deepEqual(P.newMachines, {});
+});

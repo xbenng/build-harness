@@ -33,7 +33,7 @@ import fs from 'node:fs/promises';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path'; import { cardAnswer } from './concierge.mjs'; import { TITLE_RULES } from './autoname.mjs'; import { shortOf, shortFromText } from './shorttitle.mjs';
 import { projectFor, folderName } from './default-folder.mjs';
-import { searchFor, mergeFound, guessPrior, handOff } from './board-route.mjs'; // the router's search stage (Ben, 2026-12-11)
+import { searchFor, mergeFound, guessPrior, handOff } from './board-route.mjs'; import { machineCatalog, machinesLine, askedMachine, pickedMachine, settleMachine, checkOnMachine } from './board-machines.mjs'; // the router's search stage (Ben, 2026-12-11)
 import { ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, maxWorking } from './chat.mjs';
 
 // AUTO_MS: cancel window before an auto dispatch. 0 (the default since Ben, 2026-11-16: "no wait time") starts it at once.
@@ -258,7 +258,7 @@ export function reuseBlock(r, want) {
 	if (r.origin !== 'build') return 'it was not started in build';
 	if (r.archived) return 'it is archived';
 	if (r.convo || r.meeting) return 'it is in conversation or meeting mode';
-	if (r.account && want.account && r.account !== want.account) return `it is on the ${r.account} account`;
+	if (r.account && want.account && r.account !== want.account) return `it is on the ${r.account} account`; if ((r.machine || 'local') !== (want.machine || 'local')) return r.machineName ? `it runs on ${r.machineName}` : 'it runs on another machine';
 	const home = want.home && path.resolve(want.home);
 	// Home is his whole home folder: only a chat in exactly Home counts as Home; elsewhere a worktree or subfolder of the project counts
 	const same = home && (path.resolve(r.cwd || '/') === home || path.resolve(want.cwd || '/') === home) ? path.resolve(r.cwd || '/') === path.resolve(want.cwd || '/') : inside(r.cwd, want.cwd);
@@ -286,7 +286,7 @@ export function triageRules(text, { projects }) {
 	const named = projects.filter((p) => p.name !== 'Home' && p.name !== 'Scratch');
 	// the folder's own name (or its first word) first, then an alias from the projects file; a longer path wins a tie (the subfolder, not its parent)
 	const proj = [...named].sort((a, b) => b.path.length - a.path.length).find((p) => says(p.name.split('/').pop()) || says(p.name.split('/').pop().split(/[-_]/)[0]) || (p.aliases || []).some(says)) || null;
-	const base = { title: clip(text, 80), short: shortFromText(text), account: proj?.account || DEFAULT_ACCOUNT, project: proj?.path || null, target: 'new', brief: text, question: null };
+	const base = { title: clip(text, 80), short: shortFromText(text), account: proj?.account || DEFAULT_ACCOUNT, project: proj?.path || null, projectMachine: proj?.machine || null, machine: proj ? proj.machine || 'local' : null, target: 'new', brief: text, question: null };
 	if (!proj && !ASKS.test(text.trim()) && text.trim().split(/\s+/).length < 3) return { ...base, reason: 'Too little to go on: its chat asks you first.', question: 'Which project is this for, and what exactly should happen?' };
 	return { ...base, reason: proj ? `It names ${proj.name}: a new chat there.` : 'No project named: a new chat in your home folder.' };
 }
@@ -298,6 +298,7 @@ You are shown their projects and their most recent chats, newest first, whatever
 Fields:
 - "title": a short card title, at most 8 words, no trailing period.\n- "short": a second, much shorter title for the chat in a sidebar row: ${TITLE_RULES}.
 - "account": the chosen project's "account", unless they named another.
+- "machine": only when Machines are listed: the computer it runs on. The chosen project's "machine" (none = "this computer"); with no project, the machine named in the thought, else the machine of the recent chats on the same topic, else null (their default machine for that account).
 - "project": the "path" of the best matching project from the list, or null for their home folder (the usual place for work that belongs to no project). Match on the folder name, its "about" line, its "aliases" (other names they use for it) and the recent chats; prefer a subfolder entry over its parent when both fit.
 - "target": "new", "concierge" (only when "Concierge available" is yes: the thought is not work for a chat but something to answer in conversation, such as a question about how other chats or work are going, a quick fact needing no files or tools, or something to remember, "remember that …"), or the "id" of ONE listed chat with "canTake": true when the thought is on THAT chat's topic, judged from its summary: more on the same subject or piece of work, a follow-up, correction or next step, or a question about what it did or found. Use "new" when the thought is a separate piece of work that would stand on its own (even in the same project or on a nearby subject), when nothing in it ties it to that chat's topic (a bare "fix", "do it", "check this"), and for any chat in another project or account, or one that is "working" or "waiting for ${USER_NAME}". Never assume something failed or is unfinished unless its summary or last reply says so. "Search guess" is the search's own best on-topic chat for this thought (chats marked "foundBySearch" were found by that search, older ones too; one with no summary yet shows "matched", the passage the search matched, so judge it by that): when it is a "continue" and that chat's summary shows the thought is on its topic, choose it, unless the thought is separate work; when it is "new", it says which chat was ruled out and why.
 - "relevance": only with a chat "target": "high" if you are sure the thought is on that chat's topic, else "low" (a low one gets a new chat).
@@ -391,7 +392,7 @@ export class Board {
 	// Digest items may also carry `title`, `link` (http(s) only: the email, thread or page it came from) and `key`, a stable id
 	// for the thing itself (a mail thread id): a key the board has ever seen is skipped, so a sweep that runs again, or picks up a
 	// card he already removed, adds nothing ({skipped: true}).
-	async add({ text, source = 'thought', account, context, from, title, link, key, model, effort }) {
+	async add({ text, source = 'thought', account, context, from, title, link, key, model, effort, machine }) {
 		await this.load();
 		text = String(text || '').trim().slice(0, 4000); if (!text) throw Object.assign(new Error('nothing to add'), { status: 400 });
 		source = String(source).slice(0, 20);
@@ -404,7 +405,7 @@ export class Board {
 		const isDef = (x) => /^default$/i.test(String(x).trim()), given = (x) => x !== undefined && x !== null && x !== '';
 		if (given(model)) { const m = pickModel(model, this.modelRows()); if (!m && !isDef(model)) throw Object.assign(new Error(`unknown model "${clip(model, 40)}" (one of: ${this.modelRows().map((r) => r.value).filter((x) => x !== 'default').join(', ') || 'opus, sonnet, haiku, fable'})`), { status: 400 }); Object.assign(c, { model: m, modelSet: true }); }
 		if (given(effort)) { const e = isDef(effort) ? null : pickEffort(effort, c.model, this.modelRows()); if (!e && !isDef(effort)) { const r = c.model && this.modelRows().find((x) => x.value === c.model), lv = r ? (r.noEffort ? [] : r.efforts || []) : EFFORTS; throw Object.assign(new Error(lv.length ? `effort "${clip(effort, 20)}" is not one of ${lv.join(', ')}${r ? ' (for ' + c.model + ')' : ''}` : `${c.model} has no effort levels`), { status: 400 }); } Object.assign(c, { effort: e, effortSet: true }); }
-		if (key) { c.key = key; seen.push(key); if (seen.length > 3000) seen.splice(0, seen.length - 3000); }
+		Object.assign(c, askedMachine(this.chat, machine)); if (key) { c.key = key; seen.push(key); if (seen.length > 3000) seen.splice(0, seen.length - 3000); }
 		this.data.cards.unshift(c);
 		// a digest item is not sorted or started: it waits, with its context, until he makes it a task
 		if (c.source !== 'thought') { c.state = 'digest'; this.save(); return this.out(c); }
@@ -417,13 +418,13 @@ export class Board {
 	   `hint` is an account name (pins the account) or anything else (a project or chat name, added to the thought as a hint).
 	   Returns where it went: started (chat id, title, project, new or existing), or why it did not (needs_ok: risky, needs_answer:
 	   unclear, waiting: no free slot, failed). */
-	async submit({ text, hint, account, model, effort, from = 'concierge' }) {
+	async submit({ text, hint, account, model, effort, machine, from = 'concierge' }) {
 		await this.load();
 		if (account && !ACCOUNTS.some((a) => a.name === account)) throw Object.assign(new Error(`unknown account "${clip(String(account), 30)}" (one of: ${ACCOUNTS.map((a) => a.name).join(', ')})`), { status: 400 }); const acct = account || (ACCOUNTS.some((a) => a.name === hint) ? hint : null); // send's own account (2026-12-11), else a hint that names one
 		const body = String(text || '').trim();
 		if (!body) throw Object.assign(new Error('nothing to dispatch'), { status: 400 });
 		const full = hint && !ACCOUNTS.some((a) => a.name === hint) ? `${body}\n(Hint from the concierge: ${clip(String(hint), 80)})` : body;
-		const c0 = await this.add({ text: full, account: acct, from, model, effort });
+		const c0 = await this.add({ text: full, account: acct, from, model, effort, machine });
 		const c = this.data.cards.find((x) => x.id === c0.id);
 		await this.sorting.get(c.id);
 		if (this.dispatching.has(c.id)) await new Promise((r) => { const t = setInterval(() => { if (!this.dispatching.has(c.id)) { clearInterval(t); r(); } }, 100); });
@@ -475,7 +476,7 @@ export class Board {
 		const row = (name, p) => { const i = info[name] || {}; return { name, path: p, about: i.about || '', aliases: Array.isArray(i.aliases) ? i.aliases.map(String).slice(0, 12) : [], account: has(i.account) ? i.account : accountHint(p, has) || DEFAULT_ACCOUNT, auto: i.auto !== false, merge: i.merge !== false, ship: typeof i.ship === 'string' ? this.shipText(name, i.ship) : i.ship === true, hide: i.hide === true }; };
 		const out = this.projects().map((p) => row(p.name, p.path));
 		if (this.root) for (const key of Object.keys(info)) { if (!key.includes('/') || key.includes('..') || key.startsWith('/')) continue; const p = path.join(this.root, key); if (this.isDir(p)) out.push(row(key, p)); }
-		return out.filter((p) => !p.hide);
+		return [...out, ...machineCatalog(this.chat, DEFAULT_ACCOUNT)].filter((p) => !p.hide);
 	}
 	async candidates(found = null) {
 		const live = (r) => { const m = this.chat.store.session(r.id) || {}; return { ...r, board: m.board || null, archived: Boolean(m.archived) }; };
@@ -491,7 +492,7 @@ export class Board {
 		const card = r.board ? this.data?.cards.find((c) => c.id === r.board) : (this.data?.cards || []).find((c) => c.session === r.id);
 		const s = this.loadSums()[r.id], state = r.state === 'running' || r.queued ? 'working' : r.state === 'requires_action' || r.asks ? `waiting for ${USER_NAME}` : 'idle';
 		const canTake = r.origin === 'build' && !r.convo && !r.meeting && !r.archived && !r.concierge;
-		return { id: r.id, title: clip(r.title, 60), project: r.project || 'Home', account: r.account, state, canTake,
+		return { id: r.id, title: clip(r.title, 60), project: r.project || 'Home', ...(r.machineName ? { machine: r.machineName } : {}), account: r.account, state, canTake,
 			lastActive: ago(Date.now() - (r.last || 0)), ...(s?.text ? { summary: s.last >= r.last ? s.text : `${s.text}\n(written before its latest messages)` } : {}), ...(r.preview ? { lastReply: clip(r.preview, 160) } : {}),
 			...(card ? { boardTask: clip(card.title, 60), boardState: card.col } : {}), ...(r.archived ? { archived: true } : {}), ...(r.found ? { foundBySearch: true, ...(r.matched && !s?.text ? { matched: r.matched } : {}) } : {}) }; // matched: the search's snippet, for an older chat with no summary yet
 	}
@@ -544,19 +545,18 @@ export class Board {
 		setTimeout(run, 20_000).unref(); setInterval(run, SUM_MS).unref();
 	}
 	async triage(text, hint, asked = [], cands = [], { rules = false, guess = null, concierge = false } = {}) {
-		const cat = this.catalog(), projects = cat.map(({ name, path: p, about, aliases, account }) => ({ name, path: p, ...(about ? { about } : {}), ...(aliases.length ? { aliases } : {}), account }));
-		const fill = (o) => { const pr = cat.find((p) => p.path === o.project) || cat.find((p) => p.name === 'Home'); return { ...o, projectName: o.project ? pr?.name || path.basename(o.project) : 'Home', auto: pr ? pr.auto : true, ship: Boolean(pr?.ship) }; };
+		const cat = this.catalog(), projects = cat.filter((p) => !p.offline).map(({ name, path: p, about, aliases, account, machineName }) => ({ name, path: p, ...(machineName ? { machine: machineName } : {}), ...(about ? { about } : {}), ...(aliases.length ? { aliases } : {}), account }));
+		const fill = (o) => { const pr = cat.find((p) => p.path === o.project && (p.machine || null) === (o.projectMachine || null)) || cat.find((p) => p.path === o.project) || cat.find((p) => p.name === 'Home' && !p.machine); return { ...o, projectName: o.project ? pr?.name || path.basename(o.project) : 'Home', auto: pr ? pr.auto : true, ship: Boolean(pr?.ship) }; };
 		if (rules || process.env.BOARD_TRIAGE === 'rules') return fill({ ...triageRules(text, { projects: cat }), by: 'rules' });
 		const chats = cands.map((r) => this.candOut(r));
-		const prompt = `Accounts: ${ACCOUNTS.map((a) => a.name).join(', ')} (default ${DEFAULT_ACCOUNT}).\nModels: ${JSON.stringify(this.modelRows().filter((r) => r.value !== 'default' && !r.local && !/^claude-/.test(r.value)).map((r) => ({ value: r.value, name: r.name, about: r.description })))}\nProjects: ${JSON.stringify(projects)}\nRecent chats: ${JSON.stringify(chats)}\nSearch guess: ${JSON.stringify(guessPrior(guess))}\nConcierge available: ${concierge ? 'yes' : 'no'}\n${hint ? `They already said this belongs to the "${hint}" account.\n` : ''}${asked.length ? `You already asked them about this thought, and they answered (their answers are also appended to the thought in brackets). Do not ask the same thing again; ${asked.length >= MAX_ASKS ? 'do not ask any more questions ("question": null): decide with what you have.' : 'ask again only if something different is still missing.'}\n${asked.map((x) => `- Asked: ${JSON.stringify(x.q)} They answered: ${JSON.stringify(x.a)}`).join('\n')}\n` : ''}\nThe thought:\n"""\n${text}\n"""`;
+		const prompt = `Accounts: ${ACCOUNTS.map((a) => a.name).join(', ')} (default ${DEFAULT_ACCOUNT}).\nModels: ${JSON.stringify(this.modelRows().filter((r) => r.value !== 'default' && !r.local && !/^claude-/.test(r.value)).map((r) => ({ value: r.value, name: r.name, about: r.description })))}\n${machinesLine(this.chat)}Projects: ${JSON.stringify(projects)}\nRecent chats: ${JSON.stringify(chats)}\nSearch guess: ${JSON.stringify(guessPrior(guess))}\nConcierge available: ${concierge ? 'yes' : 'no'}\n${hint ? `They already said this belongs to the "${hint}" account.\n` : ''}${asked.length ? `You already asked them about this thought, and they answered (their answers are also appended to the thought in brackets). Do not ask the same thing again; ${asked.length >= MAX_ASKS ? 'do not ask any more questions ("question": null): decide with what you have.' : 'ask again only if something different is still missing.'}\n${asked.map((x) => `- Asked: ${JSON.stringify(x.q)} They answered: ${JSON.stringify(x.a)}`).join('\n')}\n` : ''}\nThe thought:\n"""\n${text}\n"""`;
 		try {
 			const q = query({ prompt, options: { cwd: this.dir, env: accountEnv(DEFAULT_ACCOUNT), model: process.env.BOARD_MODEL || 'haiku', allowedTools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: SYS, permissionMode: 'default', mcpServers: {}, strictMcpConfig: true, spawnClaudeCodeProcess: runnerSpawner() } }); // no MCP (MCP review, 2026-11-28)
 			let said = '';
 			const run = (async () => { for await (const m of q) if (m.type === 'result') said = m.result || ''; })();
 			await Promise.race([run, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), 45_000))]).finally(() => { try { q.close?.(); } catch {} });
-			const j = JSON.parse(said.slice(said.indexOf('{'), said.lastIndexOf('}') + 1));
-			const proj = projects.find((p) => p.path === j.project) || null;
-			const out = { title: clip(j.title || text, 80), short: shortOf(j.short, j.title || text), account: proj?.account || (ACCOUNTS.some((a) => a.name === j.account) ? j.account : DEFAULT_ACCOUNT), project: proj?.path || null,
+			const j = JSON.parse(said.slice(said.indexOf('{'), said.lastIndexOf('}') + 1)); const { proj, pm } = pickedMachine(this.chat, j, projects, cat);
+			const out = { title: clip(j.title || text, 80), short: shortOf(j.short, j.title || text), account: proj?.account || (ACCOUNTS.some((a) => a.name === j.account) ? j.account : DEFAULT_ACCOUNT), project: proj?.path || null, projectMachine: proj ? (pm === 'local' ? null : pm) : null, machine: pm,
 				target: concierge && j.target === 'concierge' ? 'concierge' : j.relevance === 'high' && chats.some((s) => s.id === j.target && s.canTake) ? j.target : 'new', brief: String(j.brief || text).slice(0, 6000), reason: clip(j.reason || '', 200), question: j.question && j.question !== 'null' ? clip(j.question, 300) : null, by: 'model' };
 			const rows = this.modelRows().filter((r) => !r.local); out.model = pickModel(j.model, rows); out.effort = pickEffort(j.effort, out.model, rows); // no local rows: those are Ben's pick in the picker only (2026-12-05)
 			return fill(out);
@@ -569,7 +569,7 @@ export class Board {
 		const ruled = rules || process.env.BOARD_TRIAGE === 'rules', found = ruled ? null : await searchFor(this.finder, c.text, c.acctSet ? c.account : null), cands = ruled ? [] : await this.candidates(found).catch(() => []);
 		const p = await this.triage(c.text, c.acctSet ? c.account : null, asked, cands, { rules, guess: found?.guess || null, concierge: Boolean(this.toConcierge) && !c.from && c.source === 'thought' });
 		if (!this.data.cards.includes(c)) return; if (p.target === 'concierge') return handOff(this, c, p); // a question for the Concierge, not work for a chat (only his own thoughts: never a chat's send or the Concierge's own)
-		if (c.acctSet && c.account) p.account = c.account;
+		if (c.acctSet && c.account) p.account = c.account; await settleMachine(this.chat, c, p); // and which computer it runs on (lib/board-machines.mjs)
 		const base = p.project || (this.defaults ? (await this.defaults.resolve(p.account)).cwd : this.home()); if (!p.project) p.projectName = folderName(base, this.catalog(), this.home()); // no project: the profile's default folder, checked (Home without one or when gone)
 		this.pickFor(c, p);
 		// nothing holds it before it has a chat: what would have held it goes to the chat as a guard (guardNote()), which asks him there
@@ -579,7 +579,7 @@ export class Board {
 		// a model or effort chosen for this card explicitly (the concierge, a POST) can only be honoured by a new chat
 		if (p.target && p.target !== 'new' && p.asked) { p.reason = `${p.reason ? p.reason + ' ' : ''}A new chat, so it runs on the model asked for.`.trim(); p.target = 'new'; }
 		if (p.target && p.target !== 'new') {
-			const r = cands.find((x) => x.id === p.target), why = this.mayNot(r) || reuseBlock(r, { cwd: base, account: p.account, home: this.home() });
+			const r = cands.find((x) => x.id === p.target), why = this.mayNot(r) || reuseBlock(r, { cwd: base, account: p.account, home: this.home(), machine: p.machine });
 			if (why) { p.reason = `${p.reason ? p.reason + ' ' : ''}Not in the chat "${clip(r?.title || 'that chat', 40)}": ${why}.`.trim(); p.target = 'new'; }
 			else p.targetTitle = r.title;
 		}
@@ -622,13 +622,13 @@ export class Board {
 	facts(v) {
 		const m = this.chat.store.session(v.id) || {}, l = v.live;
 		return { cwd: v.cwd, account: v.account, state: l ? l.state() : 'asleep', queued: v.queued?.length || 0, starting: Boolean(v.starting), bg: l ? (l.bgTasks?.length || 0) + [...(l.tasks?.values?.() || [])].filter((x) => x.background).length : 0,
-			origin: m.origin || 'terminal', archived: Boolean(m.archived), concierge: Boolean(m.concierge), convo: Boolean(m.convo), meeting: Boolean(m.meeting) };
+			origin: m.origin || 'terminal', archived: Boolean(m.archived), concierge: Boolean(m.concierge), convo: Boolean(m.convo), meeting: Boolean(m.meeting), machine: v.machine || 'local' };
 	}
 	// a test instance may only run inside its scratch folder: it must never wake one of his real chats
 	mayNot(r) { return r && this.chat.mayRun && !this.chat.mayRun(r.cwd) ? 'this instance may not run there' : null; }
 	home() { return this.projects().find((x) => x.name === 'Home')?.path; }
 	base(account) { return this.defaults?.peek(account) || this.home(); } // no project: the profile's default folder (Home without one or when gone); no wait (card text), dispatchNow() resolves
-	where(p) { const mdl = [this.modelName(p.model), p.effort ? `${p.effort} effort` : null].filter(Boolean).join(', '); return p.target && p.target !== 'new' ? `Open chat "${clip(p.targetTitle || 'that chat', 40)}" · queued as its next message${mdl ? ' (keeps its own model)' : ''}` : `New chat in ${p.projectName || (p.project ? path.basename(p.project) : folderName(this.base(p.account), this.catalog(), this.home()))} · ${p.account}${mdl ? ' · ' + mdl : ''}`; }
+	where(p) { const mdl = [this.modelName(p.model), p.effort ? `${p.effort} effort` : null].filter(Boolean).join(', '); return p.target && p.target !== 'new' ? `Open chat "${clip(p.targetTitle || 'that chat', 40)}" · queued as its next message${mdl ? ' (keeps its own model)' : ''}` : `New chat in ${p.projectName || (p.project ? path.basename(p.project) : folderName(this.base(p.account), this.catalog(), this.home()))}${p.machineName ? ` on ${p.machineName}` : ''} · ${p.account}${mdl ? ' · ' + mdl : ''}`; }
 	waitNote() { return (this.chat.restartBlocks ?? this.chat.restartHeld)?.call(this.chat) ? 'Waiting: build restarts for an update once the running work finishes. It starts by itself after that.' : `Waiting for a free slot: ${this.chat.working()} chats are working and build is set to run ${maxWorking()} at once (App Settings). It starts by itself when one finishes.`; }
 	full() { return this.chat.working() + this.dispatching.size >= maxWorking() || Boolean((this.chat.restartBlocks ?? this.chat.restartHeld)?.call(this.chat)); } // a deploy waiting to restart counts as full: a new chat would only sit parked // one limit for everything: App Settings, "Chats working at once"
 	// a card whose thought holds a risky phrase of his (or an old card the model called risky): a Go ahead on it approves that step
@@ -657,14 +657,14 @@ export class Board {
 		// an open chat: his own pick is never second-guessed; the dispatcher's is checked again now (it may have got busy since)
 		if (p.target && p.target !== 'new') {
 			v = await this.chat.view(p.target).catch(() => null);
-			const why = p.pickedBy === 'ben' ? (v ? null : 'that chat is not there any more') : this.mayNot(v) || reuseBlock(v && this.facts(v), { cwd: base, account: p.account, home });
+			const why = p.pickedBy === 'ben' ? (v ? null : 'that chat is not there any more') : this.mayNot(v) || reuseBlock(v && this.facts(v), { cwd: base, account: p.account, home, machine: p.machine });
 			if (why) { v = null; p.reason = `${p.reason ? p.reason + ' ' : ''}Started a new chat instead of "${clip(p.targetTitle || 'that chat', 40)}": ${why}.`.trim(); p.target = 'new'; p.where = this.where(p); }
 		}
 		if (v) await this.chat.message(v, { text: `${p.brief}\n\n${guard}${FOLLOW_UP}\n\n${rules}`, when: 'after' });
 		else {
 			let cwd = base;
-			if (this.chat.mayRun && !this.chat.mayRun(cwd)) cwd = this.projects().find((x) => x.name === 'Scratch')?.path || cwd; // a test instance may only run inside its scratch folder
-			v = await this.chat.create({ cwd, account: p.account }); created = true;
+			const remote = p.machine && p.machine !== 'local'; if (!remote && this.chat.mayRun && !this.chat.mayRun(cwd)) cwd = this.projects().find((x) => x.name === 'Scratch')?.path || cwd; // a test instance may only run inside its scratch folder
+			if (remote) await checkOnMachine(this.chat, p, cwd); v = await this.chat.create({ cwd, account: p.account, ...(remote ? { machine: p.machine } : {}) }); created = true;
 			if (!p.project) { p.projectName = folderName(cwd, this.catalog(), home); p.where = this.where(p); }
 			this.chat.store.upsertSession(v.id, { title: shortOf(p.short, c.title), titleByUser: true, titleAuto: true, board: c.id, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}) });
 			await this.chat.message(v, { text: `${p.brief}\n\n${guard}${rules}` });

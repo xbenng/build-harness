@@ -6,7 +6,7 @@ const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const asHttp = (e) => (e instanceof HttpError ? e : new HttpError(e.status || 500, e.message));
 
 // machines(): the Machines instance, or null when the feature is off (MESH_RELAY empty)
-export function machinesRoutes({ machines, remotes = () => null }) {
+export function machinesRoutes({ machines, remotes = () => null, projects = () => null }) {
 	const on = () => { const m = machines(); if (!m) throw new HttpError(404, 'Remote machines are off. Set MESH_RELAY to a build-relay to use them.'); return m; };
 	return [
 		['GET', '/api/machines', async ({ res }) => {
@@ -17,6 +17,11 @@ export function machinesRoutes({ machines, remotes = () => null }) {
 			const b = await body(req);
 			try { return json(res, 201, await on().startPairing({ name: typeof b.name === 'string' ? b.name.slice(0, 200) : '' })); } catch (e) { throw asHttp(e); }
 		}, { ctl: 'never' }],
+		// folders on a machine completing a typed path, for New chat's folder box (lib/machine-projects.mjs complete())
+		['GET', '/api/machines/:id/folders', async ({ res, params, url }) => {
+			const p = projects(); if (!p || !remotes()?.get(params.id)) throw new HttpError(404, 'no such machine');
+			return json(res, 200, await p.complete(params.id, url.searchParams.get('q') || ''));
+		}, { where: { id: ID } }],
 		// signing a machine in to Claude (lib/remote-machine.mjs login(); the same steps as Settings → Claude account for this server)
 		['GET', '/api/machines/:id/login', async ({ res, params }) => {
 			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');

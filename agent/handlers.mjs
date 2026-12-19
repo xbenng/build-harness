@@ -3,6 +3,9 @@
 // Calls (all paths are this machine's; nothing here runs a program except claude-proc.mjs):
 //   info                            who this machine is
 //   cwd.check {path}                { dir }: is it a folder (a chat cannot start in one that is gone)
+//   projects.list                   { home, roots, dirs: [{ name, path }] }: the folders under this machine's projects folders, for New chat
+//                                   and the concierge (BUILD_AGENT_PROJECTS, path-list separated; else the usual ones that exist: ~/projects…)
+//   folders.complete {q}            [{ path }]: folders completing a typed path (absolute or ~), for New chat's folder box
 //   session.find {id}               { rel, size, mtimeMs } of the session's transcript under projects/, or null
 //   sessions.files                  [{ rel, size, mtimeMs }]: every transcript, for build's chat list
 //   session.ends {rels}             [{ rel, size, head, tail }]: the first and last ENDS bytes of each (gzip, base64), all the list needs
@@ -89,6 +92,31 @@ function ctlBridge(log) {
 	return bridge.ready;
 }
 
+// Where this machine keeps its projects: BUILD_AGENT_PROJECTS, else each of the usual folders that exists in home.
+const USUAL_PROJECTS = ['projects', 'Projects', 'src', 'code', 'dev', 'Developer', 'repos', 'git', 'source/repos', 'Documents/GitHub'];
+export async function projectRoots(env = process.env, home = os.homedir()) {
+	const set = String(env.BUILD_AGENT_PROJECTS || '').split(path.delimiter).filter((p) => path.isAbsolute(p));
+	const cands = set.length ? set : USUAL_PROJECTS.map((d) => path.join(home, d));
+	const out = [];
+	for (const c of cands) { const real = await fsp.realpath(c).catch(() => null); if (real && !out.some((o) => o.real === real) && (await fsp.stat(real).then((s) => s.isDirectory(), () => false))) out.push({ path: c, real }); }
+	return out.map((o) => o.path);
+}
+const subdirs = async (dir) => (await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name);
+export async function listProjects(env = process.env, home = os.homedir()) {
+	const roots = await projectRoots(env, home), dirs = [];
+	for (const r of roots) for (const name of (await subdirs(r)).sort((a, b) => a.localeCompare(b))) if (dirs.length < 300) dirs.push({ name, path: path.join(r, name) });
+	return { home, roots, dirs };
+}
+// folders that complete a typed path: "~/pro" → ~/projects…; "/srv/" → the folders in /srv (at most 30; hidden ones only when typed)
+export async function completeFolders(q, home = os.homedir()) {
+	let s = String(q || '').trim().slice(0, 1000);
+	if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) s = path.join(home, s.slice(1));
+	if (!path.isAbsolute(s)) return [];
+	const ends = /[\\/]$/.test(s), dir = ends ? s : path.dirname(s), part = ends ? '' : path.basename(s).toLowerCase();
+	const names = (await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && (part.startsWith('.') || !d.name.startsWith('.')) && d.name.toLowerCase().startsWith(part)).map((d) => d.name);
+	return names.sort((a, b) => a.localeCompare(b)).slice(0, 30).map((n) => ({ path: path.join(dir, n) }));
+}
+
 export function info() {
 	return {
 		agent: AGENT_VERSION, proto: PROTO, node: process.versions.node, platform: process.platform, arch: process.arch,
@@ -129,6 +157,8 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		if (!path.isAbsolute(String(p || ''))) return { dir: false };
 		return { dir: await fsp.stat(String(p)).then((s) => s.isDirectory(), () => false) };
 	});
+	mux.handle('projects.list', () => listProjects());
+	mux.handle('folders.complete', ({ q }) => completeFolders(q));
 	mux.handle('session.find', ({ id }) => findSession(claudeDir, id));
 	mux.handle('sessions.files', async () => {
 		const root = path.join(claudeDir, 'projects'), out = [];
