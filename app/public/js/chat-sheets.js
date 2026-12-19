@@ -537,13 +537,18 @@ return { followSection, chatFollows };
    sidebar, listed under the chat they came from"): the open chat's /btw side chats (lib/sidechats.mjs, GET /api/sessions/:id/sides), newest
    first, after Meetings. A row shows that side chat in the card above the message box again (btwOpen, js/btw.js; on a phone the pane closes).
    Called by viewer.js with S, the pane's fSection(), closeViewer(), beside() and changed(). Nothing at load, no polling: loaded when the pane
-   draws and when js/btw.js says a side chat started (`changed()`, handed over by app.js as sidesChanged). No section while the chat has none. */
-export function initFilesSides({ S, fSection, closeViewer, beside, changed, btwOpen }) {
+   draws and when js/btw.js says a side chat started (`changed()`, handed over by app.js as sidesChanged). No section while the chat has none.
+   Since 2026-12-18 the card is a bottom shade that can be hidden: the section's heading has Show / Hide (btwShade, js/btw.js; Show closes the
+   pane on a phone), and the row on show is marked "showing" (aria-current). js/btw.js says when it hides or shows, so the pane repaints. */
+export function initFilesSides({ S, fSection, closeViewer, beside, changed, btwOpen, btwShade }) {
 	let sid = '', list = [], seq = 0;
 	const WHAT = { running: 'working', requires_action: 'needs you' };
-	function row(x) {
-		const q = trunc(String(x.question || 'Side chat').replace(/\s+/g, ' '), 80), sub = [ago(x.last), WHAT[x.state], x.preview ? trunc(x.preview, 90) : ''].filter(Boolean).join(' · ');
-		const a = h('button', { type: 'button', class: 'vrow frow ffollow fside', 'data-side': x.id, 'data-q': q + ' ' + sub + ' side chat btw', title: 'Show this side chat above the message box' },
+	// the side chat shade (js/btw.js, not loaded here): on screen now, and which side chat it shows (its localStorage btw-open)
+	const onShow = () => { const b = document.getElementById('btw'); return b && !b.hidden && !b.classList.contains('btw-out') ? b : null; }; // .btw-out: sliding away
+	const showing = () => { if (!onShow()) return ''; try { return (JSON.parse(localStorage.getItem('btw-open') || '{}') || {})[S.current] || ''; } catch { return ''; } };
+	function row(x, on) {
+		const q = trunc(String(x.question || 'Side chat').replace(/\s+/g, ' '), 80), sub = [on ? 'showing' : '', ago(x.last), WHAT[x.state], x.preview ? trunc(x.preview, 90) : ''].filter(Boolean).join(' · ');
+		const a = h('button', { type: 'button', class: 'vrow frow ffollow fside' + (on ? ' on' : ''), 'aria-current': on ? 'true' : null, 'data-side': x.id, 'data-q': q + ' ' + sub + ' side chat btw', title: 'Show this side chat in the shade above the message box' },
 			h('span', { class: 'fnm' }, h('span', { class: 'vn' }, q), h('span', { class: 'fwhere' }, sub)));
 		a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); btwOpen(x.id); if (!beside()) closeViewer(); });
 		return a;
@@ -556,7 +561,11 @@ export function initFilesSides({ S, fSection, closeViewer, beside, changed, btwO
 		changed() { if (document.querySelector('.fchat')) load(); }, // js/btw.js: a side chat started (through app.js sidesChanged)
 		section() {
 			if (!list.length || sid !== S.current) return h('div', { class: 'fsidewrap', hidden: true });
-			const sec = fSection('sides', 'Side chats', list, row, '', 'vdir'); sec.classList.add('fsides'); return sec;
+			const on = showing(), sec = fSection('sides', 'Side chats', list, (x) => row(x, x.id === on), '', 'vdir'); sec.classList.add('fsides');
+			// Show / Hide the shade (Ben, 2026-12-18: "should be able to hide and reopen from the file view sidebar"); kept per device by btw.js
+			const vis = Boolean(onShow()), tog = h('button', { type: 'button', class: 'btn-ghost btn-sm fsidetog', 'aria-pressed': String(vis), title: kl(vis ? 'Hide the side chat shade (⌥⇧B)' : 'Show the side chat shade above the message box (⌥⇧B)') }, icon(vis ? 'chevDown' : 'chevUp', 16), vis ? 'Hide' : 'Show');
+			tog.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); btwShade(!vis); if (!vis && !beside()) closeViewer(); });
+			sec.querySelector('.fsech')?.append(tog); return sec;
 		},
 		load,
 	};

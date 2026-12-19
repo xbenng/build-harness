@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Build app settings</title>
+<link rel="stylesheet" href="app.css">
+<script src="settings.js" defer></script>
+</head>
+<body>
+<div class="drag"></div>
+<main>
+	<h1>Build app settings</h1>
+	<p class="sub">This app's own settings. build's settings (notification levels, profiles, models) are in the page: the gear in the sidebar.</p>
+
+	<h2>Server</h2>
+	<div class="card">
+		<p id="srv-now" class="sub"></p>
+		<form id="srv-form" class="row" autocomplete="off">
+			<input id="srv" type="text" spellcheck="false" aria-label="Server address" placeholder="https://build.example.com">
+			<button type="button" id="srv-check">Check this server</button>
+			<button type="submit" id="srv-switch" class="go">Switch to this server</button>
+		</form>
+		<p id="srv-say" class="sub" hidden></p>
+		<div class="row"><button type="button" id="signout" class="danger">Sign out</button></div>
+	</div>
+
+	<h2>Quick thought</h2>
+	<div class="card">
+		<label class="switch"><span>Global key for Quick thought<br><span class="sub">Opens build's Quick thought sheet over any app.</span></span><input type="checkbox" id="hk-on"></label>
+		<div class="row"><button type="button" class="key" id="hk" title="Click, then press the new key">…</button><span class="sub" id="hk-say"></span></div>
+		<p id="hk-note" class="err" hidden></p>
+	</div>
+
+	<h2>Tray and taskbar</h2>
+	<div class="card">
+		<label class="switch"><span>Count unread chats in the badge<br><span class="sub">Off: only chats that need you.</span></span><input type="checkbox" id="badge"></label>
+		<label class="switch"><span>Start with Windows<br><span class="sub">In the tray, without opening a window.</span></span><input type="checkbox" id="startup"></label>
+	</div>
+
+	<h2>Notifications</h2>
+	<div class="card">
+		<p id="push" class="sub"></p>
+		<p class="sub">Which chats notify you (and quiet hours) is build's own setting: Settings → Notifications in the page. Windows can turn the app's notifications off in its Settings → System → Notifications.</p>
+	</div>
+
+	<h2>Updates</h2>
+	<div class="card">
+		<label class="switch"><span>Install updates by themselves<br><span class="sub">While no Build window is open. Off: the tray says when one is ready.</span></span><input type="checkbox" id="auto"></label>
+		<p id="upd" class="sub"></p>
+		<div class="row"><button type="button" id="upd-btn">Check for updates</button></div>
+	</div>
+
+	<h2>This app</h2>
+	<div class="card">
+		<p id="ver" class="sub"></p>
+		<p id="mem" class="sub"></p>
+		<div class="row">
+			<button type="button" id="install" hidden>Install for this user</button>
+			<button type="button" id="log">Open the app's log</button>
+			<button type="button" id="uninstall" class="danger">Uninstall…</button>
+		</div>
+	</div>
+</main>
+</body>
+</html>

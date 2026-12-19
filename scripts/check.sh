@@ -36,6 +36,15 @@ node --experimental-vm-modules --no-warnings "$ROOT/scripts/check-modules.mjs" "
 node "$ROOT/scripts/check-arch.mjs" || fail "check: architecture ratchet failed (see above; node scripts/check-arch.mjs --update records a fall, and --update --rise \"reason\" a deliberate rise)"
 # no private values (Ben's domains, LAN, NAS paths, machines) in shipped code: build is also packaged for others (docs/features/packaging.md)
 if [[ -f $ROOT/scripts/check-private.mjs ]]; then node "$ROOT/scripts/check-private.mjs" || fail "check: private values in code (see above)"; fi   # not in the public export (it names them)
+# the public export's own guard (every file, comments too, scripts/private-words.txt) over the working tree, as release.sh's gate runs it:
+# check-private above allows comments and reads only the server and page folders, so a machine name in a comment or a new apps/ folder merged
+# and then stopped every release for hours (2026-12-18). Under a second; not in the public export.
+if [[ -f $ROOT/scripts/export-public.sh ]]; then
+	xref=$(git -C "$ROOT" stash create 2>/dev/null); xref=${xref:-HEAD}   # the tracked working tree as a commit; nothing is stashed
+	if ! bash "$ROOT/scripts/export-public.sh" "$T/export" --ref "$xref" >"$T/export.log" 2>&1; then
+		grep -vE '^  ' "$T/export.log" | tail -8 >&2; fail "check: the public export refuses this tree (private strings or a secret; scripts/private-words.txt)"
+	fi
+fi
 # page modules do nothing at load: evaluated in a vm with recording browser globals (scripts/check-loadtime.mjs)
 node "$ROOT/scripts/check-loadtime.mjs" || fail "check: a page module does work at load (see above)"
 # no bar that bends round a rounded corner: a thick left border or inset-shadow bar on an element rounded on its left (design guide §9)

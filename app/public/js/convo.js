@@ -232,8 +232,9 @@ async function voiceSwitch({ id, from, fromConvo }) {
    Page → app: webkit.messageHandlers.build.postMessage({t: 'ready'|'convo'|'end'|'stop'|'mute'|'settings'|'prefs'|'share', ...}) ('prefs': {threshold}; 'share': {url, title}, only once the app's state says share: true).
    App → page: window.buildNative.state(NV), .open({id}) after a spoken "switch to ...". The app's conversation keeps going
    while other chats are open: the bar then names the chat it is in, and a tap on that name goes back to it. */
-// the Mac app (apps/macos, 2026-12-17) has the same bridge for push and opening chats, but conversation mode stays this page's own browser voice there
-const MAC_APP = window.buildNative?.platform === 'mac';
+// the Mac app (apps/macos, 2026-12-17) and the Windows app (apps/windows, 2026-12-18) have the same bridge for push and opening chats, but
+// conversation mode stays this page's own browser voice there
+const MAC_APP = ['mac', 'windows'].includes(window.buildNative?.platform);
 const NATIVE = MAC_APP ? null : window.webkit?.messageHandlers?.build || null;
 const NV = { phase: 'off', id: '', title: '', text: '', look: 'off', canStop: false, muted: false }; // threshold: the app's mic sensitivity (newer app builds)
 // microphone sensitivity, the same five steps on every device (Settings, sensPref): ios = the iPhone app's energy-threshold multiplier
@@ -379,7 +380,7 @@ if (NATIVE) {
 		command(ev = {}) { if (ev && ev.action !== 'open') voiceActs(ev); }, // the app's voice stream: show / search / chip (mute is the app's own)
 	};
 	nativePost({ t: 'ready' });
-} else if (MAC_APP) window.buildNative = { ...window.buildNative, open({ id } = {}) { if (/^[0-9a-f-]{36}$/i.test(id || '') && id !== S.current) { loadSessions(); openById(id); } } }; // a notification or the Mac app's menu-bar list opens a chat
+} else if (MAC_APP) window.buildNative = { ...window.buildNative, open({ id } = {}) { if (/^[0-9a-f-]{36}$/i.test(id || '') && id !== S.current) { loadSessions(); openById(id); } } }; // a notification or the desktop app's menu-bar / tray list opens a chat
 $('convo-btn').addEventListener('click', toggleConvo);
 // starting by keyboard: the start icon hides itself, so focus moves on to the pill that replaces it
 $('meetstart').addEventListener('click', async () => { const kb = document.activeElement === $('meetstart'); await toggleMeeting(); if (kb && !$('meetpill').hidden) $('meetpill').focus(); });

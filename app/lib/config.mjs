@@ -333,6 +333,8 @@ export const widgetConfig = (env = process.env) => ({ on: env.WIDGET_PUSH !== '0
 // UnifiedPush for the Android app (lib/unifiedpush.mjs, Ben 2026-12-14): the endpoint URLs the app registers come from a client, so only https hosts
 // on this comma list are ever contacted (e.g. UNIFIEDPUSH_HOSTS=ntfy.example.com). Empty = Android push off. UNIFIEDPUSH_ALLOW_HTTP=1 (tests only)
 // also accepts http endpoints on the list, and lets a non-live instance send to them.
+// the native apps' update feeds (routes/app.mjs): one flat folder per app under DATA_DIR, filled by that app's release step
+export const appFeedDirs = (dataDir) => ({ mac: path.join(dataDir, 'mac-app'), windows: path.join(dataDir, 'windows-app') });
 export const unifiedpushConfig = (env = process.env) => ({ hosts: String(env.UNIFIEDPUSH_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean), allowHttp: env.UNIFIEDPUSH_ALLOW_HTTP === '1' });
 // Claude sign-in expiry monitor (lib/login-expiry.mjs; Ben, 2026-12-11): first check shortly after boot, then every 6 h. A test instance does not run it
 // (it would ask the real claude binary) unless LOGIN_EXPIRY=1; LOGIN_EXPIRY=0 turns it off live. LOGIN_EXPIRY_NOTIFY=0 keeps the checks but sends no push.

@@ -8,11 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { chromeExe } from './lib/browser.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_DIR ? path.join(process.env.PLAYWRIGHT_DIR, 'playwright') : 'playwright');
 const [BASE, D] = process.argv.slice(2);
 if (!BASE || !D) { console.error('usage: node app/test/e2e-sidechat-ui.mjs <base> <instance dir>'); process.exitCode = 2; throw new Error('usage'); }
-const exe = path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell');
+const exe = chromeExe(); // the newest installed headless shell (the pinned 1217 is gone)
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? '  · ' + detail : ''}`); };
 const api = async (method, p, body) => { const r = await fetch(BASE + p, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => ({})); };
@@ -60,9 +61,9 @@ try {
 			check('desktop: follow-up answered in the same card', await until(async () => /FOLLOWUP/.test((await page.locator('#btw .btw-a').allTextContents()).join(' ')), 90_000));
 			check('desktop: both questions in the card', await page.locator('#btw .btw-q').count() === 2);
 		}
-		// ✕ hides it; the files pane lists it; a tap shows it again
+		// ⌄ hides it (since 2026-12-18 a shade that slides away); the files pane lists it; a tap shows it again
 		await page.click('#btw .btw-close');
-		check(`${label}: ✕ hides the card`, await page.locator('#btw').isHidden());
+		check(`${label}: ⌄ hides the card (it slides away)`, await page.locator('#btw').waitFor({ state: 'hidden', timeout: 3000 }).then(() => true, () => false));
 		if (await page.locator('#files').isVisible()) await page.click('#files'); else await page.keyboard.press('Control+e');
 		const row = page.locator('.fsec[data-sec="sides"] .fside');
 		await row.first().waitFor({ timeout: 8000 }).catch(() => {});

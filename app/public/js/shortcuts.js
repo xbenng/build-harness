@@ -9,7 +9,7 @@
 
    Keys added here (each guarded off a terminal and a remote desktop, which own their keys):
      ⌥⇧J Jobs · ⌥⇧D Desktops · ⌥⇧E Meetings · ⌥⇧P Projects · ⌥⇧A Agents (again: back, as the sidebar's buttons do) · ⌥⇧V the Vault
-     ⌥⇧U attach a file · ⌥⇧C copy the last reply · ⌥⇧L into the transcript (↑↓ PgUp PgDn Home End scroll, Esc back) · ⌥Z the toast's
+     ⌥⇧B the side chat shade (js/btw.js) hidden / shown (2026-12-18) · ⌥⇧U attach a file · ⌥⇧C copy the last reply · ⌥⇧L into the transcript (↑↓ PgUp PgDn Home End scroll, Esc back) · ⌥Z the toast's
      button (Undo) · ↑ in the empty message box onto a waiting approval card's buttons, ⌃D there denies it.
    Then (Ben, same day: "audit menu nav and focus switching. link selection in transcript via keyboard"):
      ⌥⇧K the links in this chat: every link, file path and file preview in the transcript, newest first, as a filterable list; Enter
@@ -80,6 +80,7 @@ export function shortcutGroups(MAC) {
 			[MAC ? '⌃Esc' : '⌃Esc  ⌃⇧Backspace', 'Stop the current turn (the Stop button; Ctrl+Esc is the Start menu on Windows)', 'stop'],
 			[MAC ? `${C}O  ${ALT}O` : `${ALT}O`, 'Pop the chat out into a window of its own', 'popout'],
 			[A('T'), 'Start a meeting in this chat (a live transcript of the call that Claude sees with each message); again closes it, the transcript is kept. On a chat focused in the list: starts it there and opens that chat', 'meeting'],
+			[A('B'), 'Side chat (/btw): hide / show the shade above the message box (its top edge drags taller or shorter; ↑↓ on it too)', 'sidechat'],
 			[A('C'), 'Copy the last reply', 'copyreply'],
 			[A('K'), 'The links in this chat (links, file paths, previews; newest first): type to filter, Enter opens it, ⌥Enter only goes to it', 'links'],
 			[A('L'), 'Into the transcript: ↑↓ PgUp PgDn Home End scroll it, Tab walks its buttons and links, Esc back to the message box', 'transcript'],
@@ -170,7 +171,7 @@ export function initShortcuts(ctx) {
 	function nth(n) { const s = S.visible?.[n - 1]; if (s) ctx.openById(s.id); else toast(S.visible?.length ? `The list shows ${S.visible.length} chat${S.visible.length === 1 ? '' : 's'}.` : 'No chats in the list.'); }
 	// the list's entry: the nine as a list to pick from (1-9 or ↑↓ Enter)
 	function nthPick() { if (POPOUT) return toast('This window holds one chat: the list is in the main window.'); const it = (S.visible || []).slice(0, 9).map((s, i) => ({ name: s.title || 'Untitled', desc: s.project || '', i })); if (!it.length) return toast('No chats in the list.'); ctx.keyList({ title: 'Chats in the list', items: it, onPick: (x) => { closeSheet(); nth(x.i + 1); } }); }
-	const GO = { T: 'meeting', J: 'jobs', E: 'meetings', P: 'projects', D: 'desktops', A: 'agents', V: 'vault', U: 'attach', C: 'copyreply', L: 'transcript', K: 'links', R: 'region' };
+	const GO = { B: 'sidechat', T: 'meeting', J: 'jobs', E: 'meetings', P: 'projects', D: 'desktops', A: 'agents', V: 'vault', U: 'attach', C: 'copyreply', L: 'transcript', K: 'links', R: 'region' };
 	const goKey = (e) => Object.keys(GO).find((L) => letter(e, L)); // by the letter typed (AZERTY, Dvorak), by position where it types none (a Mac's ⌥ symbols)
 	addEventListener('keydown', (e) => {
 		if (e.isComposing || e.repeat) return;
@@ -182,7 +183,7 @@ export function initShortcuts(ctx) {
 		{ const n = !POPOUT && !own(t) && $('sheet').hidden && nthKey(e); if (n) { e.preventDefault(); nth(n); return; } }
 		if (own(t) || e.ctrlKey || e.metaKey || !e.altKey) return;
 		const L = e.shiftKey && goKey(e); if (L && TEXT(t) && t !== $input) return; // other text boxes (search, rename, forms) keep a Mac's ⌥⇧ characters (Î Ô ∏ ◊ …); the message box, where the focus lives, takes the keys
-		if (L && !(POPOUT && !['copyreply', 'transcript', 'attach', 'links', 'region', 'meeting'].includes(GO[L]))) { e.preventDefault(); if (!$('sheet').hidden) closeSheet(); actions[GO[L]]?.(); return; }
+		if (L && !(POPOUT && !['copyreply', 'transcript', 'attach', 'links', 'region', 'meeting', 'sidechat'].includes(GO[L]))) { e.preventDefault(); if (!$('sheet').hidden) closeSheet(); actions[GO[L]]?.(); return; }
 		if (!e.shiftKey && letter(e, 'Z') && !layoutChar(e)) { const b = $('toast')?.querySelector('button'); if (b && visible(b)) { e.preventDefault(); b.click(); } }
 	});
 	// a waiting approval card from the empty message box: ↑ onto its buttons (never one pressed by a key alone), ⌃D denies it.

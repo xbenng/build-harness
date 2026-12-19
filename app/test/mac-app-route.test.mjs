@@ -42,3 +42,22 @@ test('/app/mac/: the appcast and the archives from the folder, plain names only,
 		assert.equal((await get(new Routes(appRoutes({})), '/app/mac/appcast.xml')).status, 404, 'no folder configured: nothing');
 	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('/app/windows/: the same feed code on its own folder and kinds of file', async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'win-app-'));
+	try {
+		for (const n of ['latest.json', 'Build-Setup-1.0.exe', 'Build-1.0.zip', 'Build-1.0.exe.sig', 'appcast.xml', 'x.dmg']) fs.writeFileSync(path.join(dir, n), 'x');
+		const routes = new Routes(appRoutes({ feeds: { windows: dir } }));
+		const j = await get(routes, '/app/windows/latest.json');
+		assert.equal(j.status, 200); assert.match(j.headers['content-type'], /^application\/json/);
+		const e = await get(routes, '/app/windows/Build-Setup-1.0.exe');
+		assert.equal(e.status, 200); assert.match(e.headers['content-disposition'], /^attachment/);
+		assert.equal((await get(routes, '/app/windows/Build-1.0.zip')).status, 200);
+		assert.equal((await get(routes, '/app/windows/Build-1.0.exe.sig')).status, 200);
+		assert.equal((await get(routes, '/app/windows/appcast.xml')).status, 404, 'xml is the Mac feed’s kind');
+		assert.equal((await get(routes, '/app/windows/x.dmg')).status, 404);
+		assert.equal((await get(routes, '/app/windows/..%2Flatest.json')).status, 404);
+		assert.equal((await get(routes, '/app/mac/latest.json')).status, 404, 'no Mac folder given');
+		assert.equal((await get(new Routes(appRoutes({})), '/app/windows/latest.json')).status, 404);
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

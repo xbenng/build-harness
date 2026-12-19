@@ -6,7 +6,9 @@
 //   the main window and hides the panel (guard(), viewer());
 // - the app is told when the panel can hide ("idle": sheet closed, no toast), when it should show without taking the keyboard ("open-sheet":
 //   a failed send brings the sheet back) and when only a toast is left ("toast": the app shrinks the window to a strip under it);
-// - window.buildQtPanel.show(text) is how the app opens or refocuses the sheet each time the key is pressed.
+// - window.buildQtPanel.show(text) is how the app opens or refocuses the sheet each time the key is pressed;
+// - in the Windows app (apps/windows QuickThought.cs), which cannot be see-through, where the sheet and the toast are ("rect": the window is
+//   clipped to them).
 // Everything is inside initQtPanel and does nothing unless the URL says panel=thought; in any other page the returned helpers pass through.
 import { $ } from '/js/core.js';
 const SAFE = new Set(['', '#', '#/', '#/quick-thought']);
@@ -18,8 +20,14 @@ export function initQtPanel(ctx) {
 	document.documentElement.classList.add('qt-panel');
 	const handOff = (hash) => { post({ a: 'open', hash }); history.replaceState(null, '', '#/'); if (!$('sheet').hidden) closeSheet(); };
 	const sheet = $('sheet'), toastEl = $('toast');
-	let was = !sheet.hidden, timer = 0;
+	let was = !sheet.hidden, timer = 0, rq = 0;
+	const WIN = window.buildNative?.platform === 'windows';
+	const box = (el) => { if (el.hidden) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [r.x, r.y, r.width, r.height] : null; };
+	const report = () => { rq = 0; post({ a: 'rect', s: box(sheet), toast: box(toastEl) }); };
+	const soon = () => { if (WIN && !rq) rq = requestAnimationFrame(report); };
+	if (WIN) { const ro = new ResizeObserver(soon); ro.observe(sheet); ro.observe(toastEl); for (const el of [sheet, toastEl]) { el.addEventListener('transitionend', soon); el.addEventListener('animationend', soon); } addEventListener('resize', soon); }
 	const sync = () => {
+		soon();
 		clearTimeout(timer);
 		const open = !sheet.hidden;
 		if (open && !was && sheet.querySelector('.thoughtsheet')) post({ a: 'open-sheet' });

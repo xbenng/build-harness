@@ -13,6 +13,7 @@ const { app, S, $log, $input, $send, TAB, settingsSheet, loadSessions, go, check
 let BTWP = null; const btwMod = () => (BTWP ||= import('/js/btw.js').then((m) => m.initBtw({ S, md, sendText, describe, WA, go, sidesChanged }), (e) => { BTWP = null; throw e; }));
 const btwAsk = (q, id, settle) => btwMod().then((b) => b.btwAsk(q, id, settle), (e) => { toast('Could not load side chats: ' + (e.message || e)); return false; });
 const btwOpen = (side) => btwMod().then((b) => b.btwOpen(side), (e) => toast('Could not load side chats: ' + (e.message || e))); // a Side chats row in the files pane (js/chat-sheets.js)
+const btwShade = (show) => btwMod().then((b) => b.btwShade(show), (e) => toast('Could not load side chats: ' + (e.message || e))); // ⌥⇧B and the files pane's Show / Hide (js/btw.js): the side chat shade
 const btwFollow = () => { if (BTWP || (S.current && (lsGet('btw-open') || '').includes(S.current))) btwMod().then((b) => b.btwFollow(), () => {}); }; // session.js on a chat switch: a chat whose card was showing (btw.js OPEN_KEY) loads it
 /* Esc Esc (Ben, 2026-11-16, like the CLI): an inline picker above the message box, oldest message first, the
    newest selected. The selected message is highlighted in the chat. Enter shows that message's options in the same
@@ -358,5 +359,5 @@ $('chat').addEventListener('drop', (e) => { e.preventDefault(); addFiles([...(e.
 }
 // stashed messages (⌃S / ⌃⇧S, hold ↑ on a phone): js/stash.js
 const stash = initStash({ S, $input, $send, sendText, sideAsk: (q, id) => btwAsk(q, id, true), paintComposer, grow, saveDraft, paintSlash, stick: () => { app.stuck = true; }, checkVersion });
-return { btwFollow, btwOpen, cardDraft, cardDraftSet, grow, hasContent, paintComposer, sendText, submit, renameChat, newSameProject, pushQueued, prefPut, saveDraft, draftIn, loadDraft, prefsIn, prefsSync, hideSlash, pickSlash, markSlash, paintSlash, slashKey, fileTag, addFiles, paintThumbs, thumbTiles, rewindPicker, messageActions };
+return { btwFollow, btwOpen, btwShade, cardDraft, cardDraftSet, grow, hasContent, paintComposer, sendText, submit, renameChat, newSameProject, pushQueued, prefPut, saveDraft, draftIn, loadDraft, prefsIn, prefsSync, hideSlash, pickSlash, markSlash, paintSlash, slashKey, fileTag, addFiles, paintThumbs, thumbTiles, rewindPicker, messageActions };
 }

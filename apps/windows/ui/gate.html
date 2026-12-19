@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Build</title>
+<link rel="stylesheet" href="app.css">
+<script src="gate.js" defer></script>
+</head>
+<body>
+<div class="drag"></div>
+<main class="center" id="main">
+	<img class="logo" src="icon.png" alt="">
+	<section id="loading" hidden class="row"><div class="spin"></div><p class="sub" id="loading-text">Opening…</p></section>
+
+	<section id="setup" hidden>
+		<h1>Which build server?</h1>
+		<p class="sub">The address you open build at in a browser, like <b>build.example.com</b> or <b>http://192.168.1.20:3009</b>.</p>
+	</section>
+
+	<section id="signin" hidden>
+		<h1 id="signin-title">Sign in</h1>
+		<p class="sub">Build sits behind a sign-in. It opens in your web browser, so an existing Google sign-in is reused; confirm there and come back.</p>
+	</section>
+
+	<section id="error" hidden>
+		<h1>Build did not open</h1>
+	</section>
+
+	<p id="why" class="err" hidden></p>
+
+	<div id="actions-signin" class="row" hidden>
+		<button class="go" id="signin-btn" type="button">Sign in with Google</button>
+		<button id="cancel-btn" type="button" hidden>Cancel</button>
+	</div>
+	<div id="actions-error" class="row" hidden>
+		<button class="go" id="retry-btn" type="button">Try again</button>
+		<button id="to-signin" type="button">Sign in…</button>
+	</div>
+
+	<div id="local" hidden class="card">
+		<p>Build is running on this PC.</p>
+		<button class="go choice" id="local-btn" type="button">Use this PC's build</button>
+	</div>
+
+	<form id="server-form" class="row" autocomplete="off">
+		<input id="server" type="text" placeholder="https://build.example.com" spellcheck="false" aria-label="Server address">
+		<button id="use-btn" type="submit">Use this server</button>
+	</form>
+	<p class="sub" id="foot"></p>
+</main>
+</body>
+</html>

@@ -393,7 +393,26 @@ html.kb #composer { padding-bottom: 8px; } /* the keyboard covers the home indic
 .slash .slitem.on { background: var(--sunken); }
 .slash { overscroll-behavior: contain; scroll-padding: 4px 0; }
 /* /btw side question card (js/btw.js): above the box on a phone and a desktop alike; the answer scrolls inside, the transcript stays put */
-.btw { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-12); margin-bottom: 6px; box-shadow: var(--shadow-2); display: flex; flex-direction: column; max-height: min(45vh, 420px); }
+/* a bottom shade since 2026-12-18 (Ben: "sidechat should be a resizable shade from the bottom and hideable"): a height of its own (--btwh, set by
+   js/btw.js from the share kept in btw-h), a grip on its top edge (the header drags too), slides up on show and down on hide */
+.btw { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-12); margin-bottom: 6px; box-shadow: var(--shadow-2); display: flex; flex-direction: column; height: var(--btwh, min(40vh, 360px)); min-height: 0; transition: height var(--dur-1) var(--ease-out), opacity var(--dur-1); }
+.btw:focus { outline: none; }
+.btw.btw-drag { transition: none; user-select: none; -webkit-user-select: none; }
+.btw.btw-closing { opacity: .5; }
+.btw-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.btw-grip { flex: none; height: 16px; margin-bottom: -4px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; border-radius: var(--r-12) var(--r-12) 0 0; }
+.btw-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.btw-handle { width: 36px; height: 4px; border-radius: 2px; background: var(--line); transition: background var(--dur-1); }
+.btw-grip:hover .btw-handle, .btw-grip:focus-visible .btw-handle, .btw.btw-drag .btw-handle { background: var(--muted); }
+.btw-head { touch-action: none; cursor: ns-resize; }
+.btw-head button { cursor: pointer; }
+.btw.btw-enter { animation: btw-in var(--dur-3) var(--ease-out); }
+.btw.btw-out { animation: btw-away var(--dur-2) var(--ease-in) forwards; pointer-events: none; }
+@keyframes btw-in { from { translate: 0 32px; opacity: 0; } }
+@keyframes btw-away { to { translate: 0 32px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .btw, .btw-handle { transition: none; } .btw.btw-enter, .btw.btw-out { animation: none; } }
+.fsech .fsidetog { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; gap: 4px; padding: 0 8px; min-height: 28px; }
+.fside.on .fwhere { color: var(--accent); }
 .btw::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: var(--bar-w); border-radius: 2px; background: var(--accent); pointer-events: none; } /* the side chat's mark: the standard straight bar (design guide §9), not a left border that bent round the 12 px corners (Ben, 2026-12-10) */
 .btw-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); flex: none; }
 .btw-head b { font-size: var(--fs-14); }
@@ -3456,6 +3475,15 @@ html.shine[data-theme="obsidian"] .upace.upace > :is(.ubar, .bar) > i.heat { bac
 /* Move chat: profile chips above the project box (js/chat-sheets.js moveSheet, 2026-12-16; the chips share .cpick's chip rules) */
 .mvsheet .mv-label { font-size: var(--fs-11); font-weight: 700; letter-spacing: var(--track-caps); text-transform: uppercase; color: var(--muted); margin: 8px 0 4px; }
 .mvsheet .mv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---------- Windows app window chrome (js/win-chrome.js, apps/windows Chrome.cs) ----------
+   The app's window has no native title bar: the page's own top bars are it. html.win-app is set by the app before the page loads,
+   html.win-fullscreen in full screen. The top bars are `app-region: drag` (WebView2: drag, double-click maximises, right-click is the
+   window menu), everything you can press in them is not. The bar under the app's minimise / maximise / close buttons (top right) gets
+   .win-capt from js/win-chrome.js and leaves room for them. Nothing here applies in a browser. */
+html.win-app:not(.win-fullscreen) :is(#top, .bd-top, .win-capt, #drawer .sqwrap) { app-region: drag; }
+html.win-app :is(#top, .bd-top, .win-capt, #drawer .sqwrap) :is(button, a, input, select, textarea, label, summary, [role="button"], [contenteditable="true"], [tabindex]:not([tabindex="-1"])) { app-region: no-drag; }
+html.win-app:not(.win-fullscreen) .win-capt { padding-right: var(--win-capt, 148px) !important; }
 
 /* ---------- Mac app window chrome (js/mac-chrome.js, apps/macos Chrome.swift) ----------
    The app's window has no native title bar: the page's own top bars are it, the traffic lights sit at the top left. html.mac-app is

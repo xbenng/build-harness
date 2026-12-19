@@ -20,8 +20,11 @@ const NATIVE = Boolean(window.webkit?.messageHandlers?.build); // the native iPh
 export const isAndroid = () => window.buildNative?.platform === 'android';
 // the Mac app (apps/macos, 2026-12-17) has the iPhone bridge and APNs too, and sets buildNative.platform 'mac' before the page loads
 export const isMacApp = () => window.buildNative?.platform === 'mac';
-const appName = () => (isAndroid() ? 'Android app' : isMacApp() ? 'Mac app' : 'iPhone app');
-const appleOs = () => (isMacApp() ? 'macOS' : 'iOS'), appleDevice = () => (isMacApp() ? 'Mac' : 'iPhone'), osSettings = () => (isMacApp() ? 'System Settings' : 'iOS Settings');
+// the Windows app (apps/windows, 2026-12-18): a shim over WebView2's postMessage under the same bridge name; its push is a `stream` device the
+// app holds open itself (docs/features/notifications.md "The native Windows app: stream push"), so it hands the page an already-working token
+export const isWinApp = () => window.buildNative?.platform === 'windows';
+const appName = () => (isAndroid() ? 'Android app' : isMacApp() ? 'Mac app' : isWinApp() ? 'Windows app' : 'iPhone app');
+const appleOs = () => (isMacApp() ? 'macOS' : isWinApp() ? 'Windows' : 'iOS'), appleDevice = () => (isMacApp() ? 'Mac' : isWinApp() ? 'PC' : 'iPhone'), osSettings = () => (isMacApp() ? 'System Settings' : isWinApp() ? 'Windows Settings' : 'iOS Settings');
 let swReg = null;
 export const swReady = () => (swReg ||= canPush() ? Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 1500))]) : Promise.resolve(null));
 export async function pushSub() { const reg = await swReady(); return reg ? reg.pushManager.getSubscription().catch(() => null) : null; }
@@ -57,6 +60,7 @@ export function enableNativePush() { // a tap: iOS asks (only the first time), t
 const IOS_SAID = { nodistributor: 'no UnifiedPush distributor installed (install the ntfy app)', notDetermined: 'not asked yet', granted: 'allowed', provisional: 'allowed quietly', ephemeral: 'allowed', denied: 'off' };
 export function nativePushDiag() {
 	if (!NP.replies) return 'The app has not answered the page about notifications (an app build without push support?).';
+	if (isWinApp()) return `Windows: ${IOS_SAID[NP.status] || NP.status || 'unknown'} · stream device: ${NP.token ? 'yes' : 'no'}${NP.token ? ` · build: ${NP.posted === NP.token ? 'registered' : `not registered${NP.postError ? ` (${NP.postError})` : ''}`}` : ''}${NP.error ? ` · the app: ${NP.error}` : ''}`;
 	if (isAndroid()) return `Android: ${IOS_SAID[NP.status] || NP.status || 'unknown'} · UnifiedPush endpoint: ${NP.token ? 'yes' : 'no'}${NP.token ? ` · build: ${NP.posted === NP.token ? 'registered' : `not registered${NP.postError ? ` (${NP.postError})` : ''}`}` : ''}${NP.error ? ` · error: ${NP.error}` : ''}`;
 	return `${appleOs()}: ${IOS_SAID[NP.status] || NP.status || 'unknown'} · Apple token: ${NP.token ? 'yes' : 'no'}${NP.env ? ` (${NP.env})` : ''}${NP.token ? ` · build: ${NP.posted === NP.token ? 'registered' : `not registered${NP.postError ? ` (${NP.postError})` : ''}`}` : ''}${NP.error ? ` · error: ${NP.error}` : ''}${NP.tries != null ? ` · taps reached the app: ${NP.tries}` : ''}`;
 }
@@ -90,6 +94,16 @@ export function nativePushBox(again) {
 	return h('div', null, nativePushBoxMain(again), diag);
 }
 function nativePushBoxMain(again) {
+	if (isWinApp()) {
+		if (NP.status === 'denied') return h('div', { class: 'sub mt-3' }, 'Turned off for Build in Windows: Settings, System, Notifications, Build.');
+		if (NP.token && NP.posted === NP.token) return h('div', { class: 'sub mt-3' }, 'On for this Windows app.');
+		if (NP.postError) return h('div', { class: 'sub mt-3' }, NP.postError);
+		return h('div', { class: 'row mt-3' }, h('button', { class: 'btn go', type: 'button', onclick: async (e) => {
+			e.target.disabled = true; const r = await enableNativePush();
+			toast(r.token && r.posted === r.token ? 'Notifications are on for the Windows app.' : `Not on yet. ${nativePushDiag()}`);
+			again?.();
+		} }, 'Turn on for this PC'));
+	}
 	if (isAndroid()) {
 		if (APP_SEND_ANDROID === false) return h('div', { class: 'sub mt-3' }, 'Android push is off on this server (UNIFIEDPUSH_HOSTS is not set), so notifications do not reach the Android app.');
 		if (NP.status === 'nodistributor') return h('div', { class: 'sub mt-3' }, 'No UnifiedPush distributor installed (install the ntfy app, point it at your ntfy server, then try again).');

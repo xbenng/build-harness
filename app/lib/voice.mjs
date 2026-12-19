@@ -11,7 +11,7 @@
 import { readJson, writeJsonAtomic } from './store.mjs';
 import { busyWhy } from './chat.mjs';
 import { chatLink } from './applink.mjs'; import { heardSaid, heardCut, heardResume, heardPlays, heardRef } from './voice-heard.mjs';
-import { ttsMp3, ttsPieces, speakOne } from './voice-tts.mjs';
+import { ttsMp3, ttsPieces, speakOne, estimateMs } from './voice-tts.mjs';
 import { echoOf, stripEcho, judgeEcho, ECHO_LEVELS, wordsOf, endsOnFunctionWord, isContinuation, CONT_MARK } from './voice-echo.mjs';
 import { PUBLIC_ORIGIN } from './config.mjs';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
@@ -196,7 +196,8 @@ export class Voice {
 			(v.saidLog ||= []).push({ at: Date.now(), words: wordsOf(text), text: String(text).slice(0, 600), n }); if (v.saidLog.length > 60) v.saidLog.shift(); // for the echo check in hear()
 			const tr = TRACE ? { text0: sp.tBuf || Date.now(), cut: Date.now(), n: ++sp.seq } : null;
 			if (TRACE) sp.tBuf = sentences.buf.trim() ? Date.now() : 0;
-			sp.chain = speakOne({ sp, e, n, text, force, tr, send, gate, mp3: () => this.tts(text, tr), pieces: sp.stream ? (alive, on) => { if (tr) tr.req = Date.now(); return ttsPieces(SVC, { text, voice: this.cfg.voice, speed: this.speed, knobs: this.knobs }, on, { alive }); } : null }); // whole mp3, or streamed pieces (lib/voice-tts.mjs)
+			const paced = !cbx.isChatterbox(this.cfg.voice); // Chatterbox paces a reply's sentences itself (lib/voice-tts.mjs, paced)
+			sp.chain = speakOne({ sp, e, n, text, force, tr, send, gate, solo: paced && sp.stream, speed: this.speed, mp3: () => this.tts(text, tr), pieces: sp.stream ? (alive, on, stats, ahead) => { if (tr) tr.req = Date.now(); return ttsPieces(SVC, { text, voice: this.cfg.voice, speed: this.speed, knobs: this.knobs }, on, { alive, stats, ahead, estMs: paced ? estimateMs(text, this.speed) : 0 }); } : null }); // whole mp3, or streamed pieces (lib/voice-tts.mjs)
 			return n;
 		};
 		// each sentence of Claude's reply, kept per text block until the block ends: the exact record (lib/voice-spoken.mjs)

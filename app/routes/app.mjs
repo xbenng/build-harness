@@ -38,17 +38,22 @@ export const remoteAppInfo = ({ origin, paired }) => ({ app: 'build', api: APP_A
 // The Mac app's update feed (apps/macos, docs/features/macos-app.md; Ben, 2026-12-17: a notarised DMG + Sparkle): Sparkle asks
 // <server>/app/mac/appcast.xml and downloads the zip it names, both with the app's sign-in cookie. The files are whatever the release
 // step copied into `macDir` (DATA_DIR/mac-app); one flat folder, plain names only. Behind the same sign-in as every page.
-const MAC_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(xml|zip|dmg|json|md|txt|delta)$/;
-const MAC_TYPES = { xml: 'application/xml; charset=utf-8', zip: 'application/zip', dmg: 'application/x-apple-diskimage', json: 'application/json; charset=utf-8', md: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8', delta: 'application/octet-stream' };
+// The Windows app's feed is the same code on `windowsDir` (DATA_DIR/windows-app), at /app/windows/: json, zip, exe, txt, md, sig.
+const FILE_TYPES = { xml: 'application/xml; charset=utf-8', zip: 'application/zip', dmg: 'application/x-apple-diskimage', json: 'application/json; charset=utf-8', md: 'text/plain; charset=utf-8', txt: 'text/plain; charset=utf-8', delta: 'application/octet-stream', exe: 'application/vnd.microsoft.portable-executable', sig: 'application/octet-stream' };
+const feedFile = (exts) => new RegExp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.(${exts.join('|')})$`);
+const FEEDS = { mac: feedFile(['xml', 'zip', 'dmg', 'json', 'md', 'txt', 'delta']), windows: feedFile(['json', 'zip', 'exe', 'txt', 'md', 'sig']) };
+// GET /app/<kind>/<name> from dir: a plain file only (never a symlink), no way out of the folder, archives as attachments
+async function serveFeed(kind, dir, { res, params }) {
+	if (!dir || !FEEDS[kind].test(params.name) || params.name.includes('..')) throw new HttpError(404, 'not found');
+	const ext = params.name.split('.').pop(), abs = path.join(dir, params.name);
+	if ((await fs.lstat(abs).catch(() => null))?.isFile() !== true) throw new HttpError(404, 'not found');
+	return file(res, abs, { 'content-type': FILE_TYPES[ext], 'cache-control': 'no-cache', ...(['dmg', 'zip', 'exe'].includes(ext) ? { 'content-disposition': `attachment; filename="${params.name}"` } : {}) });
+}
 
-export function appRoutes({ auth, tokens = new LoginTokens(), self = null, macDir = null } = {}) {
+export function appRoutes({ auth, tokens = new LoginTokens(), self = null, feeds = {}, macDir = feeds.mac || null, windowsDir = feeds.windows || null } = {}) {
 	return [
-		['GET', '/app/mac/:name', async ({ res, params }) => {
-			if (!macDir || !MAC_FILE.test(params.name) || params.name.includes('..')) throw new HttpError(404, 'not found');
-			const ext = params.name.split('.').pop(), abs = path.join(macDir, params.name);
-			if ((await fs.lstat(abs).catch(() => null))?.isFile() !== true) throw new HttpError(404, 'not found'); // a plain file only, never a symlink
-			return file(res, abs, { 'content-type': MAC_TYPES[ext], 'cache-control': 'no-cache', ...(ext === 'dmg' || ext === 'zip' ? { 'content-disposition': `attachment; filename="${params.name}"` } : {}) });
-		}],
+		['GET', '/app/mac/:name', (c) => serveFeed('mac', macDir, c)],
+		['GET', '/app/windows/:name', (c) => serveFeed('windows', windowsDir, c)],
 		[['GET', 'HEAD'], '/api/app/info', ({ req, res, who }) => json(res, 200, who?.remote && self ? remoteAppInfo({ origin: self(req, who), paired: who.device }) : appInfo({ locked: auth?.locked }))],
 		['GET', '/api/app/login', ({ req, res, url }) => {
 			const { hit, jar } = gateCookie(req);
@@ -58,11 +63,12 @@ export function appRoutes({ auth, tokens = new LoginTokens(), self = null, macDi
 				// names only, never values: enough to see what the gate passes on
 				return res.end(hit ? 'state required\n' : `No sign-in reached build. Open ${PUBLIC_ORIGIN} in Safari, sign in, then try again.\n\n(cookies that reached build: ${jar.map(([k]) => k.replace(/[^\w.-]/g, '?').slice(0, 40)).join(', ') || 'none'})\n`);
 			}
-			if (url.searchParams.get('platform') === 'android') { // the Android flow: a page to confirm on, the cookie encrypted to the app's key
+			const platform = url.searchParams.get('platform');
+			if (platform === 'android' || platform === 'windows') { // the Android and Windows flow (a PC's custom scheme is no more private): a page to confirm on, the cookie encrypted to the app's key
 				const key = parseKey(url.searchParams.get('key'));
 				if (!key) { res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); return res.end('key required: the app\u2019s ephemeral P-256 public key, base64url of 65 bytes\n'); }
 				const k = key.toString('base64url');
-				res.writeHead(200, PAGE_HEADERS); return res.end(confirmPage({ state, key: k, token: tokens.issue(state, k), host: HOST_LABEL }));
+				res.writeHead(200, PAGE_HEADERS); return res.end(confirmPage({ state, key: k, token: tokens.issue(state, k), host: HOST_LABEL, platform }));
 			}
 			// the plain-token path is for iOS only: a custom scheme is public on Android, and an Android app that claimed buildvoice:// could open this
 			// without `platform` and read the cookie. The sign-in sheet on iOS never sends an Android User-Agent. (A UA check is a mitigation, not a proof.)

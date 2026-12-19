@@ -29,6 +29,7 @@ const HOT = [/^app\/server\.mjs$/, /^app\/lib\/(chat|feed[\w-]*|session-index|tr
 const SMOKE_MAP = [
 	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-queued-stub', 'e2e-sections', 'e2e-pin-fold', 'e2e-group-more', 'e2e-row-menu-key']],
 	[/^app\/(public\/js\/whats-new\.js|test\/e2e-whats-new\.mjs|lib\/release-notes(-core)?\.mjs|routes\/release-notes\.mjs)$/, ['e2e-whats-new', 'shell-*', 'sheets-more-stub']], // What's new: the page, the toast, the Settings rows (the check starts its own instance)
+	[/^app\/public\/js\/win-chrome\.js$/, []], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
 	[/^app\/public\/js\/mac-chrome\.js$/, []], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
 	[/^app\/(public\/js\/qt-panel\.js|test\/e2e-qt-panel\.mjs)$/, ['e2e-qt-panel', 'sheets-stub']], // the Mac app's Quick thought panel page (?panel=thought)
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
@@ -40,7 +41,8 @@ const SMOKE_MAP = [
 	[/^app\/(public\/js\/(sections|sidebar-drag)\.js|lib\/sections\.mjs|routes\/sections\.mjs)$/, ['e2e-sections', 'e2e-pin-fold', 'e2e-group-more', 'sidebar-stub', 'status-chip-stub']], // custom sidebar sections (the check starts its own instance)
 	[/^app\/public\/js\/composer\.js$/, ['composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'thought-swipe-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],
 	[/^app\/public\/js\/stash\.js$/, ['stash-stub', 'composer-stub', 'composer-scroll-stub']],
-	[/^app\/public\/js\/btw\.js$/, ['composer-stub']], // /btw side question card (no stub of its own: e2e-btw.mjs covers the server, a real check in Firefox the card)
+	[/^app\/public\/js\/btw\.js$/, ['composer-stub', 'btw-shade-stub']], // /btw side chat: btw-shade-stub the bottom shade (drag, keys, hide/show, files pane); e2e-sidechat-ui (real claude) the rest
+	[/^app\/(public\/js\/chat-sheets\.js|test\/btw-shade-stub\.mjs)$/, ['btw-shade-stub']], // the files pane's Side chats Show / Hide
 	[/^app\/public\/js\/(injected|sysmsg)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'session-*']],
 	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-spaces', 'e2e-file-guess', 'session-*']],
 	[/^app\/public\/js\/theme\.js$/, ['theme-md-stub']],

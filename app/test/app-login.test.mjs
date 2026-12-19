@@ -107,3 +107,14 @@ test('what a real browser sends from the confirmation page works: the page says 
 	const nul = await call(h['POST /api/app/login/confirm'], { headers: { ...browser, origin: 'null' }, form: formOf({ state: field(q.body, 'state'), key: field(q.body, 'key'), token: field(q.body, 'token') }) });
 	assert.equal(nul.error.status, 403, 'Origin: null stays refused');
 });
+
+test('Windows (platform=windows): the same encrypted hand-over as Android, with a PC wording on the page', async () => {
+	const h = routes(), a = app();
+	const page = await call(h['GET /api/app/login'], { query: `state=win1&platform=windows&key=${a.pub}` });
+	assert.equal(page.status, 200); assert.match(page.body, /Windows app on this PC/); assert.doesNotMatch(page.body, /Android/);
+	assert.equal((await call(h['GET /api/app/login'], { query: 'state=win1&platform=windows' })).status, 400, 'a key is required');
+	const r = await call(h['POST /api/app/login/confirm'], { headers: SAME, form: formOf({ state: field(page.body, 'state'), key: field(page.body, 'key'), token: field(page.body, 'token') }) });
+	assert.equal(r.status, 302); assert.equal(appDecrypt(r.headers.location, a).value, COOKIE);
+	const droid = await call(h['GET /api/app/login'], { query: `state=an1&platform=android&key=${a.pub}` });
+	assert.match(droid.body, /Android app on this device/);
+});

@@ -8,8 +8,9 @@
 import { chromium } from 'playwright';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { end } from './lib/end.mjs';
+import { chromeExe } from './lib/browser.mjs';
 const base = process.argv[2]; if (!base) { console.error('usage: e2e-voice-stream.mjs <base>'); end(2); await new Promise(() => {}); }
-const exe = process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-linux64/chrome-headless-shell';
+const exe = chromeExe(); // the newest installed headless shell (the pinned 1217 cache is gone)
 const dir = mkdtempSync('/tmp/vstream-'), f = `${dir}/silence.wav`, SR = 48000, secs = 40;
 { const n = SR * secs, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); writeFileSync(f, b); }
 

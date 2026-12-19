@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.18-7",
+    "edge": "2026.12.18-8",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.18-8",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.18-8",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:ced2242a610e4b453cc21555f511eb4594b6a3a54306c8e1845ea8afdd1b4f45",
+          "sizeBytes": 4038783984
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.18-8",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:5af1ccf66babe44dcef68fc252112c1b74c7eea18ce1a1e2e7b3c918f4803f37",
+          "sizeBytes": 2682101339
+        }
+      },
+      "changes": [
+        "Install: A native Windows app for build is in the repo (not yet released): the page in its own window with a tray icon, Quick thought from any app with Ctrl+Alt+Space, and notifications as Windows toasts.",
+        "Voice: Spoken replies no longer stutter on the first sentence on slower computers.",
+        "The side chat (/btw) is now a shade above the message box: drag its top edge to resize it, hide it with ⌄ or ⌥⇧B, and show it again from Side chats in the files pane."
+      ]
+    },
     {
       "version": "2026.12.18-7",
       "date": "2026-12-19",

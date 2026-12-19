@@ -7,10 +7,10 @@
 import { keepAudioPref, insightsPref } from '/js/meeting-audio.js'; import { initWallPower, powerRatePref } from '/js/wallpower.js';
 import { h, $, api, ago, trunc, toast, fail, lsGet, lsSet, SITE } from '/js/core.js';
 import { MSG_STYLES, setMsgStyle } from '/js/theme.js';
-import { askConfirm } from '/js/confirm.js'; import { enablePush as signUp, pushSub, swReady, canPush, LEVEL_NAMES, LEVEL_DESC, nativePushBox, pushTestBox, pushLogBox, isAndroid, isMacApp } from '/js/notices.js';
+import { askConfirm } from '/js/confirm.js'; import { enablePush as signUp, pushSub, swReady, canPush, LEVEL_NAMES, LEVEL_DESC, nativePushBox, pushTestBox, pushLogBox, isAndroid, isMacApp, isWinApp } from '/js/notices.js';
 import { settingsGroups } from '/js/settings-groups.js';
 import { sharedPromptBox } from '/js/settings-prompts.js'; import { icon } from '/js/icons.js'; import { newFolderPref } from '/js/folder-pick.js'; import { apiPolicy } from '/js/apicost.js';
-const appName = () => (isAndroid() ? 'Android app' : isMacApp() ? 'Mac app' : 'iPhone app'); // the Android app's shim looks like the iPhone bridge (js/notices.js)
+const appName = () => (isAndroid() ? 'Android app' : isMacApp() ? 'Mac app' : isWinApp() ? 'Windows app' : 'iPhone app'); // the Android app's shim looks like the iPhone bridge (js/notices.js)
 const NATIVE_APP = Boolean(window.webkit?.messageHandlers?.build); // the native iPhone app: no Web Push, its own APNs push (js/notices.js)
 export function initSettings(ctx) {
 const { st, S, $app, wide, fine, WA, POPOUT, APPWIN, NATIVE, NV, MIC_SENS, CTRL, TAB, RS, RD, LM, ACCENTS, setFont, pickAccent, acctTag, setAcctColors, setHideScratch, setShowJobs, lmSet, popWindow, reloadApp, showLock, deviceName,

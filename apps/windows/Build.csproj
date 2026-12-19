@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- build's Windows app (docs/features/windows-app.md): a WinForms shell around build's page in WebView2, the sibling of apps/macos.
+       Built on Linux too (EnableWindowsTargeting); build.sh publishes one self-contained exe. Per-install values (update key) come from
+       Config/Local.props or msbuild -p:, never from git. -->
+  <Import Project="Config/Local.props" Condition="Exists('Config/Local.props')" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <AssemblyName>Build</AssemblyName>
+    <RootNamespace>BuildApp</RootNamespace>
+    <ApplicationIcon>Config/build.ico</ApplicationIcon>
+    <ApplicationManifest>Config/app.manifest</ApplicationManifest>
+    <Version Condition="'$(Version)' == ''">0.0.1</Version>
+    <Product>Build</Product>
+    <Company>build</Company>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <UpdateKey Condition="'$(UpdateKey)' == ''"></UpdateKey>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <EmbeddedResource Include="ui/**/*" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Config/build.ico" LogicalName="build.ico" />
+    <Compile Remove="tests/**" />
+  </ItemGroup>
+</Project>

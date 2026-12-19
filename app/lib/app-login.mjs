@@ -64,11 +64,12 @@ export const PAGE_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache
 	'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' buildvoice:; frame-ancestors 'none'; base-uri 'none'" }; // buildvoice: because Chrome checks the redirect after a form POST against form-action
 
 const STYLE = 'body{font:16px system-ui,sans-serif;margin:0;padding:24px;max-width:28rem;margin:auto;color:#111;background:#fff}@media(prefers-color-scheme:dark){body{color:#eee;background:#111}}h1{font-size:1.3rem}button{font:inherit;padding:12px 20px;border-radius:10px;border:1px solid #888;margin:6px 8px 6px 0;background:transparent;color:inherit}button.go{background:#2563eb;border-color:#2563eb;color:#fff}p.s{opacity:.75;font-size:.9rem}';
-export function confirmPage({ state, key, token, host }) {
+export function confirmPage({ state, key, token, host, platform = 'android' }) {
+	const pc = platform === 'windows'; // the Windows app's wording; Android's page is unchanged
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in to Build</title><style>${STYLE}</style></head><body>
-<h1>Sign in to the Build Android app on this device?</h1>
-<p>This lets the Build app on this phone use your ${esc(host)} account.</p>
-<p class="s"><b>If you did not just tap Sign in inside the Build app, tap Cancel.</b></p>
+<h1>Sign in to the Build ${pc ? 'Windows' : 'Android'} app on ${pc ? 'this PC' : 'this device'}?</h1>
+<p>This lets the Build app on ${pc ? 'this PC' : 'this phone'} use your ${esc(host)} account.</p>
+<p class="s"><b>If you did not just ${pc ? 'click' : 'tap'} Sign in inside the Build app, ${pc ? 'click' : 'tap'} Cancel.</b></p>
 <form method="post" action="/api/app/login/confirm"><input type="hidden" name="state" value="${esc(state)}"><input type="hidden" name="key" value="${esc(key)}"><input type="hidden" name="token" value="${esc(token)}">
 <button class="go" type="submit">Continue</button><button type="submit" name="cancel" value="1">Cancel</button></form></body></html>`;
 }

@@ -62,7 +62,7 @@ import { Push } from './lib/push.mjs';
 import { ClaudeLogin } from './lib/login.mjs'; import { startLoginExpiry } from './lib/login-expiry.mjs';
 import { Voice, SHORTCUT_PATHS, shortcutGate, setVoicePush } from './lib/voice.mjs';
 import { Notifier, inQuiet } from './lib/notify.mjs';
-import { Apns, findKey } from './lib/apns.mjs'; import { unifiedPushFor } from './lib/unifiedpush.mjs';
+import { AppStream } from './lib/appstream.mjs'; import { Apns, findKey } from './lib/apns.mjs'; import { unifiedPushFor } from './lib/unifiedpush.mjs';
 import { Meeting } from './lib/meeting.mjs';
 import { Voices } from './lib/voices.mjs';
 import { Watcher, ME } from './lib/meeting-watch.mjs';
@@ -75,7 +75,7 @@ import { Board } from './lib/board.mjs';
 import { Search, tokens } from './lib/search.mjs';
 import { findConcierge, updateNote, finalAnswer, sendThought } from './lib/concierge.mjs'; import { makeFind } from './lib/find.mjs'; import { semanticFor, semRow } from './lib/semantic.mjs'; import { ConciergeNotes, followRow } from './lib/concierge-notes.mjs';
 import { appLinkInit, sawApp, chatLink, appInUse } from './lib/applink.mjs'; import { openDoor } from './lib/ctl-tokens.mjs';
-import { ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
+import { ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
 import { hostStats } from './lib/hoststats.mjs'; import { startWallPower, powerRatePut } from './lib/wallpower.mjs'; // wall power from Home Assistant beside the meters (off unless WALL_POWER_* are set)
 import { vizSnapshot, NetLedger } from './lib/viz.mjs';
 import { History } from './lib/vizhist.mjs';
@@ -198,7 +198,7 @@ const apnsKey = isLive() ? findKey() : null;
 let apns = null;
 if (process.env.APNS_STUB_FILE) apns = ((f) => ({ send: async (d, msg) => { await fs.appendFile(f, JSON.stringify({ token: d.token, env: d.env, msg }) + '\n'); return { ok: true, status: 200 }; }, sendBackground: async (d, data) => { await fs.appendFile(f, JSON.stringify({ token: d.token, env: d.env, background: data }) + '\n'); return { ok: true, status: 200 }; } }))(process.env.APNS_STUB_FILE);
 else if (apnsKey) try { apns = new Apns(apnsKey); console.log(`[apns] key ${apnsKey.keyId}, topic ${apnsKey.topic}`); } catch (e) { console.error('[apns] key unreadable:', e.message); }
-const push = new Push({ file: path.join(DATA, 'push.json'), subject: PUSH_SUBJECT, send: pushStub, apns, up: unifiedPushFor(unifiedpushConfig(), isLive()) }); // the Android app's UnifiedPush (lib/unifiedpush.mjs; null = off)
+const push = new Push({ file: path.join(DATA, 'push.json'), subject: PUSH_SUBJECT, send: pushStub, apns, up: unifiedPushFor(unifiedpushConfig(), isLive()), stream: new AppStream() }); // the Android app's UnifiedPush (lib/unifiedpush.mjs; null = off)
 devices.onRevoke = (id) => push.dropPaired(id); devices.onPair = (d) => notifier.external(['-t', 'New device paired with build', '--click', `${PUSH_ORIGIN}/`, `"${d.name}" was paired${d.lastIp ? ` from ${d.lastIp}` : ''} at ${new Date(d.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}. Not you? Remove it in Settings, Phones and other devices.`], { kind: 'ask', why: 'device paired', sw: 'PAIR_NOTIFY', toast: false }); // a removed device's push sign-ups go with it; every new pairing is told (security review, 2026-12-15), always as a push
 // The only thing that ever buzzes Sean's phone: a session stuck on a danger-list approval.
 // Renewing the box's Claude login from the page (the terminal's /login). Idle sessions are put to
@@ -517,7 +517,7 @@ const ROUTES = new Routes([
 	...conciergeRoutes({ chat, store, board, ACCOUNTS, SCRATCH }),
 	...followsRoutes({ chat, store, follows, UUID, prefsLoad }),
 	...filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID, REAL, FILE_ROOTS, FILE_RULES, HIDDEN }),
-	...appRoutes({ auth, self: (req, who) => RA.self(req, who), macDir: path.join(DATA, 'mac-app') }), ...devicesRoutes({ devices, remotePort: () => (remoteServer?.listening ? REMOTE_PORT : 0), urls: () => pairUrls({ urls: REMOTE_URLS, port: REMOTE_PORT, host: HOST, inDocker: IN_DOCKER }), reach: pairReach({ urls: REMOTE_URLS, port: REMOTE_PORT, inDocker: IN_DOCKER, publishedPort: REMOTE_PUBLISHED_PORT, tls: REMOTE_TRUSTED_PROXY.length > 0 }) , blocker: pairBlocker({ inDocker: IN_DOCKER, bind: REMOTE_BIND, host: HOST, profiles: COMPOSE_PROFILES }), ca: localCa({ origin: LOCAL_CA_ORIGIN || (REMOTE_TRUSTED_PROXY[0] ? `https://${REMOTE_TRUSTED_PROXY[0]}` : ''), host: LAN_HOST }) }),
+	...appRoutes({ auth, self: (req, who) => RA.self(req, who), feeds: appFeedDirs(DATA) }), ...devicesRoutes({ devices, remotePort: () => (remoteServer?.listening ? REMOTE_PORT : 0), urls: () => pairUrls({ urls: REMOTE_URLS, port: REMOTE_PORT, host: HOST, inDocker: IN_DOCKER }), reach: pairReach({ urls: REMOTE_URLS, port: REMOTE_PORT, inDocker: IN_DOCKER, publishedPort: REMOTE_PUBLISHED_PORT, tls: REMOTE_TRUSTED_PROXY.length > 0 }) , blocker: pairBlocker({ inDocker: IN_DOCKER, bind: REMOTE_BIND, host: HOST, profiles: COMPOSE_PROFILES }), ca: localCa({ origin: LOCAL_CA_ORIGIN || (REMOTE_TRUSTED_PROXY[0] ? `https://${REMOTE_TRUSTED_PROXY[0]}` : ''), host: LAN_HOST }) }),
 	...sessionsRoutes({ chat, store, sections, auth, wakes, watcher, records, bgReplies, UUID, defaults, moveRoots: { home: HOME, projects: PROJECTS, scratch: SCRATCH, refresh: () => (PROJ.flight ? refreshProjects().then(refreshProjects) : refreshProjects()) }, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL,
 		// defined further down the file (the table is built first): looked up when a request needs them
 		suggestions: { get: (...a) => suggestions.get(...a), pending: (...a) => suggestions.pending(...a), settle: (...a) => suggestions.settle(...a), claim: (...a) => suggestions.claim(...a), release: (...a) => suggestions.release(...a) },
