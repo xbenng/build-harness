@@ -1332,7 +1332,7 @@ export class ChatManager {
 			const mt = item.text && this.meeting && (meetingMeta || this.meeting.has(v.id)) ? this.meeting.brief(v.id, Boolean(meetingMeta)) : null;
 			if (mt) content.push({ type: 'text', text: mt });
 			if (fnote) content.push({ type: 'text', text: fnote });
-			if (item.text) content.push({ type: 'text', text: item.qt ? qtWrap(item.qt, item.text) : item.text }); if (item.via) content.push({ type: 'text', text: msgModeNote(item.via, this.store.session(v.id)?.convo) }); // via: how Ben's own message came in, and the mode now (lib/prompts.mjs)
+			if (item.text) content.push({ type: 'text', text: item.qt ? qtWrap(item.qt, item.text) : item.text }); if (item.via) content.push({ type: 'text', text: msgModeNote(item.via, this.store.session(v.id)?.convo) }); if (item.via && this.whereNote) { const wn = await this.whereNote(v, live); if (wn) content.push({ type: 'text', text: wn }); } // the concierge's map of machines and projects (lib/concierge-map.mjs) // via: how Ben's own message came in, and the mode now (lib/prompts.mjs)
 			// conversation mode switched while this process was already running: its system note cannot change (and restarting
 			// would throw the prompt cache away), so the first message after the switch carries the news. Not shown in the chat.
 			if (v.convoBrief && item.text) { content.push({ type: 'text', text: this.prompts.note(v.convoBrief === 'on' ? 'convoOn' : 'convoOff') }); v.convoBrief = null; } const heard = v.heard && item.text && takeHeardNote(v, { off: !this.store.session(v.id)?.convo }); if (heard) content.push({ type: 'text', text: heard }); // conversation mode: how much of the last spoken reply he actually heard (lib/voice-heard.mjs)

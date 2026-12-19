@@ -11,6 +11,7 @@ import { Duplex } from 'node:stream';
 import { machinesConfig } from './config.mjs';
 import { MachineProjects, newMachineFor } from './machine-projects.mjs';
 import { AgentUpdater, agentDownload } from './agent-update.mjs';
+import { whereNote } from './concierge-map.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
 import { openDoor } from './ctl-tokens.mjs';
@@ -43,6 +44,7 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });
 	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
+	chat.whereNote = whereNote(chat); // the concierge's map of machines and projects, on his messages when it changed
 	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message));
 	return { machines, door, ready };
 }
