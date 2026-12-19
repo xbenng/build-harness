@@ -303,7 +303,7 @@ export class Remotes {
 		const fit = h.protocol === 'vnc' && (await D.resize(r.id, PROBE.w, PROBE.h).then(() => true, (e) => { console.log(`[remote] ${h.name}: no fit (${e.stderr || e.message})`); return false; }));
 		if (!fit) delete r.preFit;
 		const args = h.protocol === 'rdp'
-			? ['stdbuf', '-oL', '-eL', this.freerdp, `/v:${target}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', '/f', '/cert:ignore', "/auth-pkg-list:!kerberos", '-gfx', '-aero', '-wallpaper', '/bpp:16', '/network:lan', '/log-level:INFO']
+			? ['stdbuf', '-oL', '-eL', this.freerdp, `/v:${target}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', '/f', '-decorations', '/cert:ignore', "/auth-pkg-list:!kerberos", '-gfx', '-aero', '-wallpaper', '/bpp:16', '/network:lan', '/log-level:INFO']
 			: ['stdbuf', '-oL', '-eL', this.vncviewer, ...(fit ? [] : ['-FullScreen']), '-AlertOnFatalError=0', '-ReconnectOnError=0', ...(who.user ? [] : ['-SecurityTypes=VncAuth,None']), target]; // no user: never the macOS login, which would ask for one
 		const env = { ...D.env(r.id), ...(h.protocol === 'rdp' ? this.rdpEnv : {}), ...(h.protocol === 'vnc' && who.user && !l.two ? { VNC_USERNAME: who.user } : {}),
 			...(viaM ? { RC_VIA_BIN: this.tunnel.bin, RC_VIA_ID: viaM.id, RC_VIA_PORT: String(h.port || (h.protocol === 'vnc' ? 5900 : 3389)), RC_LOCAL_PORT: String(lport), ...(this.tunnel.relay ? { TUNNEL_RELAY: this.tunnel.relay } : {}) } : {}) };

@@ -88,7 +88,7 @@ export function desktopTools(live) {
 		await drv.sync().catch(() => {});
 		const r = desks().list().find((d) => d.kind === 'machine' && d.machine?.id === mid && !d.machine.virtual);
 		if (!r?.machine?.rdp) return null;
-		const out = await rtools.find((t) => t.name === 'remote_connect').handler({ host: mid, width: a.width, height: a.height }, {});
+		const out = await rtools.find((t) => t.name === 'remote_connect').handler({ host: mid, width: a.width || 1920, height: a.height || 1200 }, {});
 		const note = `${r.machine.name} is Windows with Remote Desktop on, so this is an RDP session through its agent: smooth, with full control, but the PC's own screen locks while it is connected, and someone signed in there is signed out of the screen. For its real screen without RDP (screenshots, or VNC if one is installed), call desktop_start with screen: true.`;
 		return { ...out, content: [{ type: 'text', text: note }, ...(out.content || [])] };
 	};
