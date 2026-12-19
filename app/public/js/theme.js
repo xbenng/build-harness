@@ -11,8 +11,21 @@ export function setMsgStyle(v) {
 	try { if (v === 'bubble') localStorage.removeItem('msgStyle'); else localStorage.setItem('msgStyle', v); } catch {}
 	return v;
 }
+// Text size (Thomas, 2026-12-19: "the text in this tool is really small ... I run a very high DPI screen"), per browser: the whole
+// page scaled with CSS zoom on <html>, since its sizes are in px. Framed pages (desktops, the terminal, the map) keep their own.
+export const TEXT_SIZES = [90, 100, 110, 125, 140, 160];
+export function setTextSize(pct) {
+	const v = TEXT_SIZES.includes(Number(pct)) ? Number(pct) : 100, root = document.documentElement;
+	// framed pages are zoomed back to 100% (--tzinv, app.css html.tz iframe): zoomed with the page, the Desktop viewer fitted the
+	// picture to the wrong size and cropped it (Thomas at 110%, 2026-12-19), as Safari's own page zoom did to the map behind chats
+	if (v === 100) { root.style.removeProperty('zoom'); root.style.removeProperty('--tzinv'); root.classList.remove('tz'); }
+	else { root.style.zoom = String(v / 100); root.style.setProperty('--tzinv', String(100 / v)); root.classList.add('tz'); }
+	try { if (v === 100) localStorage.removeItem('textSize'); else localStorage.setItem('textSize', String(v)); } catch {}
+	return v;
+}
 export function initTheme(ctx) {
 try { setMsgStyle(localStorage.getItem('msgStyle')); } catch { setMsgStyle('bubble'); }
+try { setTextSize(localStorage.getItem('textSize')); } catch {}
 const { st, prefPut, identColor, paintSessions, setStatus } = ctx;
 // Font (Ben, 2026-11-16): any Google Fonts family, per browser. The server self-hosts it (POST /api/font), the page only links /userfonts/…
 function setFont(f) {

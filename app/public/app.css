@@ -2494,6 +2494,7 @@ html[data-theme="obsidian"]:not([data-msg="quote"]) .prose.reply { border-left: 
 #chat.vizbg { isolation: isolate; }
 .chatbg { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .chatbg[hidden] { display: none; }
+html.tz iframe { zoom: var(--tzinv, 1); } /* the text size (js/theme.js setTextSize) does not reach framed pages: each keeps its own 100% */
 .chatbg iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; pointer-events: none; }
 .chatbg .shade { position: absolute; inset: 0; background: var(--bg); opacity: var(--viz-shade, .82); }
 /* the chat background's pop-up from the Agents button (hover; long-press on a phone) */
