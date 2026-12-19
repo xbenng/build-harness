@@ -3,8 +3,8 @@
 // result, the <plan> JSON). While the turn runs it is docked above the message box (#planbar, like a waiting question's #qbar), so it
 // stays in sight however far the turn's steps and text run, as in the Claude desktop app; when the turn ends (its result), a new turn
 // starts or another chat opens, it settles into the transcript where the first update_plan came (a hidden placeholder). On a reload
-// it goes straight there. The recap is a card of its own after the working steps; its reply
-// buttons send their words as the user's next message. Nothing here runs at load.
+// it goes straight there. The recap is a card of its own; wrap_up is called before the turn's closing text, so when the turn ends
+// (its result, or a new turn) the card moves below that text, the last thing in the turn, on a reload too. Its reply buttons send their words as the user's next message. Nothing here runs at load.
 import { h, api, fail } from '/js/core.js';
 
 export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up'];
@@ -23,7 +23,9 @@ function merge(prev, { intro, items } = {}) {
 // being drawn is happening now (not a reload's replay); dock(): the #planbar element
 export function initTurnCards({ append, S, live = () => true, dock = () => document.getElementById('planbar') }) {
 	let plan = null; // this turn's checklist: { el, spot (its place in the log), docked, ids, p }
-	const settle = () => { // into its place in the transcript
+	let last = null; // this turn's recap card, moved to the turn's end when it ends
+	const settle = () => { // into its place in the transcript; the recap to the end of the turn
+		if (last) { if (last.isConnected) append(last); last = null; }
 		if (!plan?.docked) return;
 		plan.spot.replaceWith(plan.el); plan.docked = false;
 		const d = dock(); if (d) d.hidden = !d.children.length;
@@ -58,7 +60,7 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 				if (Array.isArray(b.input?.items) || typeof b.input?.intro === 'string') { plan.p = merge(plan.p, b.input); paint(); }
 				return true;
 			}
-			if (b.name === 'mcp__build__wrap_up') { append(recap(b.input)); return true; }
+			if (b.name === 'mcp__build__wrap_up') { last = append(recap(b.input)); return true; }
 			return false;
 		},
 		// a tool_result event: true when it answered a checklist call (its <plan> is what the list became)
@@ -73,7 +75,7 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		// the turn ended (its result): the checklist settles into the transcript
 		settle,
 		// another chat opens (the log is emptied): nothing of this one stays docked
-		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; },
+		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; },
 	};
 }
 
