@@ -1652,12 +1652,12 @@ export class ChatManager {
 		if (forkedAt < 0) throw Object.assign(new Error('That message is not in this chat\'s loaded history. Reopen the chat and try again.'), { status: 409 });
 		let id, autoHue = null;
 		if (at && !at.keepUuid) { // the first message: nothing before it to copy, the branch starts empty
-			const nv = await this.create({ cwd: v.cwd, account: v.account }); id = nv.id;
+			const nv = await this.create({ cwd: v.cwd, account: v.account, machine: v.machine }); id = nv.id; // on the same machine
 		} else {
 			const res = await this.sdk(v, (o) => forkSession(v.id, { ...o, title, ...(at ? { upToMessageId: at.keepUuid } : {}) }));
 			id = res.sessionId; if (kind !== 'side') autoHue = this.newHue(id); // a side chat is in no list: no colour from the bag
 		}
-		const side = kind === 'side'; this.store.upsertSession(id, { cwd: v.cwd, account: v.account, origin: 'build', title, createdAt: Date.now(), lastUserAt: Date.now(), seenAt: Date.now(), model: meta.model, effort: meta.effort, ran: meta.ran, mode: meta.mode, ...(side ? {} : { parentId: v.id, forkedAt, family }), costTotal: side ? null : meta.costTotal || null, ...(autoHue != null ? { autoHue } : {}), ...extra }); // a side chat is no branch: no parentId/family, so branches() never counts it
+		const side = kind === 'side'; this.store.upsertSession(id, { cwd: v.cwd, account: v.account, ...(isRemote(v.machine) ? { machine: v.machine } : {}), origin: 'build', title, createdAt: Date.now(), lastUserAt: Date.now(), seenAt: Date.now(), model: meta.model, effort: meta.effort, ran: meta.ran, mode: meta.mode, ...(side ? {} : { parentId: v.id, forkedAt, family }), costTotal: side ? null : meta.costTotal || null, ...(autoHue != null ? { autoHue } : {}), ...extra }); // a side chat is no branch: no parentId/family, so branches() never counts it
 		if (!meta.family && !side) this.store.upsertSession(v.id, { family });
 		this.listCache = this.listing = null; this.pingFeed();
 		return { id, text: at?.text || '', forkedAt };

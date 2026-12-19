@@ -317,6 +317,25 @@ test('a rewind to the first message sets the transcript aside on the machine; Mo
 	} finally { await w.done(); }
 });
 
+test('a fork of a remote chat is a chat on the same machine, its transcript written there', async () => {
+	const w = await world();
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const { Store } = await import('../lib/store.mjs');
+	try {
+		const cwd = '/home/lab/proj', folder = path.join(w.claudeDir, 'projects', '-home-lab-proj');
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'q', cwd) + botLine('a1', 'u1', 'a', cwd));
+		const store = new Store(path.join(w.root, 'meta.json'));
+		const mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } });
+		mgr.remotes = w.chat.remotes;
+		store.upsertSession(SID, { cwd, machine: w.st.machine, origin: 'build' });
+		const id = (await mgr.fork(await mgr.view(SID))).id;
+		assert.equal(store.session(id).machine, w.st.machine, 'the fork keeps its machine');
+		assert.equal((await mgr.view(id)).machine, w.st.machine);
+		assert.ok(await fsp.stat(path.join(folder, `${id}.jsonl`)).then(() => true, () => false), 'its transcript is on the machine');
+	} finally { await w.done(); }
+});
+
 test('a remote chat\'s terminal is a shell on the machine, in the chat\'s folder', { skip: WIN && 'no pty on Windows agents yet' }, async () => {
 	const { spawn } = await import('node:child_process');
 	const w = await world();
