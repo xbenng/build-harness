@@ -42,6 +42,7 @@ export class Store {
 	upsertSession(id, patch) {
 		const cur = (this.data.sessions[id] ||= { createdAt: Date.now() });
 		Object.assign(cur, patch);
+		if (!cur.machine) { const m = this.machineFor?.(id); if (m) cur.machine = m; } // the paired machine it runs on, whoever writes the entry (lib/machine-adopt.mjs keepMachine)
 		this.saveSoon();
 		return cur;
 	}

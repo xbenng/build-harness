@@ -246,6 +246,40 @@ test('ChatManager lists a remote chat with its machine and opens its history fro
 	} finally { await w.done(); }
 });
 
+test('a chat found on a machine and touched here stays on that machine, offline, after a restart while the machine is away', async () => {
+	const w = await world();
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const { Store } = await import('../lib/store.mjs');
+	try {
+		const cwd = '/home/lab/proj', folder = path.join(w.claudeDir, 'projects', '-home-lab-proj'), file = path.join(w.root, 'meta.json');
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'from the lab', cwd) + botLine('a1', 'u1', 'hello from the lab', cwd));
+		const boot = () => { const store = new Store(file), mgr = new ChatManager({ store, dataDir: path.join(w.root, 'data'), warmCwd: w.root, query: () => { throw new Error('no claude here'); } }); mgr.paired = w.chat.paired; return { store, mgr }; };
+		const one = boot();
+		await one.mgr.list({}); // found, not in the store yet
+		one.store.upsertSession(SID, { pins: [], origin: 'adopted', cwd }); // a write with no View open: the last list says where it is
+		assert.equal(one.store.session(SID).machine, w.st.machine, 'written from the list');
+		delete one.store.data.sessions[SID];
+		const v1 = await one.mgr.view(SID); await one.mgr.pin(v1, true); // the first write of an open chat's entry
+		assert.equal(one.store.session(SID).machine, w.st.machine, 'written with the pin');
+		one.store.upsertSession('00000000-0000-4000-8000-000000000001', { origin: 'adopted', cwd: w.root });
+		assert.ok(!('machine' in one.store.session('00000000-0000-4000-8000-000000000001')), 'a chat on this computer gets none');
+		one.store.session(SID).createdAt = Date.now() - 2 * 86400_000; // not the "created, never spoken to" that is dropped after a day
+		assert.ok(one.store.flush());
+
+		w.loop.stop(); await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
+		for (const mux of w.machines.links.values()) (await mux).close('test');
+		w.chat.paired.byId.clear(); // build restarted: what the machine last listed is gone too
+		const two = boot();
+		const row = (await two.mgr.list({})).find((r) => r.id === SID);
+		assert.ok(row, 'still in the list'); assert.equal(row.machine, w.st.machine); assert.equal(row.offline, true); assert.equal(row.pinned, true);
+		assert.ok(two.store.session(SID), 'its entry is kept');
+		const v2 = await two.mgr.view(SID);
+		assert.equal(v2.machine, w.st.machine, 'not a chat on this computer'); assert.equal(v2.historyMissing, true, 'read again once the machine is back');
+		await assert.rejects(two.mgr.machineOf(v2).checkCwd(v2.cwd, v2), (e) => e.status === 503 && e.code === 'EMACHINEOFFLINE'); // what a message sent now is told
+	} finally { await w.done(); }
+});
+
 /* ---------- milestone 5: surviving disconnects ---------- */
 function lines(p) {
 	const out = []; let buf = '';
