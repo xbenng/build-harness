@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.20-3",
+    "edge": "2026.12.20-4",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.20-4",
+      "date": "2026-12-20",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.20-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:5db8d3aadd814fe47db378b7115a14950fca483fef384a8a06d3dd17c2049dba",
+          "sizeBytes": 4040939836
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.20-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:fa82459d1fe9adcb9ca821ab9e2936594c7e7662b28bde7e0ab353a1aa1661da",
+          "sizeBytes": 2682112554
+        }
+      },
+      "changes": [
+        "Voice: The sound before Claude speaks is a warm chord over a soft low thump instead of the xylophone-like glass strike, and the listening chime now follows the sounds volume and also plays when audio starts late on iPhone."
+      ]
+    },
     {
       "version": "2026.12.20-3",
       "date": "2026-12-20",
