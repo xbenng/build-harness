@@ -321,19 +321,33 @@
 	   private, on his device only"). All made here in the page on this device's own AudioContext: nothing is sent, nothing is
 	   pushed, nothing reaches another device or the chat. Each has its own shape so they are not confused with each other
 	   (heard, silentEnd and message were here until 2026-12-07: the activity sounds' start and finished cues took their place):
-	     listen     quick soft rising C5 → E5 → G5              the microphone is open: a conversation starts, or he unmutes
+	     listen     quick soft rising C5 → E5 → G5              listening is armed: the microphone is live and Claude will hear him.
+	                Played when a conversation starts and when he unmutes; since 2026-12-20, if the audio is not running yet at that
+	                moment (started without a touch of its own, iOS), it waits and plays the moment the audio runs, while the conversation
+	                is still on, unmuted and Claude is not speaking. Ben auditioned 12 alternatives that day (a design prototype page
+	                build-voice-cues-2/, R1-R12) and kept this one "for now".
 	     interrupt  very short falling A5 → E5                 he talked over Claude (or tapped Stop) and Claude went quiet
-	   All 26-32 dB under speech. One switch with the wait sounds: Settings "Sound cues" (localStorage.voiceThink). */
+	   All 26-32 dB under speech. One switch with the wait sounds: Settings "Sound cues" (localStorage.voiceThink), and since 2026-12-20
+	   they follow the conversation-sounds volume (voiceCueVol, the activity sounds' curve, scaled so the default 50 % keeps their level). */
 	const CUES = {
 		listen: { notes: [523.25, 659.25, 783.99], peak: 0.022, gap: 0.07, decay: 0.5 },
 		interrupt: { notes: [880, 659.25], peak: 0.025, gap: 0.06, decay: 0.22 },
 		mute: { notes: [523.25, 392], peak: 0.03, gap: 0.12, decay: 0.3 }, // the microphone is muted (tap or AirPods press); unmuting plays listen
 	};
 	const cueAt = (c, dest, t0, name, scale = 1) => { const k = CUES[name]; chimeAt(c, dest, t0, 0, k.peak * scale, k.notes, k.gap, k.decay); };
+	// the conversation-sounds volume, on the activity sounds' curve, relative to its default (so 50 % plays the levels above)
+	const cueVolK = () => { const v = Number(localStorage.voiceCueVol), d = window.ActivityCues.defaultVolume; return (Math.max(0, Math.min(100, localStorage.voiceCueVol != null && localStorage.voiceCueVol !== '' && Number.isFinite(v) ? v : d)) / d) ** 2; };
 	// Listening cue on every hand-back (speaking → listening) too, not only at start and unmute
 	const LISTEN_EVERY_TURN = false;
 	let lastState = '', lastMessageCue = 0, wordsSince = false; // wordsSince: Claude's words have arrived this turn (their audio may still be on its way)
-	function cue(name) { if (!thinkEnabled() || phase !== 'on' || !ctx || ctx.state !== 'running') return; try { cueAt(ctx, ctx.destination, ctx.currentTime + 0.02, name); } catch {} }
+	let listenWaits = false; // the ready cue was due while the audio was not running yet: it plays once it runs
+	function cue(name) {
+		if (!thinkEnabled() || phase !== 'on' || !ctx) return;
+		if (ctx.state !== 'running') { if (name === 'listen') listenWaits = true; return; }
+		if (name === 'listen') listenWaits = false;
+		try { const k = cueVolK(); if (k > 0) cueAt(ctx, ctx.destination, ctx.currentTime + 0.02, name, k); } catch {} // localStorage can throw (storage off)
+	}
+	function listenLate() { if (!listenWaits || !ctx || ctx.state !== 'running') return; listenWaits = false; if (phase === 'on' && !muted && !speaking()) cue('listen'); } // once the audio runs it is now or never: a later interruption must not bring back a stale ready cue
 	function cueMessage() { const now = performance.now(); if (now - lastMessageCue < 3000) return; lastMessageCue = now; sounds.finish('finished'); } // Claude's words start arriving: the finished cue (its reply waits for it in play())
 	const cueListen = () => cue('listen');
 	const cueInterrupt = () => cue('interrupt');
@@ -388,7 +402,7 @@
 	function onState() {
 		if (phase !== 'on') return;
 		if (ctx.state !== 'running') { lost = true; if (playing.size || queued.length) heardSend({ paused: true }); recover(false); } // replay() reports the plays again
-		else if (lost && !recovering) recover(true);
+		else { if (lost && !recovering) recover(true); listenLate(); }
 	}
 	let routeTimer = 0;
 	navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (phase === 'on') { clearTimeout(routeTimer); routeTimer = setTimeout(() => recover(true), 500); } });
@@ -722,6 +736,7 @@
 	}
 	// Leaving does not stop Claude: a job still running finishes, and its result goes to the phone as a notification
 	async function end() {
+		listenWaits = false;
 		const busy = working || bg;
 		phase = 'off'; hearing = ignoring = false; muted = false; ending = null; es?.close(); es = null; silence('end'); endBubble(); headsetSync();
 		if (busy) note('Claude is still working. You will get a notification when it is done.');
@@ -780,7 +795,7 @@
 		micLvl = 0; // hearing/ut/spec are cleared once the microphone is really let go (below): a quick unmute keeps the utterance going as it was
 		talk.style.setProperty('--level', 0);
 		render();
-		if (!on) { lead.length = 0; cueListen(); warm(true); } else cue('mute');
+		if (!on) { lead.length = 0; cueListen(); warm(true); } else { listenWaits = false; cue('mute'); }
 		headsetSync(); window.VoiceHeadset?.mic(!on);
 		muting = muting.then(async () => {
 			if (phase !== 'on' || muted !== on) return;

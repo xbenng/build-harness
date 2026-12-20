@@ -8,7 +8,7 @@
      tool        call cells, comet      two low glass notes in a heartbeat rhythm; kick, shaker and woodblock
      question    red ask cell           E up to A on glass, left open; repeats at most 3 times, softer each time
      background  subagent dots          a glide down hands off, then a warm open chord every ~6 s; a far tom; stops after 60 s
-     finished    mark settles           a C major chord rolling in on glass with a soft swell under it (before the reply is spoken)
+     finished    mark settles           a C major chord on warm keys over a soft low thump, a short swell under it (before the reply is spoken)
      error       red cells              a soft falling glide over a low glass note; two muffled toms
    Rules: a short turn plays only the start cue and the end cue (state changes in the first 3 s are silent); after 3 s the current
    state's loop plays, its pulses spreading out and softening over a minute; state cues at least 1.2 s apart (flickering tool calls only
@@ -89,8 +89,12 @@ function kit(c) {
 	const block = (dest, t, n, peak) => pitchDrop(dest, t, N(n), soft ? 1 : 1.08, 0.012, peak, 0.075);
 	const tom = (dest, t, n, peak) => pitchDrop(dest, t, N(n), soft ? 1.1 : 1.5, 0.07, peak, 0.22);
 	const kick = (dest, t, peak) => { pitchDrop(dest, t, 130, soft ? 170 / 130 : 2, 0.06, peak, 0.16); rim(dest, t, peak * 0.12); };
+	// warm keys: a sine with a quickly fading 2nd and 3rd harmonic, rounded attack (an electric-piano feel, no strike); the finished chord
+	const keys = (dest, t, n, peak, decay, a = 0.01) => { const f = N(n); tone(dest, 'sine', f, t, a, peak, decay); tone(dest, 'sine', f * 2, t, a, peak * 0.35, decay * 0.35); tone(dest, 'sine', f * 3, t, a, peak * 0.08, decay * 0.15); };
+	// a soft low thump: a sine sliding down to the note, 6 ms attack, no click (the finished chord's weight)
+	const thump = (dest, t, n, peak) => { const f = N(n), o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * 1.4, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(Math.max(peak, 0.0002), t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.206); o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.26); };
 	const softly = (fn) => { const was = soft; soft = true; try { return fn(); } finally { soft = was; } };
-	return { c, N, setStep: (s) => { step = s; }, softly, tone, glass, airPad, glint, glide, hat, rim, block, tom, kick };
+	return { c, N, setStep: (s) => { step = s; }, softly, tone, glass, airPad, glint, glide, hat, rim, block, tom, kick, keys, thump };
 }
 
 // set D, one entry per state: onset(V, dest, t, k) → seconds its notes last; pulse(V, dest, t, n, k, mem) for the loop
@@ -111,8 +115,11 @@ const STATES = {
 	background: { every: 6, life: 60, trim: 3,
 		onset: (V, d, t, k) => { V.glint(d, t, 'E6', 'E5', 0.32, 0.03 * k); return 0.32; },
 		pulse: (V, d, t, n, k) => { V.airPad(d, t, 1.6, n % 2 ? ['A3', 'E4'] : ['C4', 'G4'], 0.028 * k, 1400); } },
-	finished: { trim: 1,
-		onset: (V, d, t, k) => { ['C5', 'E5', 'G5', 'C6'].forEach((n, i) => V.glass(d, t + i * 0.035, n, 0.033 * k, 0.9)); V.airPad(d, t + 0.05, 0.7, ['C5', 'G5'], 0.012 * k); return 0.3; } },
+	// "S12 Chord + low tom" (Ben, 2026-12-20, from a design prototype page: the glass roll with a kick and rim click was
+	// "an aggressive xylophone"; softer sines were "not distinct enough", "it should have more impact, closer to the original"): the C chord
+	// all at once on warm keys over a soft low thump on C3 (ACCENT), a short swell under it. Same level as before, no hard strike.
+	finished: { trim: 0,
+		onset: (V, d, t, k) => { ['C5', 'E5', 'G5', 'C6'].forEach((n) => V.keys(d, t, n, 0.024 * k, 0.7)); V.airPad(d, t + 0.02, 0.55, ['C5', 'G5'], 0.01 * k, 2000); return 0.25; } },
 	error: { trim: 6.5,
 		onset: (V, d, t, k) => { V.glide(d, t, 520, 360, 0.35, 0.04 * k); V.glass(d, t, 'A4', 0.022 * k, 0.8); V.glass(d, t, 'A5', 0.01 * k, 0.6); return 0.45; } },
 };
@@ -122,14 +129,14 @@ const GROOVE = {
 	tool: [[0, 'kick', 1], [0.25, 'hat', 0.55], [0.5, 'block', 0.8, 'G5'], [0.75, 'hat', 0.55], [0.625, 'hat', 0.3, null, 1], [0.875, 'block', 0.45, 'C6', 1]],
 	background: [[0, 'tom', 0.8, 'G3'], [0.5, 'hat', 0.3, null, 1]],
 };
-const ACCENT = { thinking: [[0, 'tom', 0.7, 'C4']], reading: [[0, 'rim', 0.8]], tool: [[0, 'kick', 0.8], [0.17, 'block', 0.5, 'G5']], question: [[0, 'rim', 0.6]], background: [[0, 'tom', 0.6, 'G3']], finished: [[0, 'kick', 0.7], [0.14, 'rim', 0.6]], error: [[0, 'tom', 0.8, 'E3'], [0.2, 'tom', 0.7, 'C3']] };
-const DRUM_PEAK = { hat: 0.02, rim: 0.03, kick: 0.075, tom: 0.06, block: 0.045 };
+const ACCENT = { thinking: [[0, 'tom', 0.7, 'C4']], reading: [[0, 'rim', 0.8]], tool: [[0, 'kick', 0.8], [0.17, 'block', 0.5, 'G5']], question: [[0, 'rim', 0.6]], background: [[0, 'tom', 0.6, 'G3']], finished: [[0, 'thump', 1, 'C3']], error: [[0, 'tom', 0.8, 'E3'], [0.2, 'tom', 0.7, 'C3']] };
+const DRUM_PEAK = { hat: 0.02, rim: 0.03, kick: 0.075, tom: 0.06, block: 0.045, thump: 0.061 };
 function drums(V, ax, list, dest, t, span, lvl) {
 	if (!dest || !(lvl > 0) || !list) return;
 	for (const [at, d, l, n, opt] of list) {
 		if (opt && Math.random() >= ax.cpu) continue;
-		const p = DRUM_PEAK[d] * l * lvl * (d === 'kick' || d === 'tom' ? 0.7 + 0.6 * ax.ram : 1), tt = t + at * span + (at ? jit(0.004, 1) : 0);
-		if (d === 'tom' || d === 'block') V[d](dest, tt, n, p); else V[d](dest, tt, p);
+		const p = DRUM_PEAK[d] * l * lvl * (d === 'kick' || d === 'tom' || d === 'thump' ? 0.7 + 0.6 * ax.ram : 1), tt = t + at * span + (at ? jit(0.004, 1) : 0);
+		if (d === 'tom' || d === 'block' || d === 'thump') V[d](dest, tt, n, p); else V[d](dest, tt, p);
 	}
 }
 // the thinking stream's voices (variant I of the audition): glass through a gentle 3.6 kHz lowpass (one per bus), a soft tom on C4 and a soft shaker
