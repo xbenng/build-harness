@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.20-1",
+    "edge": "2026.12.20-3",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.20-3",
+      "date": "2026-12-20",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.20-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2aaf237d5f88bcc76b16d9b36c86d885a2e1a9cc1386f25ee37c13bf98370f26",
+          "sizeBytes": 4040931372
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.20-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:fcf70ec426a496bfe23ab92799fa28c5556f79a2d233bf8aae5cacdb50f04d23",
+          "sizeBytes": 2682116184
+        }
+      },
+      "changes": [
+        "Fixed: Quick thought: on a phone the empty box is one line again, with its send arrow centred (its hint ends in … when it does not fit)"
+      ]
+    },
     {
       "version": "2026.12.20-1",
       "date": "2026-12-20",

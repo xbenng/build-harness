@@ -1,7 +1,7 @@
 // node test/e2e-zoom.mjs [port] — pictures in the file viewer zoom inside their own box (zoomPic() in app.js) while the page never
 // zooms: desktop double-click, ⌃+wheel (Chrome's trackpad pinch), Safari's gesture events (synthetic here), drag/scroll to pan,
 // + − 0 keys, the fit button; phone: a real two-finger pinch (CDP touch), one-finger pan without closing the viewer, double-tap
-// back to fit, and at fit a swipe still closes the viewer; a picture attached to a message opens in the same viewer. PDFs (zoomDoc()):
+// back to fit, at fit a swipe right steps to the chat's picture before and a pull down closes the viewer; a picture attached to a message opens in the same viewer. PDFs (zoomDoc()):
 // pages as pictures, ⌃+wheel/gesture/keys/double-click/pinch zoom about the pointer, sharper pages once settled (a failed one keeps
 // the last good page), native scrolling, swipe-away at fit, the framed fallback for a PDF the server cannot draw.
 // Scripted backend like e2e-tool-thumbs.mjs. VENDOR_MODULES=~/.local/opt/build/app/node_modules when the checkout has none.
@@ -274,15 +274,17 @@ async function phone(browser, label) {
 	const vt = await page.evaluate(() => document.getElementById('viewer').style.translate);
 	check(`${label}: one finger pans the zoomed picture`, st.tx > tx0 + 60 || st.tx === 0, `tx ${tx0} -> ${st.tx}`);
 	check(`${label}: and the viewer stays open (no swipe-away while zoomed)`, (await page.locator('#viewer').isVisible()) && !vt, vt);
-	// a second finger landing while a swipe-away is under way puts the viewer back (the swipe is dropped)
+	// a second finger landing while a swipe-away is under way puts the viewer back (the swipe is dropped). A pull down from the header:
+	// with another picture in the chat a swipe right is a step to it (js/picture-steps.js), not the swipe-away
 	await tap(); await sleep(90); await tap(); await sleep(400); // back to fit first
-	await touch('touchStart', [[cx, cy]]);
-	for (let i = 1; i <= 5; i++) { await touch('touchMove', [[cx + i * 10, cy]]); await sleep(16); }
+	const vh = await page.locator('#viewer .view-head').boundingBox(), hx = vh.x + vh.width / 2, hy = vh.y + vh.height / 2;
+	await touch('touchStart', [[hx, hy]]);
+	for (let i = 1; i <= 5; i++) { await touch('touchMove', [[hx, hy + i * 10]]); await sleep(16); }
 	const mid = await page.evaluate(() => document.getElementById('viewer').style.translate);
-	await touch('touchStart', [[cx + 50, cy], [cx - 40, cy + 10]]); await sleep(300);
+	await touch('touchStart', [[hx, hy + 50], [cx - 40, cy + 10]]); await sleep(300);
 	const after2 = await page.evaluate(() => document.getElementById('viewer').style.translate);
 	await touch('touchEnd', []); await sleep(300);
-	check(`${label}: a pinch that starts mid-swipe puts the viewer back in place`, /^[1-9]\d*(\.\d+)?px/.test(mid) && !after2 && (await page.locator('#viewer').isVisible()), `${mid} -> '${after2}'`);
+	check(`${label}: a pinch that starts mid-swipe puts the viewer back in place`, /^0(px)? [1-9]\d*(\.\d+)?px/.test(mid) && !after2 && (await page.locator('#viewer').isVisible()), `${mid} -> '${after2}'`);
 	await tap(); await sleep(90); await tap(); await sleep(400); // zoomed in again for the double-tap check
 	// double-tap back to fit
 	await tap(); await sleep(90); await tap(); await sleep(400);
@@ -290,11 +292,20 @@ async function phone(browser, label) {
 	await tap(); await sleep(90); await tap(); await sleep(400);
 	check(`${label}: a double-tap at fit zooms in`, (await state(page)).s > 1.5);
 	await tap(); await sleep(90); await tap(); await sleep(400);
-	// at fit, a swipe right still closes the viewer
-	await touch('touchStart', [[60, cy]]);
-	for (let i = 1; i <= 10; i++) { await touch('touchMove', [[60 + i * 20, cy + 2]]); await sleep(16); }
+	// at fit, a swipe right goes to the chat's picture before this one (js/picture-steps.js, PR #16: the chat also has attached.png);
+	// at the first picture it only gives a little; a pull down closes the viewer. With nothing to step to (the PDF below) a swipe right closes it.
+	const swipeRight = async () => { await touch('touchStart', [[60, cy]]); for (let i = 1; i <= 10; i++) { await touch('touchMove', [[60 + i * 20, cy + 2]]); await sleep(16); } await touch('touchEnd', []); await sleep(500); };
+	const shown = () => page.evaluate(() => document.querySelector('#viewer .zpic img')?.getAttribute('src'));
+	await swipeRight();
+	await page.waitForSelector('#viewer .zpic.ready', { timeout: 5000 }).catch(() => {});
+	check(`${label}: at fit size a swipe right steps to the chat's picture before`, (await page.locator('#viewer').isVisible()) && (await shown()) === ATT, await shown());
+	await swipeRight();
+	check(`${label}: at the first picture a swipe right leaves the viewer open on it`, (await page.locator('#viewer').isVisible()) && (await shown()) === ATT, await shown());
+	const hd = await page.locator('#viewer .view-head').boundingBox();
+	await touch('touchStart', [[hd.x + hd.width / 2, hd.y + hd.height / 2]]);
+	for (let i = 1; i <= 10; i++) { await touch('touchMove', [[hd.x + hd.width / 2 + 2, hd.y + hd.height / 2 + i * 25]]); await sleep(16); }
 	await touch('touchEnd', []); await sleep(500);
-	check(`${label}: at fit size a swipe right still closes the viewer`, await page.locator('#viewer').isHidden());
+	check(`${label}: a pull down closes the picture viewer`, await page.locator('#viewer').isHidden());
 	// an attached picture on the phone
 	await page.locator('#log .user .imgs a').first().tap();
 	await page.waitForSelector('#viewer .zpic.ready', { timeout: 5000 }).catch(() => {});
