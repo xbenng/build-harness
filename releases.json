@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.19-13",
+    "edge": "2026.12.20-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.20-1",
+      "date": "2026-12-20",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.20-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:1da581e8a4b71b2deeb270b07fae89a7efbeaf408a5ec3721a7937e3cd731326",
+          "sizeBytes": 4040915266
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.20-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:dcb7139e7228eea785efca9fba92b249664243b7d09e318a3d0a0792ecd64949",
+          "sizeBytes": 2682120118
+        }
+      },
+      "changes": [
+        "Chats: Claude Code is updated to 2.1.353."
+      ]
+    },
     {
       "version": "2026.12.19-13",
       "date": "2026-12-20",
