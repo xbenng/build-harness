@@ -4,6 +4,6 @@ import { json } from '../lib/http.mjs';
 
 export function usageRoutes({ chat, DEFAULT_ACCOUNT }) {
 	return [
-		['GET', '/api/usage', async ({ res, url }) => json(res, 200, await chat.usage(url.searchParams.get('account') || DEFAULT_ACCOUNT))],
+		['GET', '/api/usage', async ({ res, url }) => json(res, 200, await chat.usageLive(url.searchParams.get('account') || DEFAULT_ACCOUNT))],
 	];
 }

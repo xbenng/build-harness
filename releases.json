@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.19-11",
+    "edge": "2026.12.19-12",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-12",
+      "date": "2026-12-20",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-12",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:129211344ed403e4e50177e1102fa07b5bef9709b69bbe55cbcc53e3e2a462dd",
+          "sizeBytes": 4034154233
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-12",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:d5e6f5833b5780b8445f8c2ecffb5182f864ff5ecb960c688a23a7995d73f7b9",
+          "sizeBytes": 2682116184
+        }
+      },
+      "changes": [
+        "Fixed: The usage bar now updates the moment a chat hits a usage limit (showing 100% and when it resets), keeps up while chats work, and limit reset times in chats show in your own time zone."
+      ]
+    },
     {
       "version": "2026.12.19-11",
       "date": "2026-12-19",

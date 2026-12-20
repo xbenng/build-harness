@@ -32,7 +32,7 @@ import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
 import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from './voice-heard.mjs';
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
-import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs';
+import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
 import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
@@ -474,7 +474,7 @@ export class Live {
 				else if (this.limitHit && isSpare(this.payer) && !SP.limitedFor(this.payer, this.model)) SP.markBad(this.payer, Math.max(60_000, this.retryAfter || 5 * 60_000), 'rate_limit'); // an API key's own rate limit (429), after Claude Code's retries: its retry-after, else 5 minutes
 				// out: the whole login, or only this chat's model's own cap on it (Fable's weekly cap: lib/spares.mjs limitScope). A 429 on the
 				// own login with no usage-limit refusal behind it is neither: the turn just ends with the error, no failover, no API
-				const limited = (this.limitHit || broke) && SP.limitedFor(this.payer, this.model); this.limitHit = false; this.retryAfter = 0;
+				if (this.limitHit) this.mgr.refreshUsage?.(this.payer); const limited = (this.limitHit || broke) && SP.limitedFor(this.payer, this.model); this.limitHit = false; this.retryAfter = 0; // refreshUsage: the profile's bar asks the plan again (a refusal without a rate_limit_event)
 				if (limited) { this.switching = true; setTimeout(() => this.mgr.failover(v, this).catch((e) => console.error('failover', e)), 0); continue; }
 				v.tried = null; if (!m.is_error) dropLimitWakes(this.mgr.wakes, v.id); // running again: no limit wake needed (lib/spares.mjs)
 				// lib/notify.mjs: an error result is a failure (not a Stop he pressed: that is `interrupted`, filtered above, or preempted)
@@ -581,14 +581,14 @@ export class Live {
 				// one of these comes with every API call: say something only when the state changes, not every call of a warning
 				const info = m.rate_limit_info || {};
 				this.mgr.spares.note(this.payer, info, this.model); // which login (or which model's own cap on it) is limited until when, for choosing who pays next
-				const key = `${info.status || ''}|${info.rateLimitType || ''}|${info.resetsAt || ''}`;
-				if (key !== this.rateKey) {
+				const key = `${info.status || ''}|${info.rateLimitType || ''}|${info.resetsAt || ''}`, moved = key !== this.rateKey; this.mgr.pushUsage?.(this.payer, { force: moved }); if (moved && info.status === 'rejected') this.mgr.refreshUsage?.(this.payer); // the profile's usage bar follows the event (lib/usage-live.mjs): at once on a change, else at most once a minute
+				if (moved) {
 					this.rateKey = key;
 					const windowName = { five_hour: ' for the 5-hour window', seven_day: ' for the week', seven_day_opus: ' for Opus this week', seven_day_sonnet: ' for Sonnet this week' }[info.rateLimitType] ?? (info.rateLimitType ? ` (${String(info.rateLimitType).replace(/_/g, ' ')})` : '');
-					const resets = info.resetsAt ? `, resets ${(() => { const d = new Date(info.resetsAt * 1000), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${t}`; })()}` : '';
+					const resetMs = Number(info.resetsAt) * 1000 || 0, resets = resetMs ? `, resets ${fmtAt(resetMs, 'near')}` : ''; // the page shows it in its own zone (lib/local-times.mjs)
 					const on = isSpare(this.payer) ? ` on the ${spareLabel(this.mgr.spares, this.payer)}` : '';
-					if (info.status === 'allowed_warning') v.emit({ t: 'note', text: `Close to the usage limit${on}${windowName}${resets}.` });
-					else if (info.status === 'rejected') v.emit({ t: 'note', text: `Usage limit reached${on}${windowName}${resets}.`, bad: true });
+					if (info.status === 'allowed_warning') v.emit(noteWithTimes(`Close to the usage limit${on}${windowName}${resets}.`, [[resetMs, 'near']]));
+					else if (info.status === 'rejected') v.emit(noteWithTimes(`Usage limit reached${on}${windowName}${resets}.`, [[resetMs, 'near']], { bad: true }));
 				}
 			}
 		}
@@ -916,7 +916,7 @@ export class ChatManager {
 		this.newModel = null; this.newModels = {}; this.compactPrefs = null; this.compactLog = new CompactLog(dataDir); // compactPrefs: App Settings' auto-compact points by kind (lib/compaction.mjs, set by server.mjs); // App Settings → Model for new chats: per profile (prefs.json newModels), else the older one-for-all newModel (set by server.mjs)
 		this.store = store; this.dataDir = dataDir; this.hues = new HueBag(store); // a new chat's colour (lib/marks.mjs)
 		this.prompts = new Prompts(dataDir); // the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
-		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); // spare logins that pay when a chat's own login hits a usage limit
+		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); this.spares.onLimit = (login) => setImmediate(() => this.pushUsage(String(login).split('@')[0], { force: true })); // spare logins that pay when a chat's own login hits a usage limit; a limit set or cleared shows on the bar at once
 		this.views = new Map(); keepMachine(this); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
 		// SESSION_INDEX=0 goes back to the SDK's listSessions on every refresh (test/session-index-compare.mjs shows the two agree)
 		// onFound: a chat with no folder in its first 64 KB was read further in the background (lib/cwd-scan.mjs)
@@ -993,7 +993,7 @@ export class ChatManager {
 			if (!rows.length) return { rows, why: 'Claude Code answered without any limits.' };
 			return (this.usageKeptBy[account] = { rows, at: Date.now() });
 		}, (e) => ({ rows: [], why: `Could not ask Claude Code (${e.message}).` })).finally(() => { this.usageAskingBy[account] = null; }));
-	}
+	} usageLive(account = DEFAULT_ACCOUNT, o) { return this.usage(account, o).then((u) => liveUsage(this, account, u)); } pushUsage(login, o = {}) { return pushUsage(this, login, { ...o, accounts: ACCOUNTS }); } refreshUsage(login) { return refreshUsage(this, login, { accounts: ACCOUNTS }); } // usageLive: what /api/usage answers, the plan's rows with what the last rate_limit_event and a limit in force add (lib/usage-live.mjs); usage() stays the plan's own (Spares.recheck)
 
 	/* ----- images ----- */
 	cacheImage(source) {
@@ -1115,7 +1115,7 @@ export class ChatManager {
 		const own = v.account, model = this.chatModel(v), pick = this.spares.choose(own, v.tried || undefined, { model }), was = v.pay?.login || own;
 		v.pay = pick.login === own ? null : pick;
 		if (!v.switching && pick.login !== was) {
-			if (v.pay) v.emit({ t: 'note', text: `The ${own} login is out for this chat (${this.spares.reason(own, model) || 'usage limit'}), so it runs on the ${spareLabel(this.spares, pick.login)} (${SPARE_KEEPS}${pick.kind === 'api' ? '; billed per token' : ''}).` });
+			if (v.pay) v.emit(noteWithTimes(`The ${own} login is out for this chat (${this.spares.reason(own, model) || 'usage limit'}), so it runs on the ${spareLabel(this.spares, pick.login)} (${SPARE_KEEPS}${pick.kind === 'api' ? '; billed per token' : ''}).`, [[this.spares.limitedFor(own, model), 'full']]));
 			else if (isSpare(was)) v.emit({ t: 'note', text: `Back on the ${own} login.` });
 		}
 	}

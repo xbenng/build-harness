@@ -20,6 +20,7 @@
 // (2026-12-11: the /api/me fetch's key text gained paintNotFrom(), build rows' "not from Ben" name, js/sysmsg.js; re-recorded, same order and count.)
 // (2026-12-16: one window storage listener, the open chat's draft written by another window, js/composer.js (Quick thought ⌘Enter on Continue here); re-recorded, additions only.)
 // (2026-12-16: the ⌃1-9 hints' window keyup listener text changed (held(): ⌃ or ⌃⇧, js/keyhints.js); re-recorded, text only.)
+// (2026-12-19: the usage bars' 10-minute setInterval went (js/settings.js now sets one timeout at a time, brought forward near a limit; lib/usage-live.mjs pushes), and the visibilitychange listener's text changed; re-recorded, removals and text only.)
 // lists the changes made to the order on purpose since then; they are applied to the golden before comparing. --record rewrites the
 // golden from this tree (a deliberate new order: re-record, or add the change to MOVES).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

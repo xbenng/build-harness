@@ -422,7 +422,7 @@ function render(ev) {
 			append(h('div', { class: 'note' + (ev.status === 'failed' ? ' bad' : '') }, `In the background: ${ev.summary || `task ${ev.taskId || ''}`}${word}`, body ? [' · ', h('button', { class: 'tapword', type: 'button', onclick: () => { body.hidden = !body.hidden; } }, 'what it reported')] : null, body));
 			break;
 		}
-		case 'note': append(h('div', { class: 'note' + (ev.bad ? ' bad' : '') }, ev.text)); break;
+		case 'note': { const ts = (Array.isArray(ev.times) ? ev.times : []).filter((x) => x?.s && x.ms > 0).sort((a, b) => b.s.length - a.s.length), loc = (x) => new Date(x.ms).toLocaleString(undefined, x.style === 'wday' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : x.style === 'near' && new Date(x.ms).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); append(h('div', { class: 'note' + (ev.bad ? ' bad' : '') }, ts.length ? String(ev.text ?? '').replace(new RegExp(ts.map((x) => x.s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), (m) => loc(ts.find((x) => x.s === m))) : ev.text)); break; } // reset times in the viewer's zone, one pass (lib/local-times.mjs)
 		case 'error': closeGroup(); append(h('div', { class: 'note bad' }, ev.text)); break;
 	}
 }

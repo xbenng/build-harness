@@ -114,6 +114,9 @@ export function toast(text, action) {
 	t.hidden = false; arm();
 }
 export const fail = (err) => toast(err.message || String(err));
+/* a note's times in this page's own zone (lib/local-times.mjs, 2026-12-19): the server wrote each time in its zone; ev.times = [{ ms, style, s }] */
+export const fmtAt = (ms, style = 'near', now = Date.now()) => { const d = new Date(ms), t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); return style === 'wday' ? d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : style === 'full' ? d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.toDateString() === new Date(now).toDateString() ? t : `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${t}`; };
+export const localTimes = (ev) => { const text = String(ev?.text ?? ''), ts = (Array.isArray(ev?.times) ? ev.times : []).filter((x) => x?.s && x.ms > 0).sort((a, b) => b.s.length - a.s.length); if (!ts.length) return text; const re = new RegExp(ts.map((x) => x.s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'); return text.replace(re, (m) => fmtAt(ts.find((x) => x.s === m).ms, ts.find((x) => x.s === m).style)); }; // one pass, longest first: a swapped time is never swapped again
 export const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 export const lsSet = (k, v) => { try { if (v == null || v === '') localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} };
 // What differs per install (lib/site.mjs on the server): the user's name, the machine's label, the page's origin, optional links.
