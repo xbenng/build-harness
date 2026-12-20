@@ -1079,6 +1079,7 @@ html.standalone .vmd > .prose { max-width: calc(864px * var(--mdz)); margin-left
 .tbox { align-items: center; padding: 4px 6px 4px 0; gap: 6px; } .tbox.multi { align-items: flex-end; } /* one line: the ↑ is centred on it (2026-11-30, Ben: too close to the edge, not centred); once the box grows it stays at the bottom, like the message box's */
 .tbox .tattach { flex: none; width: 32px; height: 32px; margin: 0 0 0 4px; padding: 0; display: grid; place-items: center; color: var(--muted); } .tbox .tattach:hover { color: var(--fg); }
 .tbox textarea { resize: none; padding: 8px 12px; min-height: 0; max-height: 40vh; overflow: hidden; } /* scrollbar only past the cap: the sheet's grow() turns overflow-y on */
+.tbox textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* as #input's: the + (2026-12-19) left too little room on a phone, a wrapped placeholder made the empty box two lines tall (send-centre-stub) */
 .tbox .send.swipe, .bd-capture .send.swipe { transition: box-shadow var(--dur-1), filter var(--dur-1); } .tbox .send.armed, .bd-capture .send.armed { filter: brightness(1.18); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
 .bd-capture .send, .tbox .send { width: 32px; height: 32px; border-radius: var(--r-8); font-size: var(--fs-16); margin: 0; }
 .thoughtsheet h2 { display: flex; align-items: baseline; gap: 8px; }
