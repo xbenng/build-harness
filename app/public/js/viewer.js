@@ -5,7 +5,7 @@
 // through `st` (accessors defined in app.js), never copied. STANDALONE (a file in a tab of its own) stays in app.js; pop-outs: js/shell.js.
 import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { initInlFold } from '/js/inl-fold.js';
-import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initPictureSteps } from '/js/picture-steps.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js';
+import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, lazyPictureSteps, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js';
 export function initViewer(ctx) {
 const { st, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump, loadAllOlder, closeSheet, keyList, go, btwOpen, btwShade, popTarget } = ctx;
 /* ---------- local file links and the file viewer (Ben, 2026-11-16) ----------
@@ -205,7 +205,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.fp && e.target.tagName === 'CODE') { e.preventDefault(); openViewer(e.target.dataset.fp, { keep: Boolean(e.target.closest('#viewer')), src: e.target }); } });
 
-const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = initPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
+const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = lazyPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js, loaded with the first file opened: js/viewer-split.js lazyPictureSteps); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
 const LH = 20; // px per line in the source view
 const vSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 function viewerEl() {
@@ -298,7 +298,7 @@ const vscodeUrl = (d) => {
 	return `https://vscode.dev/tunnel/${SITE.vscodeTunnel}${encodeURI(folder)}`;
 };
 if (STANDALONE) document.documentElement.classList.add('standalone');
-async function openViewer(p, { keep = false, back = false, src = null } = {}) { // src: the element in the chat that opened it (the media overlay, OV)
+async function openViewer(p, { keep = false, back = false, src = null } = {}) { if (!PS.loaded()) PS.ready(); // src: the element in the chat that opened it (the media overlay, OV). js/picture-steps.js starts loading on the first open; the part up to the first await stays synchronous (callers read V.el at once), and the paint waits for it
 	if (!$('sheet').hidden) closeSheet();
 	viewerEl(); PS.opened(p, src); FP.save(); CV.leave(); // the place of what is shown kept (js/file-places.js); the editor saves at once before another file opens
 	if (!back) V.backRow = null; // only Back lights a remembered row
@@ -307,11 +307,11 @@ async function openViewer(p, { keep = false, back = false, src = null } = {}) { 
 	V.cur = p; V.missing = null; V.data = null; V.liveNext = 0; V.liveN = 0; const gen = ++V.gen; V.unswipe?.(); // a swipe's slide-out from the last close does not carry over (js/swipe-away.js)
 	V.el.hidden = false; if (!OV.on) $app.classList.add('viewing');
 	if (p === FILES) return paintFiles();
-	if (isPicUrl(p)) return paintViewer({ data: picData(p) });
+	if (isPicUrl(p)) { if (!PS.loaded()) { await PS.ready(); if (gen !== V.gen) return; } return paintViewer({ data: picData(p) }); }
 	paintViewer({ loading: true });
 	let res, data;
 	try { res = await fetch(fileUrl(p, { list: true })); data = await res.json().catch(() => ({})); } catch { if (gen === V.gen) paintViewer({ error: 'Cannot reach the server right now.' }); return; }
-	if (gen !== V.gen) return;
+	if (!PS.loaded()) await PS.ready(); if (gen !== V.gen) return;
 	if (res.status === 401 && data.error === 'locked') { showLock(); return; }
 	if (!res.ok) { paintViewer({ error: res.status === 404 ? 'Not found' : res.status === 403 ? `Not allowed (${data.error || 'forbidden'})` : data.error || `HTTP ${res.status}` }); if (res.status === 404 && (/^(?:\/|~\/)/.test(p) || liveRemote(p))) V.missing = p; return; } // only a full path: a relative one would be guessed again on every poll // a file not written yet opens once it is (livePoll)
 	viewerShow(data); if (data.path && !isPicUrl(data.path)) api('POST', '/api/recent-files', { path: data.path, name: data.name, kind: data.kind, session: S.current || null }).catch(() => {}); // ⌃G lists the files opened (lib/recent-files.mjs); a live refresh is not an open

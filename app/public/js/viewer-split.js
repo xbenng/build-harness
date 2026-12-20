@@ -17,6 +17,14 @@ import { initInlFold } from '/js/inl-fold.js';
    header: the file starts at the top, and the grip strip at its foot carries the only controls, ‹ back (when there is a
    back stack), full screen and ✕ (grip(); its back button follows the stack each time the viewer repaints its header), and the
    header's "Updated" / "Deleted" mark, mirrored. */
+// From one picture of the chat to the next (js/picture-steps.js), loaded with the first file opened, not at boot (perf watch 2026-12-20: its
+// static import in viewer.js was one more request on every page load, past the budget). Until it has loaded, or if it cannot, it does nothing.
+export function lazyPictureSteps(o) {
+	let real = null, load = null, last = null; // last: the open it was told of while loading, given to it once it is there
+	const ready = () => (load ||= import('/js/picture-steps.js').then((m) => { real = m.initPictureSteps(o); if (o.V.el) real.wire(); if (last && o.V.el && !o.V.el.hidden) real.opened(...last); last = null; }, () => { load = null; })); // could not load: inert, tried again on the next open
+	return { ready, loaded: () => Boolean(real), opened: (...a) => (real ? real.opened(...a) : void (last = a)), wire: () => real?.wire(), on: () => Boolean(real?.on()), step: (...a) => real?.step(...a),
+		closed: () => { last = null; real?.closed(); }, head: () => real?.head() || [], dress: (box) => (real ? real.dress(box) : box) };
+}
 export function initViewerSplit({ $app, wide, STANDALONE, V, closeViewer, back, openViewer, FILES }) {
 const SP = { on: false, f: 0.45, ready: false };
 const MIN = 0.2, MAX = 0.8, CLOSE_AT = 0.12;
