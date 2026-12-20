@@ -147,7 +147,21 @@ try {
 				await page.touchscreen.tap(200, 600); await sleep(200);
 				check(`${run}: a tap elsewhere hides it`, !(await tipText()) && (await tick('#usage').count()) === 0);
 			}
+			// live usage (2026-12-19): a {t:'usage'} feed frame (a chat hit the limit, lib/usage-live.mjs) redraws the bars at once, without asking /api/usage
+			const asked = usageCalls, hit = { t: 'usage', account: 'personal', rows: [{ ...USAGE.rows[0], percent: 100 }] }; // a push built from the event alone: the session only
+			check(`${run}: a usage frame reaches the page's feed`, (await stub.push('/api/feed', hit)) >= 1);
+			check(`${run}: and the bar redraws from it: the session row full, the line on the session`, Boolean(await waitFor(() => page.evaluate(() => { const l = document.querySelector('#usage .uline'), r = document.querySelector('#usage .urow[data-label="Current session"]'); return l?.dataset.label === 'Current session' && l.dataset.pct === '100' && r?.dataset.pct === '100'; }), { timeout: 3000 })));
+			check(`${run}: without a request`, usageCalls === asked, `${usageCalls - asked} more`);
+			check(`${run}: the rows the push did not carry stay (the per-model weeks)`, (await page.locator('#usage .urow').count()) === 4);
+			check(`${run}: a frame for an unknown profile or with no rows changes nothing`, (await stub.push('/api/feed', { t: 'usage', account: 'personal', rows: [] })) >= 1 && await page.evaluate(() => document.querySelector('#usage .uline')?.dataset.pct === '100'));
 		}
 	}
+	// a limit note's reset time in the viewer's zone (lib/local-times.mjs): a server in UTC wrote 4:30 AM; a page in Los Angeles shows 8:30 PM
+	const page = await (await ctx(browser, 'desktop', { serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' })).newPage();
+	const ms = Date.parse('2026-12-18T04:30:00Z'), stub = await installStub(page, { api: { 'GET /api/sessions': { sessions: [row(A, 'Smoke chat', now)] }, [`/api/sessions/${A}`]: { status }, [`/api/sessions/${A}/older`]: { events: [], older: 0 }, '/api/accounts': { accounts: ['personal'], default: 'personal' }, 'GET /api/prefs': {}, 'GET /api/usage': USAGE },
+		streams: { '/api/feed': [{ t: 'version', version: 'test' }], [`/api/sessions/${A}/events`]: [HELLO, { t: 'caughtup' }, { t: 'note', text: 'Usage limit reached for the 5-hour window, resets Fri, Dec 18, 4:30 AM.', bad: true, times: [{ ms, style: 'near', s: 'Fri, Dec 18, 4:30 AM' }] }] } });
+	await page.goto(stub.url(`#/s/${A}`));
+	const said = await waitFor(() => page.evaluate(() => [...document.querySelectorAll('.note.bad')].map((n) => n.textContent).find((t) => /Usage limit reached/.test(t))), { timeout: 6000 });
+	check('the limit note shows its reset time in the page\'s zone (Los Angeles: Thu, Dec 17, 8:30 PM), not the server\'s', /resets Thu, Dec 17, 8:30\sPM\.$/.test(said || '') && !/4:30/.test(said || ''), said);
 } finally { await browser.close(); }
 summary();

@@ -83,15 +83,35 @@ function sharePrefs() {
 	return [box, items];
 }
 // App-wide settings (as opposed to the per-session sheet behind the chat title)
-/* weekly plan usage at the foot of the sidebar (Ben, 2026-11-16): one thin line per account from /api/usage
-   (Claude Code's own numbers, no tokens spent); the full rows on hover, Settings on click */
+/* weekly plan usage at the foot of the sidebar (Ben, 2026-11-16): one thin line per account from /api/usage (Claude Code's own numbers, no tokens
+   spent). Live since 2026-12-19 ("it doesn't update when the limit is hit"): the server pushes each profile's rows over the feed ({t:'usage'},
+   usageIn) when a chat's rate_limit_event moves them (lib/usage-live.mjs); the page asks every 10 min, every 2 min while a row is at 90 % or
+   more, 5 s after a full window resets, and on return to the tab; a failed ask keeps the rows whose window has not rolled over. */
+const U = { rows: {}, at: 0, timer: 0, dueAt: 0, due: false }, unrolled = (a) => (U.rows[a] || []).filter((r) => !(r.resetsAt <= Date.now()));
 async function paintUsage() {
-	const box = $('usage'); if (!S.accounts.length) { setTimeout(paintUsage, 2000); return; } // the account list loads with the sessions
+	if (!S.accounts.length) { setTimeout(paintUsage, 2000); return; } // the account list loads with the sessions
+	U.at = Date.now(); U.due = false; clearTimeout(U.timer); U.timer = 0; // this is the ask that was due: the next is set from what it finds
+	await Promise.all(S.accounts.map((a) => api('GET', `/api/usage?account=${encodeURIComponent(a)}`).then((u) => { U.rows[a] = u?.rows?.length ? u.rows : unrolled(a); }, () => { U.rows[a] = unrolled(a); }))); // side by side
+	return drawUsage();
+}
+function usageIn(ev) { // a pushed frame's rows by label over those shown (one built from the event alone has no per-model rows); nothing new, no redraw
+	if (!ev?.account || !Array.isArray(ev.rows) || !ev.rows.length) return; const old = U.rows[ev.account] || [], rows = [...ev.rows, ...old.filter((r) => !ev.rows.some((x) => x.label === r.label))];
+	if (JSON.stringify(rows) !== JSON.stringify(old)) { U.rows[ev.account] = rows; drawUsage(); }
+}
+function usageNext() { // the next ask: only ever brought forward, so pushes (each redraws) never put off the 10-minute one; hidden: asked on return
+	const now = Date.now(), rows = Object.values(U.rows).flat();
+	const wait = Math.max(15_000, Math.min(10 * 60_000, ...rows.filter((r) => r.percent >= 90).map(() => 2 * 60_000), ...rows.filter((r) => r.percent >= 100 && r.resetsAt > now).map((r) => r.resetsAt - now + 5_000)));
+	if (U.timer && U.dueAt <= now + wait) return;
+	clearTimeout(U.timer); U.dueAt = now + wait; U.timer = setTimeout(() => { U.timer = 0; if (document.hidden) U.due = true; else paintUsage(); }, wait);
+}
+async function drawUsage() { try { await drawRows(); } finally { usageNext(); } } // a draw that throws never stops the asking
+async function drawRows() {
+	const box = $('usage');
 	const short = (ts) => { if (!ts) return ''; const d = new Date(ts), days = (d - Date.now()) / 864e5; const t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); return days < 1 && d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${t}`; };
 	const lines = [], details = [], named = [], P = await paceMod();
 	const when = (ts) => ts ? new Date(ts).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
 	for (const a of S.accounts) {
-		let u; try { u = await api('GET', `/api/usage?account=${encodeURIComponent(a)}`); } catch { continue; }
+		const u = { rows: U.rows[a] || [] };
 		// the line shows the limit furthest beyond its pace (js/usage-pace.js focusRow, Ben 2026-12-15), else the week as before
 		const week = P ? P.focusRow(u.rows || []) : u.rows?.find((r) => /all models/i.test(r.label)) || u.rows?.find((r) => /week/i.test(r.label));
 		if (!week) continue;
@@ -136,8 +156,8 @@ const usageOpen = (on) => { const u = $('usage'); u.classList.toggle('open', on)
 $('usage').addEventListener('click', (e) => { if (e.target.closest('.usettings')) { usageOpen(false); return appSettingsSheet(); } if (e.target.closest('.udetail')) return; usageOpen(!$('usage').classList.contains('open')); });
 document.addEventListener('click', (e) => { if (!e.target.closest?.('#usage')) usageOpen(false); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('usage').classList.contains('open')) usageOpen(false); });
-setTimeout(paintUsage, 1500); setInterval(paintUsage, 10 * 60_000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - (S.usageAt || 0) > 60_000) { S.usageAt = Date.now(); paintUsage(); } });
+setTimeout(paintUsage, 1500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (U.due || Date.now() - U.at > 60_000)) paintUsage(); });
 /* host meters next to the plan usage (Ben, 2026-11-17: "put a ram and cpu and gpu bar adjacent to the usage. clicking it
    should open hostmon"): GET /api/host every 3 s, only while the tab is visible AND the sidebar is on screen, because the GPU
    figure comes from hostmon's feed and asking keeps its collectors running (lib/hoststats.mjs). A click opens hostmon. */
@@ -576,5 +596,5 @@ async function appSettingsSheet(o) {
 	openSheet(root);
 	if (SQ) applyFilter();
 }
-return { appSettingsSheet, toolsSoon, PK, openVault: () => vpMod().then((m) => m.vaultPage(), fail) }; // ⌥⇧V (js/shortcuts.js)
+return { appSettingsSheet, toolsSoon, usageIn, PK, openVault: () => vpMod().then((m) => m.vaultPage(), fail) }; // ⌥⇧V (js/shortcuts.js)
 }

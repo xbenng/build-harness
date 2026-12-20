@@ -30,6 +30,7 @@
 // limit goes to spare logins first and to an API key only when the profile's apiAll is on (default off, Ben 2026-12-10: "never
 // silently bill API").
 
+import { fmtAt } from './local-times.mjs';
 import { spawn, execFile } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -208,8 +209,10 @@ export class Spares {
 			}
 			if (!changed) { this.seen(login, info); return; }
 		} else return;
-		this.seen(login, info, false); this.save();
+		this.seen(login, info, false); this.save(); this.onLimit?.(login); // the profile's usage bar shows it at once (lib/usage-live.mjs)
 	}
+	// the limit records in force for an own login and its models' own caps ([{ type, until, model? }]): the usage bars show them (lib/usage-live.mjs)
+	limitsOf(login) { return Object.keys(this.d.limits).filter((k) => k === login || (isScoped(k) && ownOf(k) === login)).filter((k) => this.limitedUntil(k)).map((k) => ({ type: this.d.limits[k].type || null, until: this.d.limits[k].until, ...(this.d.limits[k].model ? { model: this.d.limits[k].model } : {}) })); }
 	// is `login` out for a chat on `model`: the whole login, or that model's own cap -> until (ms) or 0
 	limitedFor(login, model) { const f = family(model); return this.limitedUntil(login) || (f ? this.limitedUntil(scopedKey(login, f)) : 0); }
 	// why `own` is not paying for a chat on `model`, in words ("Fable weekly cap until Sun, Dec 13, 6:00 AM"); '' when it is not out
@@ -255,7 +258,7 @@ export class Spares {
 		// a model's own cap: its row ("Current week (Fable)", from the plan's model_scoped list); none shown -> wait for the reset
 		const look = fam ? rows.filter((r) => r.label.startsWith('Current week (') && r.label.toLowerCase().includes(fam)) : label ? rows.filter((r) => r.label === label) : rows;
 		if (!look.length || look.some((r) => r.percent >= 100) || !this.d.limits[login]) return false;
-		delete this.d.limits[login]; this.save();
+		delete this.d.limits[login]; this.save(); this.onLimit?.(login);
 		console.log(`spares: ${login} limit (${type || '?'}) cleared early, plan usage shows room`);
 		return true;
 	}
@@ -468,5 +471,5 @@ export function apiCapUntil(text, now = Date.now()) {
 	return t > now ? t : now + 3600_000;
 }
 
-const when = (t) => (t ? new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'it resets');
+const when = (t) => (t ? fmtAt(t, 'full') : 'it resets'); // lib/local-times.mjs: a page shows it in its own zone
 const lastLine = (s) => String(s || '').split('\n').map((l) => l.replace(/[│╭╮╰╯─]/g, '').trim()).filter(Boolean).pop() || '';

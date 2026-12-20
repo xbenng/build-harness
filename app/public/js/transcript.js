@@ -6,7 +6,7 @@
 // calls initTranscript. R (the open chat's render state) and stuck (the reader follows the end) are `let`s that app.js reassigns, so they
 // are read and written through `app` (accessors defined in app.js), never copied. The cards, the sign-in card, the message sheet and the
 // composer's file tag come from inits that run later, so they arrive as wrappers.
-import { iconSvg } from '/js/icons.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
+import { iconSvg } from '/js/icons.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
 const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
@@ -951,7 +951,7 @@ function renderEv(ev) {
 		}
 		case 'takeover': { closeLive(); closeGroup(); const btn = h('button', { class: 'btn go', type: 'button', onclick: async () => { btn.disabled = true; btn.textContent = 'Taking over…'; try { await api('POST', `/api/sessions/${S.current}/takeover`, {}); btn.textContent = 'Taken over'; } catch (e) { btn.disabled = false; btn.textContent = 'Take it over here'; fail(e); } } }, 'Take it over here');
 			append(h('div', { class: 'card' }, h('div', { class: 'ct' }, 'Running in the background'), h('div', { class: 'why' }, ev.text, ' Taking over stops the background copy (its chat is kept) and sends your message here.'), h('div', { class: 'row' }, btn))); break; }
-		case 'note': closeLive(); append(h('div', { class: 'note' + (ev.pre ? ' pre' : '') + (ev.bad ? ' bad' : '') }, ev.text)); break;
+		case 'note': closeLive(); append(h('div', { class: 'note' + (ev.pre ? ' pre' : '') + (ev.bad ? ' bad' : '') }, localTimes(ev))); break; // localTimes: reset times in this page's zone (lib/local-times.mjs)
 		case 'echo': echoRow(sysRow({}, echoInj(ev)), ev, S.current); break; // Claude's own voice, dropped (js/sysmsg.js)
 		case 'error': closeLive(); closeGroup(); append(h('div', { class: 'note bad' }, ev.text)); break;
 		case 'task': if (ev.kind === 'task_notification' && ev.status && !app.R.catching) { /* shown through the background bar */ } if (ev.toolUseId && ev.summary) { const p = app.R.steps.get(ev.toolUseId); if (p) { p.progressNote = ev.summary; paintStep(p); subDetail(p); } } break;
