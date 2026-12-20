@@ -7,8 +7,9 @@
 #   ./build.sh release   archive, sign with Developer ID, notarise, staple; writes build/out/<version>/: Build-<version>.dmg,
 #                        Build-<version>.zip (Sparkle's archive), appcast.xml (signed with the Sparkle key), release.json
 # Settings: Config/Base.xcconfig + Config/Local.xcconfig. Apple credentials: an App Store Connect API key (Admin) in
-# ~/.appstoreconnect/asc.env (ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID): automatic signing, the Developer ID certificate (cloud
-# managed) and notarisation all use it. Sparkle's private key lives in the login keychain (Sparkle's generate_keys puts it there).
+# ~/.appstoreconnect/asc.env (ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID) for development signing and notarisation; release signs
+# with the Developer ID certificate in the login keychain and the Developer ID profile DEVID_PROFILE (docs/features/macos-app.md,
+# "Building and releasing"). Sparkle's private key lives in the login keychain (Sparkle's generate_keys puts it there).
 # Environment: BUILD_VERSION (default from the date, 2026.12.17-1 style), FEED_BASE (the address the appcast's download links point
 # at; default the server's /app/mac/).
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -59,7 +60,7 @@ if [ "$MODE" = keys ]; then
 	say "SPARKLE_PUBLIC_KEY = $PUB"; say "BUILD DONE: keys"; exit 0
 fi
 [ "$MODE" = release ] || fail "unknown mode $MODE (check | debug | keys | release)"
-[ -n "$AUTH" ] || fail "no App Store Connect key (~/.appstoreconnect/asc.env): needed for Developer ID signing and notarisation"
+[ -n "$AUTH" ] || fail "no App Store Connect key (~/.appstoreconnect/asc.env): needed for the archive and notarisation"
 N=$(date +%y%m%d%H%M)
 V=${BUILD_VERSION:-$(date +%Y.%m.%d)-$(date +%H%M)}
 OUT="build/out/$V"; A="build/Build.xcarchive"; E="build/export"
@@ -68,15 +69,32 @@ say "archiving $V ($N)"
 xcodebuild -project Build.xcodeproj -scheme Build -configuration Release -derivedDataPath build/dd -archivePath "$A" \
 	-allowProvisioningUpdates $AUTH BUILD_VERSION="$V" BUILD_NUMBER="$N" archive > build/archive.log 2>&1 || fail "archive: $(grep -E 'error:' build/archive.log | sort -u | head -5)"
 [ -d "$A" ] || fail "archive (build/archive.log)"
+# Developer ID signing: with the certificate + key in the login keychain (made by the Account Holder; an Admin API key cannot use the
+# cloud-managed one) export manually with the Developer ID profile DEVID_PROFILE (needed for push; made with the API, see
+# docs/features/macos-app.md). Without a local identity, fall back to automatic (cloud-managed) signing.
+DEVID=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ { print $2; exit }')
+if [ -n "$DEVID" ]; then
+	BUNDLE=$(setting PRODUCT_BUNDLE_IDENTIFIER); PROF=${DEVID_PROFILE:-Build Developer ID}
+	[ -n "$BUNDLE" ] || fail "no bundle id (xcodebuild -showBuildSettings)"
+	found=""; for f in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*.provisionprofile "$HOME/Library/MobileDevice/Provisioning Profiles"/*.provisionprofile "$HOME/Library/MobileDevice/Provisioning Profiles"/*.mobileprovision; do
+		[ -f "$f" ] && [ "$(security cms -D -i "$f" 2>/dev/null | plutil -extract Name raw -o - - 2>/dev/null)" = "$PROF" ] && { found=1; break; }
+	done
+	[ -n "$found" ] || fail "Developer ID profile '$PROF' is not installed on this Mac (make or download it: ~/.config/build-mac/asc.py, docs/features/macos-app.md)"
+	SIGNING="<key>signingStyle</key><string>manual</string><key>signingCertificate</key><string>Developer ID Application</string>
+<key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROF</string></dict>"
+	EXPORT_AUTH=""; say "signing with $DEVID, profile $PROF"
+else
+	SIGNING="<key>signingStyle</key><string>automatic</string>"; EXPORT_AUTH="-allowProvisioningUpdates $AUTH"
+fi
 cat > build/ExportOptions.plist <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>method</key><string>developer-id</string><key>teamID</key><string>$TEAM</string>
-<key>signingStyle</key><string>automatic</string><key>destination</key><string>export</string>
+$SIGNING<key>destination</key><string>export</string>
 </dict></plist>
 PL
-xcodebuild -exportArchive -archivePath "$A" -exportPath "$E" -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates $AUTH \
+xcodebuild -exportArchive -archivePath "$A" -exportPath "$E" -exportOptionsPlist build/ExportOptions.plist $EXPORT_AUTH \
 	> build/export.log 2>&1 || { grep -iE "error" build/export.log | sort -u | head -8; fail "export (full log: build/export.log)"; }
 APP="$E/Build.app"
 [ -d "$APP" ] || fail "export made no app"

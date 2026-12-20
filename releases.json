@@ -1,9 +1,48 @@
 {
   "channels": {
-    "edge": "2026.12.19-6",
+    "edge": "2026.12.19-11",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.19-11",
+      "date": "2026-12-19",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.19-11",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:11c6db4aea9aa7a7d2e2d0cc4d1439c67c0bb30df0449480988e92c319fa425c",
+          "sizeBytes": 4034145499
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.19-11",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:8a75608951b4070f2e86e7e05b4b336fc5e177c3ad8c755e4e16eb3935b3734b",
+          "sizeBytes": 2682117402
+        }
+      },
+      "changes": [
+        "Voice: A volume slider and a mute for Claude's voice (Settings, Voice & meetings, Spoken replies; Ctrl+Shift+comma and period, Ctrl+Alt+period), per device, and every voice now comes out at the same loudness.",
+        "Chats: Quick thought has a + button to attach files of any type, as well as paste and drop.",
+        "Desktop: The floating desktop window has a More controls button that shows sound, size, clipboard, settings, the keyboard and special keys inside it, and the keys stay reachable when the desktop is docked beside a chat on a phone.",
+        "Agent installer: on a Mac, always the agent's own Node; say how to settle macOS folder prompts (#19) (by Thomas Willson)",
+        "Machines: one that is connected but does not answer is shown offline until it does (#18) (by Thomas Willson)"
+      ]
+    },
     {
       "version": "2026.12.19-6",
       "date": "2026-12-19",

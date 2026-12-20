@@ -52,6 +52,14 @@ html.embed .emb { display: inline-flex; }
 #keys .kicon svg { display: block; }
 #keys .kicon.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 #keys .kicon[hidden] { display: none; }
+/* a narrow frame (beside the chat on a phone, a floating window): the keys take a row of their own under the toggles, so Esc, Tab,
+   Ctrl and the rest stay reachable (they were squeezed to nothing beside four toggles) */
+@media (max-width: 360px) {
+	#keys { flex-wrap: wrap; row-gap: 4px; }
+	#keys .kfixed { border-right: 0; margin-right: 0; padding-right: 0; }
+	#keys .kscroll { flex: 1 0 100%; }
+	#keys .kicon { min-width: 36px; padding: 0 8px; }
+}
 
 /* the picker: no desktop open */
 .empty { position: absolute; inset: 0; overflow-y: auto; padding: 20px 20px 40px; color: var(--muted); background: var(--bg); }
@@ -124,7 +132,14 @@ html.dock #bar { flex-wrap: wrap; row-gap: 4px; }
 @media (max-width: 320px) { html.dock .agent { display: none !important; } html.dock #tabs { display: none; } }
 html.dock .dk[hidden] { display: none; }
 /* floating over the chat (js/desk-pip.js): the app's handle bar carries the buttons, so the picture takes the whole frame */
-html.float #bar, html.float #keys { display: none !important; }
+html.float:not(.ftools) #bar, html.float:not(.ftools) #keys { display: none !important; }
+/* its More controls (Ben, 2026-12-19: "all the remote desktop controls available from vertical split, should be accesible/disclosable from
+   horizontal and pip as well"): this bar and the key row show inside the window, without what the handle bar already has (control,
+   disconnect, dock position). A narrow window's handle bar keeps only control, More and disconnect (app.css container query, same
+   257 px): then share, pop out, dock again and full view are here instead. */
+html.ftools #ctl, html.ftools #close, html.ftools #dockpos { display: none !important; }
+@media (min-width: 258px) { html.ftools #sharetog, html.ftools #popout, html.ftools #dockfloat, html.ftools #expand { display: none !important; } }
+html.ftools #note { top: 44px; }
 html.float #note { top: 6px; }
 /* a popped-out window is locked to its desktop: no other tabs, no new desktop */
 html.pop .tab:not(.on), html.pop #add { display: none !important; }
