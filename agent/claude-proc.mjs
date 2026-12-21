@@ -10,8 +10,10 @@
 // Each side numbers its own frames from 1 and ignores a number it has already seen, so frames sent again after a reconnect are never
 // applied twice. Output is kept until acknowledged (at most bufferMax bytes: a process whose unacknowledged output outgrows that while
 // nobody is connected cannot be resumed faithfully and is stopped); a process nobody resumes within orphanMs is stopped; an exited
-// one is kept until its exit is acknowledged. keep(keys) stops every detached process the server no longer knows (it restarted), so
-// two processes never write one transcript.
+// one is kept until its exit is acknowledged. keep(keys) handles every detached process the server no longer knows (it restarted):
+// an idle one is stopped; one in the middle of a turn finishes that turn first (issue #35), with nobody to ask (a permission or other
+// control request is answered no), and then ends; a new process for the same session stops it first, so two processes never write
+// one transcript.
 //
 // Processes start the way the runners start them: only the configured claude binary, never through a shell, with this machine's own
 // environment and the server's variables laid over it except those that describe the server (DENY). Linux/macOS: claude leads its own
@@ -28,6 +30,9 @@ export const ORPHAN_MS = 30 * 60_000, BUFFER_MAX = 16 << 20, ACK_IN = 64;
 const ENDS = new Set(['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT', 'SIGKILL']);
 const OTHER = new Set(['SIGUSR1', 'SIGUSR2', 'SIGCONT', 'SIGSTOP', 'SIGTSTP', 'SIGWINCH']);
 const KEY = /^[0-9a-f]{32}$/;
+export const FINISH_MS = 30 * 60_000; // the longest a turn build no longer watches may run on
+// the session a claude command line is for (--resume or --session-id), so a new process for it can stop one still finishing
+export const sessionOf = (args) => { const i = args.findIndex((a) => a === '--resume' || a === '--session-id'); return i >= 0 ? args[i + 1] || null : null; };
 
 // Variables the server may not set for a process here: they describe the server's computer, not this one (runner/build-runner's
 // list, plus config locations). CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY may come: build sends one only when a spare login pays for
@@ -80,8 +85,40 @@ class Proc {
 		this.reg = reg; this.key = key; this.child = null; this.started = false; this.done = false;
 		this.out = []; this.outBytes = 0; this.outSeq = 0; this.inSeq = 0; this.stream = null; this.orphan = null;
 		this.stdinOpen = true; this.graceTimer = null; this.killedWith = null; this.lost = false;
+		this.session = null; this.asked = 0; this.answered = 0; this.inLine = ''; this.outLine = ''; this.finishing = false; this.closed = null; this.pending = new Map(); // control requests not answered yet: id -> line
+	}
+	get busy() { return this.asked > this.answered; } // a user message went in and no result came out yet
+	// stream-json lines, read for what finishing a turn needs: user messages in, results and control requests out
+	scanIn(d) {
+		this.inLine = this.lines(this.inLine + d, (l) => {
+			if (/^\{"type":"user"/.test(l)) this.asked++;
+			else if (/^\{"type":"control_response"/.test(l)) { try { this.pending.delete(JSON.parse(l).response?.request_id); } catch {} }
+		});
+	}
+	scanOut(d) {
+		this.outLine = this.lines(this.outLine + d, (l) => {
+			if (/^\{"type":"result"/.test(l)) { this.answered = this.asked; if (this.finishing) { this.reg.log(`claude ${this.key.slice(0, 8)}: finished its turn; ending it`); this.stopStdin(); } }
+			else if (/^\{"type":"control_request"/.test(l)) { if (this.finishing) this.refuse(l); else { try { const id = JSON.parse(l).request_id; if (id && this.pending.size < 100) this.pending.set(id, l); } catch {} } }
+		});
+	}
+	lines(text, each) { const parts = text.split('\n'); const rest = parts.pop(); for (const l of parts) each(l.trimStart()); return rest.length > 1 << 20 ? '' : rest; }
+	// nobody is there to answer: a permission request is denied, anything else fails, so the turn goes on without waiting
+	refuse(l) {
+		let m; try { m = JSON.parse(l); } catch { return; }
+		const id = m.request_id, why = 'build restarted while this turn was running, so nobody can answer this now';
+		const response = m.request?.subtype === 'can_use_tool' ? { subtype: 'success', request_id: id, response: { behavior: 'deny', message: why } } : { subtype: 'error', request_id: id, error: why };
+		try { this.child.stdin.write(JSON.stringify({ type: 'control_response', response }) + '\n'); } catch {}
+	}
+	// build restarted and no longer knows this process: let the turn in progress finish (then stdin closes and claude exits)
+	finish() {
+		this.finishing = true; this.out = []; this.outBytes = 0; clearTimeout(this.orphan);
+		for (const l of this.pending.values()) this.refuse(l); // one it was already waiting on when build went away
+		this.pending.clear();
+		this.orphan = setTimeout(() => { this.reg.log(`claude ${this.key.slice(0, 8)}: its turn ran past ${FINISH_MS / 60_000} min; stopping it`); this.kill('SIGTERM'); this.reg.forget(this); }, this.reg.finishMs);
+		this.orphan.unref?.();
 	}
 	emit(letter, body) {
+		if (this.finishing) return; // nobody will read it
 		const f = frame(letter, ++this.outSeq, body);
 		this.out.push({ seq: this.outSeq, f }); this.outBytes += f.length;
 		if (this.outBytes > this.reg.bufferMax && !this.stream && !this.lost) { this.lost = true; this.reg.log(`claude ${this.key.slice(0, 8)}: output outgrew the buffer while disconnected; stopping it`); this.kill('SIGTERM'); }
@@ -105,7 +142,7 @@ class Proc {
 		if (f.seq <= this.inSeq) return; // sent again after a reconnect: already applied
 		if (f.seq !== this.inSeq + 1) return this.stream?.reset(`input frame ${f.seq} after ${this.inSeq}`);
 		this.inSeq = f.seq;
-		if (f.letter === 'I') { if (this.stdinOpen && this.child && !this.child.stdin.destroyed) this.child.stdin.write(f.body); }
+		if (f.letter === 'I') { if (this.stdinOpen && this.child && !this.child.stdin.destroyed) { this.scanIn(f.body); this.child.stdin.write(f.body); } }
 		else if (f.letter === 'E') this.stopStdin();
 		else if (f.letter === 'K') this.kill(f.body.toString());
 		if (this.inSeq % ACK_IN === 0 && this.stream) this.stream.write(frame('Z', 0, json({ in: this.inSeq })));
@@ -122,8 +159,8 @@ class Proc {
 }
 
 export class ClaudeProcs {
-	constructor({ bin, killGraceMs = 5000, orphanMs = ORPHAN_MS, bufferMax = BUFFER_MAX, log = () => {} } = {}) {
-		this.bin = bin; this.killGraceMs = killGraceMs; this.orphanMs = orphanMs; this.bufferMax = bufferMax; this.log = log;
+	constructor({ bin, killGraceMs = 5000, orphanMs = ORPHAN_MS, finishMs = FINISH_MS, bufferMax = BUFFER_MAX, log = () => {} } = {}) {
+		this.bin = bin; this.killGraceMs = killGraceMs; this.orphanMs = orphanMs; this.finishMs = finishMs; this.bufferMax = bufferMax; this.log = log;
 		this.byKey = new Map();
 	}
 	forget(p) { clearTimeout(p.orphan); if (this.byKey.get(p.key) === p) this.byKey.delete(p.key); }
@@ -141,7 +178,11 @@ export class ClaudeProcs {
 		const args = Array.isArray(header.args) ? header.args.map(String) : [];
 		const cwd = header.cwd ? String(header.cwd) : os.homedir();
 		if (!path.isAbsolute(cwd)) return fail(`not an absolute folder: ${cwd}`);
+		// a process still finishing a turn for this session (build restarted): stopped first, so two never write one transcript
+		const session = sessionOf(args), old = session && [...this.byKey.values()].find((o) => o.finishing && o.session === session && !o.done);
+		if (old) { this.log(`claude ${old.key.slice(0, 8)}: a new turn for its chat; stopping the one still finishing`); old.kill('SIGTERM'); await Promise.race([old.closed, new Promise((r) => setTimeout(r, this.killGraceMs + 1000))]); this.forget(old); }
 		const p = new Proc(this, header.key);
+		p.session = session;
 		this.byKey.set(p.key, p);
 		p.attach(stream);
 		let child;
@@ -150,7 +191,8 @@ export class ClaudeProcs {
 		p.child = child; stream.off('data', keep); for (const d of early.splice(0)) p.input(d);
 		child.once('error', (e) => { if (!p.started) { p.done = true; p.emit('F', json({ error: `could not start claude in ${cwd}: ${e.code === 'ENOENT' ? 'the folder or the claude binary is missing' : e.message}` })); p.stream?.end(); this.forget(p); } });
 		child.once('spawn', () => { p.started = true; this.log(`started claude (pid ${child.pid}) in ${cwd}`); p.emit('P', json({ pid: child.pid, proto: PROTO })); });
-		child.stdout.on('data', (d) => p.emit('O', d));
+		p.closed = new Promise((r) => child.once('close', r));
+		child.stdout.on('data', (d) => { p.scanOut(d); p.emit('O', d); });
 		child.stderr.on('data', (d) => p.emit('R', d));
 		child.stdin.on('error', () => {});
 		child.once('close', (code, signal) => {
@@ -180,9 +222,15 @@ export class ClaudeProcs {
 	keep(keys) {
 		const want = new Set((Array.isArray(keys) ? keys : []).map(String));
 		let stopped = 0;
-		for (const p of [...this.byKey.values()]) if (!want.has(p.key) && !p.stream) { stopped++; p.kill('SIGTERM'); this.forget(p); }
+		let finishing = 0;
+		for (const p of [...this.byKey.values()]) {
+			if (want.has(p.key) || p.stream || p.finishing) continue;
+			if (p.busy && !p.done && p.stdinOpen) { finishing++; p.finish(); continue; }
+			stopped++; p.kill('SIGTERM'); this.forget(p);
+		}
 		if (stopped) this.log(`stopped ${stopped} claude process(es) the build server no longer knows`);
-		return { stopped };
+		if (finishing) this.log(`${finishing} claude process(es) the build server no longer knows are finishing their turn`);
+		return { stopped, finishing };
 	}
 	// the agent is stopping: every claude it runs goes too (gently first), as when the host runner stops
 	stopAll() { for (const p of [...this.byKey.values()]) { if (!p.done) p.kill('SIGTERM'); this.forget(p); } }
