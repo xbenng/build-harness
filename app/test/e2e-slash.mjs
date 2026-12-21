@@ -21,7 +21,7 @@ const st = () => page.evaluate(() => { const b = document.getElementById('slash'
 const typeIn = async (t) => { await page.fill('#input', ''); await page.focus('#input'); await page.keyboard.type(t); };
 
 await typeIn('/'); let s = await st();
-check('list shows every match (67 with build\'s own seven, not capped at 40)', !s.hidden && s.n === 67, JSON.stringify(s));
+check('list shows every match (68 with build\'s own eight, not capped at 40)', !s.hidden && s.n === 68, JSON.stringify(s));
 check('list scrolls', s.scrollable);
 check('nothing highlighted before an arrow', s.on === -1);
 await page.keyboard.press('ArrowDown'); s = await st();
@@ -29,9 +29,9 @@ check('↓ highlights the first', s.on === 0 && s.text.startsWith('/compact'), J
 for (let i = 0; i < 49; i++) await page.keyboard.press('ArrowDown');
 s = await st(); check('↓ ×50 reaches row 50 and scrolls it into view', s.on === 49 && s.visible && s.scroll > 0, JSON.stringify(s));
 check('caret stayed in the box, value unchanged', s.focus === 'input' && s.val === '/');
-await page.keyboard.press('End'); s = await st(); check('End goes to the last', s.on === 66 && s.visible);
+await page.keyboard.press('End'); s = await st(); check('End goes to the last', s.on === 67 && s.visible);
 await page.keyboard.press('ArrowDown'); s = await st(); check('↓ on the last wraps to the first', s.on === 0 && s.visible);
-await page.keyboard.press('ArrowUp'); s = await st(); check('↑ on the first wraps to the last', s.on === 66 && s.text === '/cmd59');
+await page.keyboard.press('ArrowUp'); s = await st(); check('↑ on the first wraps to the last', s.on === 67 && s.text === '/cmd59');
 await page.keyboard.press('Enter'); s = await st();
 check('Enter picks it: "/cmd59 " in the box, list closed, nothing sent', s.hidden && s.val === '/cmd59 ' && sent === 0, JSON.stringify(s));
 

@@ -113,6 +113,7 @@ async function submit(when) {
 	// /compact [instructions] and /compact-note (2026-12-13, lib/compaction.mjs): through build, which queues it behind a running turn (never into it)
 	const cp = /^\/compact(-note)?(?:\s+([\s\S]*))?$/.exec(text);
 	if (cp) { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return api('POST', `/api/sessions/${S.current}/compact`, { note: Boolean(cp[1]), extra: cp[2]?.trim() || undefined }).then((x) => toast(x.queued ? 'Compacts when this turn ends.' : 'Compacting.'), fail); }
+	if (text === '/shortcuts') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return dispatchEvent(new Event('build-shortcuts')); } // js/shortcuts.js opens its sheet
 	if (text === '/restart') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return restartClaude(S.current); }
 	// /btw (2026-12-04, js/btw.js): a side question in a card above the box, never sent to the chat; works mid-turn. Attachments stay
 	const bw = /^\/btw(?:\s+([\s\S]*))?$/.exec(text);
@@ -235,7 +236,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if ($input.
    highlighted (or first) row into the box, Esc closes the list. */
 const PINNED = ['compact', 'clear', 'model'];
 function hideSlash() { $('slash').hidden = true; S.slash = null; if (S.rw) { S.rw = null; rwMark(null); } }
-function pickSlash(c, run = true) { $input.value = `/${c}`; hideSlash(); if (run && (PINNED.includes(c) || c === 'rename' || c === 'restart' || c === 'compact-note')) { submit('now'); document.dispatchEvent(new Event('focus-return')); } else { $input.value += ' '; $input.focus(); paintComposer(); grow(); } }
+function pickSlash(c, run = true) { $input.value = `/${c}`; hideSlash(); if (run && (PINNED.includes(c) || c === 'rename' || c === 'restart' || c === 'shortcuts' || c === 'compact-note')) { submit('now'); document.dispatchEvent(new Event('focus-return')); } else { $input.value += ' '; $input.focus(); paintComposer(); grow(); } }
 function markSlash() {
 	const sl = S.slash; if (!sl) return;
 	[...$('slash').children].forEach((b, i) => { b.classList.toggle('on', i === sl.sel); b.setAttribute('aria-selected', String(i === sl.sel)); });
@@ -259,11 +260,11 @@ function paintSlash() {
 	if (S.rw) return; // the Esc Esc picker has the spot
 	const m = /^\/([\w:-]*)$/.exec($input.value);
 	if (!m) return hideSlash();
-	const sk = skills(), q = m[1].toLowerCase(), all = matching([...new Set([...PINNED, 'rename', 'restart', 'btw', 'compact-note', ...S.commands, ...sk.keys()])], q);
+	const sk = skills(), q = m[1].toLowerCase(), all = matching([...new Set([...PINNED, 'rename', 'restart', 'btw', 'compact-note', 'shortcuts', ...S.commands, ...sk.keys()])], q);
 	if (!all.length) return hideSlash();
 	const prev = S.slash?.list[S.slash.sel];
 	S.slash = { list: all, sel: prev ? all.indexOf(prev) : -1 };
-	const hint = { compact: 'summarize to free up context (after this turn)', 'compact-note': 'compact, keeping a note of open tasks, decisions, follows', clear: 'fresh chat, same folder', model: 'switch model', rename: 'name the chat from a summary (or type a name)', btw: 'side question: answered beside the chat, not added to it', restart: 'load new MCP servers, plugins and settings; keeps the chat' };
+	const hint = { compact: 'summarize to free up context (after this turn)', 'compact-note': 'compact, keeping a note of open tasks, decisions, follows', clear: 'fresh chat, same folder', model: 'switch model', rename: 'name the chat from a summary (or type a name)', btw: 'side question: answered beside the chat, not added to it', restart: 'load new MCP servers, plugins and settings; keeps the chat', shortcuts: 'every keyboard shortcut (? also opens it)' };
 	$('slash').replaceChildren(...all.map((c) => h('button', { type: 'button', class: 'slitem', role: 'option', tabindex: '-1', onmousedown: (e) => e.preventDefault(), onclick: () => pickSlash(c) }, `/${c}`, hint[c] || sk.get(c) ? h('small', null, hint[c] || sk.get(c)) : null)));
 	$('slash').hidden = false; $('slash').scrollTop = 0;
 	markSlash();
