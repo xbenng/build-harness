@@ -25,7 +25,7 @@ import { wakeTools, WAKE_TOOLS, BUILD_DISALLOWED } from './waketools.mjs'; impor
 import { desktopTools, DESK_TOOLS } from './desktoptools.mjs';
 import { parseNote as parseFollowNote, followNote } from './follows.mjs'; import { stripReminders } from './reminders.mjs'; import { SHARE_NOTE } from './desk-share.mjs';
 import { SECRET_TOOL, SECRET_NOTE, sweepRam } from './secrets.mjs';
-import { MCP_SCRIPT } from './concierge.mjs'; import { retitleOnce, staleCheck, queuedRename, folderOf } from './shorttitle.mjs';
+import { MCP_SCRIPT } from './concierge.mjs'; import { CommandMemory } from './commands.mjs'; import { retitleOnce, staleCheck, queuedRename, folderOf } from './shorttitle.mjs';
 import { MemLog, isMemoryPath } from './memlog.mjs';
 import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
 import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
@@ -490,11 +490,11 @@ export class Live {
 					v.emit({ t: 'note', text: `"${wanted}" mode is not available with this model. Back to ${back === 'bypassPermissions' ? 'running freely with the danger list' : back}.` });
 					this.q.setPermissionMode(back).then(() => { this.mode = back; this.mgr.store.upsertSession(v.id, { mode: back }); v.pushStatus(); }).catch(() => {});
 				}
-				this.model = m.model; this.mode = m.permissionMode; this.commands = m.slash_commands || []; if (this.commands.length && JSON.stringify(this.commands) !== JSON.stringify(this.mgr.store.data.commands)) { this.mgr.store.data.commands = this.commands; this.mgr.store.saveSoon(); } // kept for a chat with no process yet (/api/models)
+				this.model = m.model; this.mode = m.permissionMode; this.commands = m.slash_commands || []; this.mgr.commands.learn(v, this.commands, () => this.q.supportedCommands?.(), m.skills);
 				if (this.mode !== 'plan') this.lastNonPlan = this.mode;
 				v.emit({ t: 'init', model: m.model, mode: m.permissionMode, cwd: m.cwd, commands: this.commands, version: m.claude_code_version });
 				// Tools & connectors (lib/tools.mjs): what this chat's MCP servers and connectors really did, once, after they had time to connect
-				if (!this.mcpNoted && this.mgr.onMcpStatus) { this.mcpNoted = true; setTimeout(() => { if (v.live !== this || this.ended) return; Promise.all([this.q.mcpServerStatus(), Promise.resolve(this.q.getContextUsage?.({ detail: 'summary' })).catch(() => null)]).then(([list, usage]) => this.mgr.onMcpStatus(v.account, list, { from: v.id, cwd: v.cwd, usage }), () => {}); }, 12_000).unref?.(); }
+				if (!this.mcpNoted && this.mgr.onMcpStatus) { this.mcpNoted = true; setTimeout(() => { if (v.live !== this || this.ended) return; Promise.all([this.q.mcpServerStatus(), Promise.resolve(this.q.getContextUsage?.({ detail: 'summary' })).catch(() => null)]).then(([list, usage]) => this.mgr.onMcpStatus(v.account, list, { from: v.id, cwd: v.cwd, usage, machine: v.machine }), () => {}); }, 12_000).unref?.(); }
 				if (!this.local) this.q.supportedModels().then((list) => { this.models = list; this.mgr.setModels(list); v.emit({ t: 'models', models: this.mgr.models }, { store: false }); }).catch(() => {});
 			} else if (sub === 'system:background_tasks_changed') {
 				this.bgTasks = (m.tasks || []).filter((t) => !t.ambient).map((t) => ({ id: t.task_id, type: t.task_type, description: t.description }));
@@ -915,7 +915,7 @@ export class ChatManager {
 		this.memlog = new MemLog(dataDir ? path.join(dataDir, 'memory-log.jsonl') : null); // memory reads, writes, recalls (lib/memlog.mjs)
 		this.newModel = null; this.newModels = {}; this.compactPrefs = null; this.compactLog = new CompactLog(dataDir); // compactPrefs: App Settings' auto-compact points by kind (lib/compaction.mjs, set by server.mjs); // App Settings → Model for new chats: per profile (prefs.json newModels), else the older one-for-all newModel (set by server.mjs)
 		this.store = store; this.dataDir = dataDir; this.hues = new HueBag(store); // a new chat's colour (lib/marks.mjs)
-		this.prompts = new Prompts(dataDir); // the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
+		this.commands = new CommandMemory(dataDir); this.prompts = new Prompts(dataDir); // the / list of a chat that is asleep (lib/commands.mjs); the system prompt segments (lib/prompts.mjs; Ben, 2026-11-19)
 		this.spares = new Spares({ dataDir, usage: (a) => this.usage(a, { fresh: true }), envFor: accountEnv }); this.spares.onLimit = (login) => setImmediate(() => this.pushUsage(String(login).split('@')[0], { force: true })); // spare logins that pay when a chat's own login hits a usage limit; a limit set or cleared shows on the bar at once
 		this.views = new Map(); keepMachine(this); this.local = new LocalMachine({ inAccount }); this.paired = null; this.cwdOk = new DirCache(); this.feed = feed || new Feed(); this.listCache = null; // the open pages' event streams (lib/feed.mjs)
 		// SESSION_INDEX=0 goes back to the SDK's listSessions on every refresh (test/session-index-compare.mjs shows the two agree)

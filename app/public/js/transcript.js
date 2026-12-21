@@ -955,7 +955,7 @@ function renderEv(ev) {
 		case 'echo': echoRow(sysRow({}, echoInj(ev)), ev, S.current); break; // Claude's own voice, dropped (js/sysmsg.js)
 		case 'error': closeLive(); closeGroup(); append(h('div', { class: 'note bad' }, ev.text)); break;
 		case 'task': if (ev.kind === 'task_notification' && ev.status && !app.R.catching) { /* shown through the background bar */ } if (ev.toolUseId && ev.summary) { const p = app.R.steps.get(ev.toolUseId); if (p) { p.progressNote = ev.summary; paintStep(p); subDetail(p); } } break;
-		case 'init': if (!app.R.older) { S.commands = ev.commands || []; if (S.commands.length) S.cmdKnown = S.commands; } break; // an older stretch's init is history, not the current process
+		case 'init': if (!app.R.older) S.commands = ev.commands || []; break; // an older stretch's init is history, not the current process
 		case 'models': if (ev.models?.length) S.models = ev.models; break;
 		case 'show': if (!app.R.catching && /^[0-9a-f-]{36}$/i.test(ev.id || '')) goHash(`#/s/${ev.id}`); break; // show_chat (lib/voice.mjs): this chat asked to show another (no history entry: core.js goHash)
 		case 'suggest': if (!app.R.older && !app.R.target) paintSuggests(ev.items || []); break; // from the public link (lib/share.mjs)

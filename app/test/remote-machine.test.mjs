@@ -7,7 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import http from 'node:http';
 import { promises as fsp } from 'node:fs';
-import { once } from 'node:events'; import { Readable } from 'node:stream';
+import { once, EventEmitter } from 'node:events'; import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { getSessionInfo, getSessionMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
 import { ensureIdentity } from '../lib/mesh/keys.mjs';
@@ -19,6 +19,7 @@ import { ctlTokens } from '../lib/ctl-tokens.mjs';
 import { Relay } from '../../relay/build-relay.mjs';
 import { pair, AgentLoop } from '../../agent/agent.mjs';
 import { serve, resetProcs, inChatFolder } from '../../agent/handlers.mjs';
+import { ClaudeProcs, frame, parseFrame } from '../../agent/claude-proc.mjs';
 import { filesRoutes } from '../routes/files.mjs';
 import * as FV from '../lib/files.mjs';
 
@@ -497,6 +498,17 @@ function tinyPdf() {
 }
 // poppler (PDF pages) and vips (shrunk pictures) are on the maintainer's server and in the checks workflow; a contributor's machine may lack
 // them, so those parts are skipped there rather than failing (as picsize.test does)
+test('input that arrives with the opening of a claude stream is not lost', { skip: WIN && 'the fake claude is a #! script' }, async () => {
+	const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'early-')), bin = path.join(root, 'cat'); await fsp.writeFile(bin, '#!/bin/sh\nexec cat\n', { mode: 0o755 });
+	const procs = new ClaudeProcs({ bin: new Promise((r) => setTimeout(r, 30, bin)) }), s = new EventEmitter(), got = [];
+	Object.assign(s, { write: (f) => { const x = parseFrame(f); got.push(x.letter + x.body); }, end() {}, reset(e) { got.push(`reset ${e}`); } });
+	try {
+		const up = procs.start(s, { key: 'a'.repeat(32), args: [], cwd: root }); s.emit('data', frame('I', 1, 'first ')); await up; s.emit('data', frame('I', 2, 'second')); s.emit('data', frame('E', 3));
+		await until(() => got.some((x) => x[0] === 'X'), 5000, 'the exit');
+		assert.equal(got.filter((x) => x[0] === 'O').map((x) => x.slice(1)).join(''), 'first second');
+	} finally { procs.stopAll(); await fsp.rm(root, { recursive: true, force: true }); }
+});
+
 const onPath = (cmd, arg) => spawnSync(cmd, [arg], { stdio: 'ignore' }).error?.code !== 'ENOENT';
 const hasPoppler = onPath('pdfinfo', '-v') && onPath('pdftoppm', '-v'), hasVips = onPath('vipsthumbnail', '--version');
 test('a bare or relative name in a chat on a machine opens the file the chat worked on; its folder is never searched, and the machine still decides what may be read', async () => {

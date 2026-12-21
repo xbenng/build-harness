@@ -15,6 +15,7 @@ import { whereNote } from './concierge-map.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
 import { MachineCode } from './machine-code.mjs';
+import { MachineTools } from './machine-tools.mjs';
 import { openDoor } from './ctl-tokens.mjs';
 
 // A mux stream as the socket an http.Server expects
@@ -33,6 +34,7 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines });
 	chat.machineCode = new MachineCode({ dir: cfg.dir, remotes: () => remotes }); // Open in VS Code on a machine
+	chat.machineTools = new MachineTools({ remotes: () => remotes, ids: () => projects.ids(), onChange: (account) => chat.feed?.send({ t: 'tools', account }) }); // its MCP servers, plugins and connectors
 	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
 	chat.whereNote = whereNote(chat); // the concierge's map of machines and projects, on his messages when it changed
 	const desks = chat.desktops; if (desks?.drivers?.machine) { desks.paired = () => remotes; desks.drivers.machine.loop(); machines.on('presence', () => void desks.drivers.machine.sync().catch(() => {})); } // machines' desktops (lib/machine-desk.mjs)

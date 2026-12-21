@@ -29,7 +29,6 @@ import fsp from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { pluginCost as realPluginCost } from './plugin-cost.mjs';
 
 const MAX_WHAT = 240;
 const SECRETISH = /token|secret|passw|api[-_]?key|apikey|auth|bearer|credential|private/i;
@@ -169,12 +168,15 @@ const toolRows = (tools, cost) => tools.slice(0, MAX_TOOLS).filter((t) => t && t
 });
 const ruleText = (r) => (typeof r?.serverName === 'string' ? r.serverName : typeof r?.serverUrl === 'string' ? scrub(r.serverUrl) : Array.isArray(r?.serverCommand) ? scrub(r.serverCommand.join(' ')) : scrub(JSON.stringify(r)).slice(0, 200));
 
-const rel = (home, f) => (f === home ? '~' : f.startsWith(home + '/') ? '~/' + f.slice(home.length + 1) : f);
+const rel = (home, f) => (f === home ? '~' : f.startsWith(home + '/') || f.startsWith(home + '\\') ? `~${f.slice(home.length)}` : f);
 
+// Also run by build-agent on a paired machine, over that machine's own Claude folder (agent/tools.mjs), so nothing here may need more than Node.
+// pluginCost: lib/plugin-cost.mjs (null: no costs); synced(account): the plugins claude.ai syncs into the profile, which no file lists
+// (lib/plugins.mjs); skip(folder): a project folder whose .mcp.json must not be looked for
 export class Tools {
-	constructor({ accounts, dataDir, home = os.homedir(), editable = false, mayWrite = null, probe = null, onChange = null, pluginCost = realPluginCost, envFor = null }) {
+	constructor({ accounts, dataDir, home = os.homedir(), editable = false, mayWrite = null, probe = null, onChange = null, pluginCost = null, envFor = null, synced = null, skip = null }) {
 		this.accounts = accounts; this.home = home; this.editable = editable; this.mayWrite = mayWrite; this.probeFn = probe; this.onChange = onChange;
-		this.pluginCostFn = pluginCost; this.envFor = envFor;
+		this.pluginCostFn = pluginCost; this.envFor = envFor; this.syncedFn = synced; this.skip = skip;
 		this.file = path.join(dataDir, 'tools.json');
 		this.state = { live: {}, seen: {}, owned: {}, pcost: {} };
 		this.loaded = this.load();
@@ -195,7 +197,7 @@ export class Tools {
 
 	// statuses from a chat or a probe: [{ name, status, error, scope, source, config: { type }, tools: [] }]
 	// usage: that session's getContextUsage({ detail: 'summary' }) (or null): each tool's schema size
-	async noteLive(account, list, { from = null, cwd = null, plugins = null, pluginErrors = null, usage = null } = {}) {
+	async noteLive(account, list, { from = null, cwd = null, plugins = null, pluginErrors = null, usage = null, synced = null } = {}) {
 		await this.loaded;
 		if (!this.accounts.some((a) => a.name === account) || !Array.isArray(list)) return;
 		const L = (this.state.live[account] ||= { servers: {} }); const at = Date.now();
@@ -215,6 +217,7 @@ export class Tools {
 			if (s.scope === 'claudeai' || s.config?.type === 'claudeai-proxy') seen[s.name] = at;
 		}
 		if (plugins) { L.plugins = plugins.map((p) => p.source || p.name).filter(Boolean); L.pluginErrors = pluginErrors ?? null; L.pluginsAt = at; }
+		if (Array.isArray(synced)) L.synced = synced.filter((p) => typeof p?.id === 'string').slice(0, 200).map((p) => ({ id: p.id.slice(0, 200), on: p.on !== false, version: p.version || null }));
 		L.at = at; L.from = from;
 		await this.save().catch(() => {});
 		this.onChange?.({ account });
@@ -258,7 +261,7 @@ export class Tools {
 		// project .mcp.json files in the folders Claude Code knows (async reads: a NAS stall holds only this request)
 		// (each read gives up after 1.5 s, at most 400 folders: a stalled NAS folder must not hold the sheet)
 		const quick = (f) => Promise.race([readJson(f).catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500).unref?.())]);
-		const pj = await Promise.all(Object.keys(projects).slice(0, 400).map(async (f) => [f, path.isAbsolute(f) ? await quick(path.join(f, '.mcp.json')) : null]));
+		const pj = await Promise.all(Object.keys(projects).slice(0, 400).map(async (f) => [f, path.isAbsolute(f) && !(await this.skip?.(f)) ? await quick(path.join(f, '.mcp.json')) : null]));
 		for (const [f, j] of pj) if (j && !j.__bad) for (const [name, cfg] of Object.entries(obj(j.mcpServers))) if (cfg && typeof cfg === 'object') server('server', name, cfg, { scope: 'project', folder: rel(this.home, f) });
 
 		// plugins: installed ones, built-ins named in settings or seen loaded
@@ -292,6 +295,7 @@ export class Tools {
 				const r = rows[rows.length - 1]; if (r.on && !r.statusAt && status === 'not-loaded') r.status = 'plugin-not-loaded';
 			}
 		}
+		for (const p of arr(L.synced)) if (!plugins.some((x) => x.id === p.id)) plugins.push({ kind: 'plugin', id: p.id, name: p.id.split('@')[0], market: 'claude.ai', builtin: false, synced: true, version: p.version, about: '', scope: 'synced', on: p.on, set: null, status: p.on ? 'loaded' : 'off', statusAt: L.pluginsAt || null, offBy: p.on ? null : 'synced', servers: [], cost: null });
 
 		// connectors: what live status has shown (scope claudeai), what build saw before, the ever-connected list, deny entries
 		const names = new Set([...Object.keys(live).filter((n) => live[n].scope === 'claudeai' || live[n].type === 'claudeai-proxy'), ...Object.keys(obj(this.state.seen[a.name])), ...arr(cj?.claudeAiMcpEverConnected).filter((n) => typeof n === 'string'), ...deny.map((r) => r?.serverName).filter((n) => typeof n === 'string' && n.startsWith('claude.ai '))]);
@@ -346,14 +350,21 @@ export class Tools {
 		return { account, id, tools: arr(lv.toolList), cost: lv.cost || null, at: lv.at || null };
 	}
 
+	// may this instance change the profile's settings and plugins? Throws why not
+	writable(account) {
+		if (!this.editable) throw Object.assign(new Error('This instance does not manage the profiles\' settings (test instance: set TOOLS_WRITE=1 with stand-in ACCOUNTS dirs).'), { status: 409 });
+		const a = this.acct(account);
+		if (this.mayWrite && !this.mayWrite(a)) throw Object.assign(new Error(`Not writing ${a.name}'s settings from this instance: a test instance may only write stand-in profiles (an ACCOUNTS dir outside ~/.claude*).`), { status: 409 });
+		return a;
+	}
+
 	// turn one thing on or off for the whole profile: { kind: 'server'|'plugin-server'|'connector'|'plugin', id, enabled }
 	async set(account, { kind, id, enabled }) {
 		if (!this.editable) throw Object.assign(new Error('This instance does not manage the profiles\' settings (test instance: set TOOLS_WRITE=1 with stand-in ACCOUNTS dirs).'), { status: 409 });
 		if (typeof id !== 'string' || !id || id.length > 300) throw Object.assign(new Error('id: the server, connector or plugin name'), { status: 400 });
 		if (typeof enabled !== 'boolean') throw Object.assign(new Error('enabled is true or false'), { status: 400 });
 		if (!['server', 'plugin-server', 'connector', 'plugin'].includes(kind)) throw Object.assign(new Error('kind is server, plugin-server, connector or plugin'), { status: 400 });
-		const a = this.acct(account);
-		if (this.mayWrite && !this.mayWrite(a)) throw Object.assign(new Error(`Not writing ${a.name}'s settings from this instance: a test instance may only write stand-in profiles (an ACCOUNTS dir outside ~/.claude*).`), { status: 409 });
+		const a = this.writable(account);
 		const run = this.writing.then(() => this.setOne(a, kind, id, enabled));
 		this.writing = run.catch(() => {});
 		const r = await run;
@@ -452,7 +463,7 @@ export class Tools {
 				let run = this.costing.get(a.name), late = false;
 				if (!run) { run = this.pluginCosts(a).catch((e) => console.error('[tools] plugin costs', e.message)).finally(() => { this.costing.delete(a.name); if (late) this.onChange?.({ account: a.name }); }); this.costing.set(a.name, run); }
 				let timer; const costs = Promise.race([run, new Promise((r) => { timer = setTimeout(() => { late = true; r(); }, 40_000); timer.unref?.(); })]).finally(() => clearTimeout(timer));
-				try { const r = await this.probeFn(a.name); await this.noteLive(a.name, r.servers, { from: 'check', cwd: r.cwd, plugins: r.plugins, pluginErrors: r.pluginErrors, usage: r.usage }); return null; }
+				try { const [r, synced] = await Promise.all([this.probeFn(a.name), Promise.resolve(this.syncedFn?.(a.name)).catch(() => null)]); await this.noteLive(a.name, r.servers, { from: 'check', cwd: r.cwd, plugins: r.plugins, pluginErrors: r.pluginErrors, usage: r.usage, synced }); return null; }
 				catch (e) { return e.message || String(e); }
 				finally { await costs; this.checking.delete(a.name); this.onChange?.({ account: a.name }); }
 			})();
