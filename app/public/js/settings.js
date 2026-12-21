@@ -548,7 +548,7 @@ async function appSettingsSheet(o) {
 	const restartNow = [h('h3', null, 'Restart build'),
 		h('div', { class: 'sub mb-3' }, rsInfo?.going ? 'Restarting right now.' : rsInfo?.pending ? `An update is waiting to restart build once the running work finishes${rsBusy ? ` (${rsBusy === 1 ? '1 chat' : `${rsBusy} chats`} still busy)` : ''}. This stops everything mid-way and restarts now; the update installs first.` : 'Stops every chat mid-way (running turns, open questions, background tasks) and restarts build. Messages sent meanwhile go out after it.'),
 		h('div', { class: 'row' }, h('button', { class: 'btn warn', id: 'restart-now', type: 'button', disabled: Boolean(rsInfo?.going), onclick: () => restartNowAsk() }, 'Halt everything and restart now'))];
-	const keys = fine ? [h('h3', null, 'Keyboard shortcuts'), h('div', { class: 'sub mb-3' }, 'Every key this page answers to. ? opens the same list from anywhere.'),
+	const keys = fine ? [h('h3', null, 'Keyboard shortcuts'), h('div', { class: 'sub mb-3' }, 'Every key this page answers to. ? opens the same list from anywhere, as do the keyboard button at the bottom of the sidebar and /shortcuts in the message box.'),
 		h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', id: 'show-keys', onclick: keysSheet }, 'Show shortcuts'))] : null;
 	// one prompt for every profile (Ben, 2026-11-19; lib/shared-prompt.mjs): each profile's CLAUDE.md imports this file, so terminal
 	// sessions and build chats on any account read it when they start. In App Settings only a summary shows (Ben 2026-12-02 design

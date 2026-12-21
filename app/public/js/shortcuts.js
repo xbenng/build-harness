@@ -286,5 +286,8 @@ export function initShortcuts(ctx) {
 	}
 	// the keys in the buttons' tooltips (the design guide: tooltips show the key)
 	if (fine) for (const [id, k] of [['open-jobs', 'J'], ['open-mtg', 'E'], ['open-mem', 'P'], ['open-desk', 'D'], ['open-viz', 'A'], ['attach', 'U']]) { const b = $(id); if (b && !/\(.+\)$/.test(b.title)) b.title = `${b.title || b.getAttribute('aria-label')} (${kl('⌥⇧' + k)})`; }
+	// found without knowing ? (issue #53): a keyboard button in the sidebar's foot where there is a keyboard, and /shortcuts in the message box
+	if (fine && $('open-keys')) { $('open-keys').hidden = false; $('open-keys').onclick = () => sheet(); }
+	addEventListener('build-shortcuts', () => sheet());
 	return { sheet, intoLog, links, region, meeting, nthPick };
 }

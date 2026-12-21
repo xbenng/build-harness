@@ -27,6 +27,10 @@ try {
 	await page.goto(base + `/#/s/${ids[0]}`); await page.waitForSelector(`.srow[data-id="${ids[1]}"]`); await sleep(700);
 	const st = () => page.evaluate(() => { const a = document.activeElement, sh = document.getElementById('sheet'); return { focus: a?.closest?.('.srow')?.dataset.id || a?.id || a?.tagName, open: !sh.hidden, text: sh.hidden ? '' : sh.innerText, hash: location.hash, inSheet: sh.contains(a) }; });
 	const esc = async () => { await page.keyboard.press('Escape'); await sleep(250); };
+	// found without knowing ? (issue #53): the sidebar's keyboard button and /shortcuts in the message box open the same sheet
+	await page.click('#open-keys'); await sleep(300); let k = await st(); check('the sidebar keyboard button opens the shortcuts', k.open && k.text.includes('These shortcuts'), k.text.slice(0, 80)); await esc();
+	await page.focus('#input'); await page.keyboard.type('/shortcuts'); await page.keyboard.press('Enter'); await sleep(300); k = await st();
+	check('/shortcuts opens them too and empties the box', k.open && k.text.includes('These shortcuts') && !(await page.inputValue('#input')), k.text.slice(0, 80)); await esc();
 	// ⌃/ from the message box
 	await page.focus('#input'); await page.keyboard.press('Control+/'); await sleep(400);
 	let s = await st();
