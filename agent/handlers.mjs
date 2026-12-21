@@ -1,6 +1,6 @@
 // What build-agent serves on a channel from its build server (docs/dev/remote-machines.md, "Inside the channel: streams").
 //
-// Calls (all paths are this machine's; nothing here runs a program except claude-proc.mjs):
+// Calls (all paths are this machine's; nothing here runs a program except claude-proc.mjs, desktop.mjs, pty.mjs and code.mjs):
 //   info                            who this machine is
 //   cwd.check {path}                { dir }: is it a folder (a chat cannot start in one that is gone)
 //   projects.list                   { home, roots, dirs: [{ name, path }] }: the folders under this machine's projects folders, for New chat
@@ -26,6 +26,8 @@
 //                                   UPDATE_EXIT so its service starts the new code. Refused while a claude process runs here (busy).
 //   desk.caps / desk.list / desk.start / desk.stop / desk.shot / desk.act, streams desk.vnc and desk.rdp (Windows' Remote Desktop,
 //   for build's RDP client): this machine's desktops (desktop.mjs)
+//   code.status / code.tunnel {action, name} / code.login {action, provider}: VS Code's tunnel on this machine: found, running; start,
+//                                   stop, restart; signing it in. code.install: VS Code's command line for this system, from Microsoft (code.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -46,6 +48,7 @@ import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
 import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
 import * as desk from './desktop.mjs';
 import { servePty } from './pty.mjs';
+import * as code from './code.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
@@ -300,6 +303,10 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
 	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
+	mux.handle('code.status', () => code.status());
+	mux.handle('code.tunnel', (p) => code.tunnel(p || {}));
+	mux.handle('code.install', () => code.install());
+	mux.handle('code.login', (p) => code.login(p || {}));
 	// desktops (desktop.mjs): what build's machine desktop driver (app/lib/machine-desk.mjs) calls
 	mux.handle('desk.caps', () => desk.caps());
 	mux.handle('desk.list', () => desk.list());

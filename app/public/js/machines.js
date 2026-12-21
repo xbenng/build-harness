@@ -43,6 +43,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign ${m.name} in to Claude`, title: m.online ? `Sign Claude Code in on ${m.name}` : `${m.name} is offline`, onclick: () => signIn(m) }, 'Sign in'),
 			m.online ? h('a', { class: 'pill-btn', href: '/#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'data-route': '#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'aria-label': `Files on ${m.name}`, title: `Browse the files on ${m.name} (read-only)` }, 'Files') // the viewer's own click handler opens it (js/viewer.js)
 				: h('button', { class: 'pill-btn', type: 'button', disabled: true, 'aria-label': `Files on ${m.name}`, title: `${m.name} is offline` }, 'Files'),
+			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `VS Code on ${m.name}`, title: `How folders on ${m.name} open in VS Code, and its tunnel`, onclick: () => import('/js/machine-code.js').then((c) => c.codeSheet(m, { openSheet }), fail) }, 'VS Code'),
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
 		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),

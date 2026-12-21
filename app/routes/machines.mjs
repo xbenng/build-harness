@@ -6,8 +6,9 @@ const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const asHttp = (e) => (e instanceof HttpError ? e : new HttpError(e.status || 500, e.message));
 
 // machines(): the Machines instance, or null when the feature is off (MESH_RELAY empty)
-export function machinesRoutes({ machines, remotes = () => null, projects = () => null }) {
+export function machinesRoutes({ machines, remotes = () => null, projects = () => null, code = () => null }) {
 	const on = () => { const m = machines(); if (!m) throw new HttpError(404, 'Remote machines are off. Set MESH_RELAY to a build-relay to use them.'); return m; };
+	const vs = () => { const c = code(); if (!c) throw new HttpError(404, 'no such machine'); return c; };
 	return [
 		['GET', '/api/machines', async ({ res }) => {
 			const m = machines();
@@ -38,6 +39,11 @@ export function machinesRoutes({ machines, remotes = () => null, projects = () =
 				login.cancel(); return json(res, 200, { ok: true });
 			} catch (e) { const err = asHttp(e); if (e.restart) err.restart = true; throw err; }
 		}, { ctl: 'never', where: { id: ID, step: /^(start|code|cancel)$/ } }],
+		// VS Code on a machine (lib/machine-code.mjs): how a folder there opens, and its tunnel. Changing either is the person's, never a chat's
+		['GET', '/api/machines/:id/code', async ({ res, params, url }) => { try { return json(res, 200, await vs().view(params.id, { fresh: url.searchParams.get('fresh') === '1' })); } catch (e) { throw asHttp(e); } }, { where: { id: ID } }],
+		['PUT', '/api/machines/:id/code', async ({ req, res, params }) => { const b = await body(req); try { await vs().set(params.id, b); return json(res, 200, await vs().view(params.id)); } catch (e) { throw asHttp(e); } }, { ctl: 'never', where: { id: ID } }],
+		['POST', '/api/machines/:id/code/tunnel', async ({ req, res, params }) => { const b = await body(req); try { return json(res, 200, await vs().act(params.id, String(b.action || ''), typeof b.name === 'string' ? b.name.trim().slice(0, 60) : '')); } catch (e) { throw asHttp(e); } }, { ctl: 'never', where: { id: ID } }],
+		['POST', '/api/machines/:id/code/login', async ({ req, res, params }) => { const b = await body(req); try { return json(res, 200, await vs().login(params.id, String(b.action || ''), typeof b.provider === 'string' ? b.provider : '')); } catch (e) { throw asHttp(e); } }, { ctl: 'never', where: { id: ID } }],
 		['DELETE', '/api/machines/:id', async ({ res, params }) => {
 			try { await on().remove(params.id); return json(res, 200, { ok: true }); } catch (e) { throw asHttp(e); }
 		}, { ctl: 'never', where: { id: ID } }]

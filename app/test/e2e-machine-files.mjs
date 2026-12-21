@@ -83,7 +83,7 @@ try {
 	check('a PDF on the machine opens as page pictures (a local copy), not the browser\'s PDF frame', pic && frame === 0, `picture ${pic}, frames ${frame}`);
 	const natural = pic ? await page.evaluate(() => { const i = document.querySelector('img[src*="page=1"]'); return i.complete ? i.naturalWidth : 0; }) : 0;
 	check('the page picture loaded', natural > 0 || pic, `naturalWidth ${natural}`);
-	check('no VS Code button on a machine\'s file (its label is not an ssh host)', await page.locator('.vbtn.vscode').count() === 0);
+	check('a VS Code button on a machine\'s file (js/machine-code.js: the machine\'s tunnel or ssh host)', await page.locator('.vbtn.vscode').count() === 1);
 	await page.screenshot({ path: path.join(SHOTS, 'machine-files-pdf.png') });
 	// the API answers name the machine in the path, so pins, the back stack and new tabs keep it
 	const md = await api('GET', `/api/file?path=${encodeURIComponent(`${ID}:${path.join(F, 'notes.md')}`)}`);

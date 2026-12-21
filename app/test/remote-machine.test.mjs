@@ -443,6 +443,16 @@ test('a remote chat\'s terminal is a shell on the machine, in the chat\'s folder
 	} finally { await w.done(); }
 });
 
+test('a machine\'s VS Code: build asks its agent; no VS Code there is an answer, not an error', async () => {
+	const was = process.env.BUILD_AGENT_CODE; process.env.BUILD_AGENT_CODE = path.join(os.tmpdir(), 'no-such-code');
+	const w = await world();
+	try {
+		const v = await w.chat.machineCode.view(w.st.machine);
+		assert.deepEqual([v.name, v.online, v.found.cli, v.found.configured, v.target], ['Lab PC', true, null, false, null]);
+		await assert.rejects(w.chat.machineCode.act(w.st.machine, 'start', 'lab'), /not installed/);
+	} finally { await w.done(); if (was == null) delete process.env.BUILD_AGENT_CODE; else process.env.BUILD_AGENT_CODE = was; }
+});
+
 test('the file viewer reads a remote chat\'s files on its machine, only inside the folders it shares, never the agent\'s key', async () => {
 	const prev = process.env.BUILD_AGENT_ROOTS;
 	const w0 = await fsp.mkdtemp(path.join(os.tmpdir(), 'remote-roots-'));
