@@ -55,7 +55,9 @@ export class Push {
 	// install: a stable id of this app install (the Android app's own, 1-64 of [A-Za-z0-9._-]); replaces: the token this install had before.
 	// Either removes that install's older entries, so a new UnifiedPush endpoint replaces the last one instead of piling up (a UnifiedPush server may answer
 	// 200 for any topic, so a dead endpoint is never reported gone). -> how many older entries were replaced. Without both: as before.
-	subscribeApp(token, env, device, { install, replaces, p256dh, auth, paired = null } = {}) {
+	// caps: what the app says it can do beyond alerts (['clear']: take a dismissed chat's notifications away; lib/notify.mjs dismiss)
+	subscribeApp(token, env, device, { install, replaces, p256dh, auth, paired = null, caps = null } = {}) {
+		caps = Array.isArray(caps) ? [...new Set(caps.filter((c) => typeof c === 'string' && /^[a-z-]{1,20}$/.test(c)))].slice(0, 8) : null;
 		if (install != null && !/^[A-Za-z0-9._-]{1,64}$/.test(String(install))) throw Object.assign(new Error('install must be 1-64 characters of A-Z a-z 0-9 . _ -'), { status: 400 });
 		install = install == null ? null : String(install); replaces = typeof replaces === 'string' && replaces ? replaces.trim() : null;
 		if (env === 'unifiedpush') { // the Android app: the endpoint URL (case matters in a path), checked against UNIFIEDPUSH_HOSTS
@@ -80,7 +82,7 @@ export class Push {
 		this.data.apps = this.data.apps.filter((a) => a.token !== token && !stale(a));
 		const replaced = n - this.data.apps.length - (old ? 1 : 0);
 		this.data.apps = this.data.apps.slice(-(APPS_MAX - 1)); // the newest few: each one is a request per push
-		this.data.apps.push({ token, env, device: String(device || (env === 'unifiedpush' ? 'Android app' : 'iPhone app')).slice(0, 60), createdAt: old?.createdAt || Date.now(), lastOkAt: old?.lastOkAt || null, ...((install || old?.install) ? { install: install || old.install } : {}), ...(env === 'unifiedpush' ? { p256dh, auth } : {}), ...(paired ? { paired } : {}) });
+		this.data.apps.push({ token, env, device: String(device || (env === 'unifiedpush' ? 'Android app' : 'iPhone app')).slice(0, 60), createdAt: old?.createdAt || Date.now(), lastOkAt: old?.lastOkAt || null, ...((install || old?.install) ? { install: install || old.install } : {}), ...(env === 'unifiedpush' ? { p256dh, auth } : {}), ...(paired ? { paired } : {}), ...(caps?.length ? { caps } : {}) });
 		this.save(); this.reap();
 		return replaced;
 	}
@@ -111,11 +113,15 @@ export class Push {
 
 	// a quiet background push to the native app only (lib/widget.mjs); no Web Push. -> how many devices took it
 	// UnifiedPush devices are contacted in parallel with (and never ahead of) APNs: a hung endpoint (10 s timeout) must not hold up an iPhone
-	async sendBackground(data) {
+	// only: 'apns' for data the other apps do not take (lib/notify.mjs's { clear }); need: a cap the app must have said it has (caps at
+	// sign-up), so an app that cannot use it is not woken for nothing (Apple's background-push budget is shared with the widgets);
+	// collapse: APNs collapse id (default 'widget')
+	async sendBackground(data, { only = null, need = null, collapse } = {}) {
 		let sent = 0, changed = false;
 		const one = async (a) => {
+			if ((only && kindOf(a) !== only) || (need && !a.caps?.includes(need))) return;
 			const via = this.senderFor(a); if (!via?.sendBackground) return;
-			const r = await via.sendBackground(a, data);
+			const r = await via.sendBackground(a, data, collapse);
 			if (r.ok) sent++;
 			else if (r.gone) { this.data.apps = this.data.apps.filter((x) => x.token !== a.token); changed = true; console.log(`[${kindOf(a)}] dropped a dead device (${r.status} ${r.reason})`); }
 			else if (!isStream(a)) console.error(`[${kindOf(a)}] background`, r.status, r.reason); // a stream that is not open is normal (the app is not running)

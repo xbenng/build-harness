@@ -13,6 +13,15 @@ self.addEventListener('push', (e) => {
 	e.waitUntil(Promise.all([show, badge]));
 });
 
+// he swiped a chat's notification away on this device: build clears it everywhere else too (lib/notify.mjs dismiss; Ben, 2026-12-21:
+// "Dismissing a notification should dismiss it everywhere else"). Tags: <chat id>, <chat id>:said; a summary or a page link is no one chat's.
+// A notification the page closes itself (js/notices.js closeFor) is not the user's; where a browser fires this for it anyway, the server drops
+// the echo (GONE_GAP_MS).
+self.addEventListener('notificationclose', (e) => {
+	const sid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(e.notification.tag || '')?.[0];
+	if (sid) e.waitUntil(fetch('/api/push/dismiss', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid, by: 'closed' }) }).catch(() => {}));
+});
+
 // the app window keeps ?win=1; the push's own query (e.g. ?recap=<week>) and hash go with it
 const winUrl = (url) => { try { const u = new URL(url, self.location.origin); u.searchParams.set('win', '1'); return u.pathname + u.search + u.hash; } catch { return '/?win=1'; } };
 /* A chat's notification asks the open page to show it (js/notices.js answers on the port) instead of navigating it: navigate() added a

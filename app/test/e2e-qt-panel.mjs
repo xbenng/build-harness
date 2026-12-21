@@ -21,7 +21,7 @@ const browser = await launch();
 try {
 	const page = await (await ctx(browser, 'desktop')).newPage();
 	page.on('pageerror', (e) => errs.push(e.message));
-	await page.addInitScript(() => { window.__posts = []; window.webkit = { messageHandlers: { build: { postMessage: (m) => window.__posts.push(m) } } }; });
+	await page.addInitScript(() => { window.__posts = []; window.webkit = { messageHandlers: { build: { postMessage: (m) => window.__posts.push(m) } } }; window.buildNative = { platform: 'mac' }; });
 	await page.goto(BASE + '/?pop=1&panel=thought#/');
 	await waitFor(() => page.evaluate(() => Boolean(window.buildQtPanel)), { timeout: 15000 });
 	const posts = () => page.evaluate(() => window.__posts.filter((m) => m.t === 'panel'));
@@ -34,6 +34,14 @@ try {
 	check('show(): opens the sheet with the old draft in the box, box focused', await waitFor(sheetOpen, { timeout: 5000 }) && await page.evaluate(() => document.activeElement?.matches('.thoughtsheet textarea') && document.activeElement.value === 'hello there'));
 	check('show(): the sheet is the desktop one (600 px wide) and visible', await page.evaluate(() => { const r = document.getElementById('sheet').getBoundingClientRect(); return Math.round(r.width) === 600 && r.height > 300; }));
 	check('the app is told the sheet opened', (await waitFor(async () => (await posts()).some((m) => m.a === 'open-sheet'), { timeout: 3000 })));
+	// moving the panel (Ben, 2026-12-21): the title row and its ✕ are reported; a press on an empty part asks for a drag, a press in the box does not
+	check('the title row (sheet-wide, down to the heading) and its ✕ are reported', await waitFor(async () => (await posts()).some((m) => m.a === 'rect' && Array.isArray(m.g) && Math.round(m.g[2]) === 600 && m.g[3] > 30 && m.g[3] < 120 && Array.isArray(m.c) && m.c[0] > m.g[0] + 400), { timeout: 3000 }));
+	await page.evaluate(() => { window.__posts.length = 0; });
+	const press = (sel) => page.evaluate((q) => { const el = document.querySelector(q); const r = el.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, button: 0, clientX: r.x + 4, clientY: r.y + r.height / 2 }; el.dispatchEvent(new MouseEvent('mousedown', o)); el.dispatchEvent(new MouseEvent('mouseup', o)); }, sel);
+	await press('.thoughtsheet textarea');
+	check('a press in the box: no drag', !(await posts()).some((m) => m.a === 'drag'));
+	await press('.thoughtsheet > h2');
+	check('a press on the heading asks for a drag, and the box keeps the keyboard', (await posts()).some((m) => m.a === 'drag') && await page.evaluate(() => document.activeElement?.matches('.thoughtsheet textarea')));
 	await page.evaluate(() => window.buildQtPanel.show('ignored'));
 	check('show() again keeps the sheet and its text', await sheetOpen() && await page.evaluate(() => document.querySelector('.thoughtsheet textarea').value === 'hello there'));
 	// a route that leaves the sheet is handed over, not shown

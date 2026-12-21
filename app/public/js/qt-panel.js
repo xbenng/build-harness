@@ -8,7 +8,9 @@
 //   a failed send brings the sheet back) and when only a toast is left ("toast": the app shrinks the window to a strip under it);
 // - window.buildQtPanel.show(text) is how the app opens or refocuses the sheet each time the key is pressed;
 // - in the Windows app (apps/windows QuickThought.cs), which cannot be see-through, where the sheet and the toast are ("rect": the window is
-//   clipped to them).
+//   clipped to them); in the Mac app the same report carries the title row and its ✕ ("g", "c": a press on the row drags the panel,
+//   natively, at once), and a press on an empty part of the sheet asks for a drag ("drag"; Ben, 2026-12-21: "make the mac quick thought
+//   pop-up draggable around screen").
 // Everything is inside initQtPanel and does nothing unless the URL says panel=thought; in any other page the returned helpers pass through.
 import { $ } from '/js/core.js';
 const SAFE = new Set(['', '#', '#/', '#/quick-thought']);
@@ -21,11 +23,18 @@ export function initQtPanel(ctx) {
 	const handOff = (hash) => { post({ a: 'open', hash }); history.replaceState(null, '', '#/'); if (!$('sheet').hidden) closeSheet(); };
 	const sheet = $('sheet'), toastEl = $('toast');
 	let was = !sheet.hidden, timer = 0, rq = 0;
-	const WIN = window.buildNative?.platform === 'windows';
+	const WIN = window.buildNative?.platform === 'windows', MAC = window.buildNative?.platform === 'mac';
 	const box = (el) => { if (el.hidden) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? [r.x, r.y, r.width, r.height] : null; };
-	const report = () => { rq = 0; post({ a: 'rect', s: box(sheet), toast: box(toastEl) }); };
-	const soon = () => { if (WIN && !rq) rq = requestAnimationFrame(report); };
-	if (WIN) { const ro = new ResizeObserver(soon); ro.observe(sheet); ro.observe(toastEl); for (const el of [sheet, toastEl]) { el.addEventListener('transitionend', soon); el.addEventListener('animationend', soon); } addEventListener('resize', soon); }
+	// the title row: the sheet's top edge down to the heading's bottom, the sheet's full width (the ✕ in it is reported to be left out)
+	const grip = () => { const hd = sheet.hidden ? null : sheet.querySelector('.thoughtsheet > h2'); if (!hd) return null; const s = sheet.getBoundingClientRect(), b = hd.getBoundingClientRect(); return [s.x, s.y, s.width, b.bottom - s.y]; };
+	const report = () => { rq = 0; post({ a: 'rect', s: box(sheet), toast: box(toastEl), ...(MAC ? { g: grip(), c: sheet.hidden ? null : box(sheet.querySelector('.sheet-close') || sheet) } : {}) }); };
+	const soon = () => { if ((WIN || MAC) && !rq) rq = requestAnimationFrame(report); };
+	if (MAC) {
+		// empty parts of the sheet (never a field, button, result or preview): the app drags the panel while the button stays down
+		const EMPTY = '#sheet, .thoughtsheet, .thoughtsheet > h2, .thoughtsheet > h2 .tacct, .qf-wrap, .qf-head, .qf-head > span, .qf-mode, .qf-grid'; // not .qf-list: its scrollbar
+		sheet.addEventListener('mousedown', (e) => { if (e.button === 0 && e.target.matches?.(EMPTY)) { e.preventDefault(); post({ a: 'drag' }); } });
+	}
+	if (WIN || MAC) { const ro = new ResizeObserver(soon); ro.observe(sheet); ro.observe(toastEl); for (const el of [sheet, toastEl]) { el.addEventListener('transitionend', soon); el.addEventListener('animationend', soon); } addEventListener('resize', soon); }
 	const sync = () => {
 		soon();
 		clearTimeout(timer);

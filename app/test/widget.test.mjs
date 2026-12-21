@@ -153,3 +153,21 @@ test('Push.sendBackground: every app token, never Web Push; a dead token is drop
 		assert.equal(await new Push({ file: path.join(d, 'p2.json'), subject: 'https://x', apns: { send: async () => ({}) } }).sendBackground({}), 0, 'an APNs without sendBackground: nothing');
 	} finally { rmSync(d, { recursive: true }); }
 });
+
+// a dismissed chat (lib/notify.mjs dismiss, 2026-12-21): { clear } goes to APNs devices only, with its own collapse id
+test('Push.sendBackground only/need/collapse: the clear goes to APNs apps that said they can, under its own collapse id', async () => {
+	const d = mkdtempSync(path.join(os.tmpdir(), 'widget-push-'));
+	try {
+		const got = [], ups = [], seen = [];
+		const p = new Push({ file: path.join(d, 'push.json'), subject: 'https://x', apns: { send: async () => ({ ok: true }), sendBackground: async (dev, data, collapse) => { got.push([data, collapse]); return { ok: true }; } }, up: { send: async () => ({ ok: true }), sendBackground: async (dev, data) => { ups.push(data); return { ok: true }; } } });
+		p.subscribeApp('ab'.repeat(32), 'production', 'iPhone', { caps: ['clear', 'BAD cap'] });
+		p.subscribeApp('cd'.repeat(32), 'production', 'old iPhone app'); // no caps: never woken for a clear
+		assert.deepEqual(p.data.apps[0].caps, ['clear'], 'caps kept, junk dropped');
+		p.data.apps.push({ token: 'https://up.example/x', env: 'unifiedpush', device: 'Pixel', p256dh: 'k', auth: 'a' });
+		assert.equal(await p.sendBackground({ clear: { sid: 's1' } }, { only: 'apns', need: 'clear', collapse: 'clear-s1' }), 1);
+		assert.deepEqual(got, [[{ clear: { sid: 's1' } }, 'clear-s1']]); assert.deepEqual(ups, [], 'the Android app is not sent it');
+		const a = new Apns({ keyId: 'K', teamId: 'T', topic: 'com.example.build' }, { request: async (env, h, body) => { seen.push(h); return { status: 200 }; } });
+		await a.sendBackground({ token: 'ab'.repeat(32), env: 'production' }, { clear: { sid: 's1' } }, 'clear-s1');
+		assert.equal(seen[0]['apns-collapse-id'], 'clear-s1', 'never the widget snapshot\'s collapse id');
+	} finally { rmSync(d, { recursive: true }); }
+});

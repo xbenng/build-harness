@@ -78,8 +78,9 @@ export class Apns {
 	}
 	// a quiet one (no alert, no sound): wakes the app in the background with `data` (lib/widget.mjs: the widgets' snapshot). Apple wants
 	// priority 5 for these and may delay or drop them; a newer one replaces an older one still waiting (same collapse id)
-	sendBackground(device, data) {
-		return this.post(device, { 'apns-push-type': 'background', 'apns-priority': '5', 'apns-collapse-id': 'widget' }, { aps: { 'content-available': 1 }, ...data });
+	// collapse: 'widget' for the widgets' snapshot; a dismissed chat's { clear } passes its own (lib/notify.mjs), so it never replaces a waiting snapshot
+	sendBackground(device, data, collapse = 'widget') {
+		return this.post(device, { 'apns-push-type': 'background', 'apns-priority': '5', 'apns-collapse-id': String(collapse || 'widget').slice(0, 64) }, { aps: { 'content-available': 1 }, ...data });
 	}
 	async post(device, extra, payload) {
 		const env = device.env === 'development' ? 'development' : 'production';

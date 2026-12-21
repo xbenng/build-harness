@@ -1,9 +1,47 @@
 {
   "channels": {
-    "edge": "2026.12.21-1",
+    "edge": "2026.12.21-2",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.21-2",
+      "date": "2026-12-21",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.21-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:5b6067d6e5205ec73ffc3d34b6a1333630487d99bf269ee4c12dd911ac599bc6",
+          "sizeBytes": 4040951970
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.21-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2f4852024c46e4f9e21105ce8065a0074dee03684626f554e811940ece128740",
+          "sizeBytes": 2682113663
+        }
+      },
+      "changes": [
+        "Chats: Typing / in a new chat now lists your skills too, not only after the first message.",
+        "Notifications: Dismissing a notification on one screen (the X, a swipe, tapping it, or opening that chat) now takes it off your other open build pages and their browser notifications too.",
+        "Mac app: the Quick thought pop-up can be dragged anywhere by its title or an empty part, and opens where you left it (double-click the title to put it back).",
+        "In the Mac app, a file popped out into its own window no longer has the window buttons over its path, and dragging its top bar moves the window."
+      ]
+    },
     {
       "version": "2026.12.21-1",
       "date": "2026-12-21",

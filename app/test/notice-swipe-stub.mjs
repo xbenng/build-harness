@@ -77,13 +77,23 @@ try {
 			await offWay(b.x + 100, b.y + 10, b.x + 104, b.y + 150, /^translate\(0px, \d{3}(\.\d+)?px\)$/, 'down');
 			await show(); b = await box();
 			await offWay(b.x + 40, b.y + b.height / 2, b.x + 300, b.y + b.height / 2, /^translate\(\d{3}px, 0px\)$/, 'right');
+			await sleep(100); check(`${tag}: each swipe away told build (3 dismissals)`, stub.calls.filter((c) => c.method === 'POST' && c.path === '/api/push/dismiss').length === 3, String(stub.calls.filter((c) => c.path === '/api/push/dismiss').length));
 			// a tap still opens the chat
 			await show(); await card.locator('.nmain').click(); await sleep(400);
 			check(`${tag}: a tap still opens the chat`, page.url().endsWith(`#/s/${B}`) && (await count()) === 0, page.url());
 			await page.goto(stub.url(`#/s/${A}`)); await home();
-			// the X still closes it
+			// the X still closes it, and tells build, which clears it everywhere else (Ben, 2026-12-21: "Dismissing a notification should dismiss it everywhere else")
+			const dismissals = () => stub.calls.filter((c) => c.method === 'POST' && c.path === '/api/push/dismiss').map((c) => JSON.parse(c.body || '{}').sid);
+			const d0 = dismissals().length;
 			await show(); await card.locator('.nclose').click();
 			check(`${tag}: the X still closes it`, await gone(500) && onA());
+			await sleep(100); check(`${tag}: ...and tells build it was dismissed`, dismissals().length === d0 + 1 && dismissals().at(-1) === B, JSON.stringify(dismissals()));
+			// dismissed on another page or device: build's notice-gone takes it off this page too; another chat's leaves it
+			await show(); stub.push('/api/feed', { t: 'notice-gone', sid: A }); await sleep(200);
+			check(`${tag}: another chat's dismissal leaves it`, (await count()) === 1);
+			const d1 = dismissals().length; stub.push('/api/feed', { t: 'notice-gone', sid: B });
+			check(`${tag}: dismissed elsewhere, it goes from this page`, await gone(1000));
+			check(`${tag}: ...without this page reporting a dismissal of its own`, dismissals().length === d1, JSON.stringify(dismissals()));
 			// a two-finger trackpad swipe: wheel deltaX (fingers right = negative deltaX with natural scrolling)
 			await show(); b = await box(); await page.mouse.move(b.x + 100, b.y + b.height / 2);
 			for (let i = 0; i < 4; i++) { await page.mouse.wheel(-25, 0); await sleep(16); }
