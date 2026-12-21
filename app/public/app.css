@@ -30,6 +30,7 @@ a { color: var(--accent); }
 /* top of the screen to its floor. Never a measured height: on the home screen iOS reports the
    status bar's height short everywhere except 100lvh (see fit() in app.js) */
 #app { position: fixed; inset: 0 0 var(--floor) 0; display: flex; overflow: hidden; }
+.vp-watch { position: fixed; left: 0; top: 0; bottom: 0; width: 0; visibility: hidden; pointer-events: none; } /* app.js fit(): a ResizeObserver on it sees the fixed layout box shrink under the keyboard */
 
 /* ---------- drawer ---------- */
 #drawer {

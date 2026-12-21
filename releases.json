@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.20-4",
+    "edge": "2026.12.20-5",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.20-5",
+      "date": "2026-12-21",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.20-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:c6c383f4332f0b097c46436a3d6d18f6b536f10f6066f5ba2f2fed0375b8b169",
+          "sizeBytes": 4040922984
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.20-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:6082db39100095fdaab4315fdb76c625a3a048b504ece96837a2d5ba3e92d1f6",
+          "sizeBytes": 2682115485
+        }
+      },
+      "changes": [
+        "Fixed: On iPhone the Quick thought sheet sits right on the keyboard again instead of being squeezed or cut off at the top."
+      ]
+    },
     {
       "version": "2026.12.20-4",
       "date": "2026-12-20",
