@@ -22,6 +22,7 @@ import { claudeArgs } from './runner.mjs';
 import { lastMessageAt } from './transcripts.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
 import { remoteTermCommand } from './remote-term.mjs';
+import { SearchCopies } from './remote-search.mjs';
 import { ClaudeLogin } from './login.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
@@ -238,7 +239,7 @@ const SLOW_MS = 8000;
 export class RemoteMachine {
 	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
 		this.id = id; this.remote = true; this.slowMs = SLOW_MS; this.machines = machines; this.inAccount = inAccount;
-		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id));
+		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id)); this.copies = new SearchCopies(this.cache); // full copies for search (lib/remote-search.mjs)
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
 		this.procs = new Set(); // claude processes running there for this server (RemoteProcess), named to the agent at every new link
@@ -247,7 +248,7 @@ export class RemoteMachine {
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
 			list: async () => { const files = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
 				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...f.rel.split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel }));
-				this.listFiles = new Map(files.map((f) => [f.id, f.file])); return files; }, // id -> its copy, for rows()' message times
+				this.listFiles = new Map(files.map((f) => [f.id, f.file])); this.listed = files; return files; }, // id -> its copy, for rows()' message times
 			prepare: async (_a, todo) => {
 				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
 					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
@@ -267,9 +268,11 @@ export class RemoteMachine {
 			// local chat), not the file's time: Claude Code appends bookkeeping lines to idle chats that would move them up Recent
 			const msgAt = (r) => { const f = this.listFiles?.get(r.sessionId); return (f && lastMessageAt(f)) || r.lastModified; };
 			this.lastRows = rows.map((r) => ({ ...r, lastModified: msgAt(r), machine: this.id, account: this.profile || account })); // listed under the profile its account is
+			this.copies.warm(this.listed).catch(() => {});
 			return this.lastRows;
 		} catch { return off(); }
 	}
+	searchFile(id) { return this.copies.file(id); } // the full copy here that word and meaning search read, or null
 	get online() { return this.machines.online.has(this.id); }
 	get label() { return this.machines.get(this.id)?.name || this.id; }
 	get platform() { return this.machines.get(this.id)?.platform || ''; }

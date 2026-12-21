@@ -1766,7 +1766,7 @@ export class ChatManager {
 		const hit = this.searchCache?.[all ? 'all' : 'main']; if (hit && Date.now() - hit.at < 3000) return hit.rows;
 		let rows = await this.list({ scope: 'main', limit: 5000 });
 		if (all) rows = rows.concat((await this.list({ scope: 'archive', limit: 5000 })).map((r) => ({ ...r, archivedRow: true })));
-		for (const r of rows) r.file = this.pathFor(r.id, r.cwd, r.account) || null;
+		for (const r of rows) r.file = this.pathFor(r.id, r.cwd, r.account) || (isRemote(r.machine) && this.paired?.get(r.machine)?.searchFile?.(r.id)) || null; // a machine's: its copy here (lib/remote-search.mjs)
 		(this.searchCache ||= {})[all ? 'all' : 'main'] = { at: Date.now(), rows };
 		return rows;
 	}
