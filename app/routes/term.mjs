@@ -21,8 +21,7 @@ export function termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_N
 			else if (b.machine != null && b.machine !== 'local') {
 				far = remotes()?.get(String(b.machine)) || null; if (!far) throw new HttpError(404, `no machine ${String(b.machine).slice(0, 60)}`);
 				if (!far.online) throw new HttpError(409, `${far.label} is offline.`);
-				if (/^win/.test(far.platform || '')) throw new HttpError(409, `A terminal on a Windows machine is not available yet (${far.label}).`);
-				cwd = cwd && cwd.startsWith('/') ? cwd : '~';
+				cwd = cwd && (cwd.startsWith('/') || /^[A-Za-z]:[\\/]/.test(cwd)) ? cwd : '~';
 			}
 			if (far) {
 				if (!far.termCommand) throw new HttpError(409, far.online === false ? 'That chat\'s machine is not paired with build any more.' : 'No terminal for that machine.');

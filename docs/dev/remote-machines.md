@@ -287,9 +287,11 @@ In scope from milestone 1; the agent's tests run on all three platforms. What di
   `platform` so the page and the file viewer show and join paths the machine's way. Claude Code's transcript folder key for a
   Windows cwd (`C--Users-…`) is computed by the agent, never by the server.
 - **Processes**: the Windows runner's rules (above). Signals other than stop and kill are ignored.
-- **Terminal**: Node has no ConPTY binding without a native addon. Milestone 6 ships the terminal on Linux/macOS first; on Windows
-  the agent spawns `pwsh`/`powershell` through a small ConPTY helper (a vetted prebuilt, checksum-pinned like `claude`), or the
-  terminal shows as unavailable on that machine until it lands. Never a fake pipe-based shell that breaks interactive programs.
+- **Terminal**: Node has no ConPTY binding without a native addon, so the agent ships the helper as source (`agent/conpty.cs`) and
+  compiles it on first use with the C# compiler of .NET Framework 4 that every Windows 10 and 11 has (`agent/conpty.mjs`), into
+  the agent's folder as `conpty-<hash>.exe`, reused until conpty.cs changes. It runs `pwsh` when it is on PATH, else Windows
+  PowerShell, in a real pseudo console (Windows 10 1809 or later), so interactive programs work. Keystrokes and sizes go to it
+  framed on stdin (a letter, a 4-byte length, the body); its stdout is the console's output.
 - **Service**: a scheduled task at logon (`build-agent install`), so it runs in the user's session like Claude Code does.
 - **Secrets on disk**: the identity key and certificate are written with a user-only ACL (`icacls`), checked at start.
 
