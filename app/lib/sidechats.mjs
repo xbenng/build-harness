@@ -96,7 +96,7 @@ export class SideChats {
 		let text = list.map((x) => `Side question: ${x.q}\nSide answer: ${x.a}`).join('\n\n');
 		if (text.length > OPEN_MAX) text = text.slice(0, OPEN_MAX) + '\n[cut: the side answers were longer]';
 		text = `Carried over from a side chat (/btw) of the chat "${(parent.title || 'untitled').slice(0, 120)}":\n\n${text}`;
-		const nv = await mgr.create({ cwd: sv.cwd, account: sv.account, meta: { ...(m.model ? { model: m.model } : {}), ...(m.effort ? { effort: m.effort } : {}), ...(m.mode ? { mode: m.mode } : {}), sideFrom: sv.id, title: (m.sideQ || m.title || 'Side chat').replace(/\s+/g, ' ').slice(0, 80), lastUserAt: Date.now() } });
+		const nv = await mgr.create({ cwd: sv.cwd, account: sv.account, ...(sv.machine ? { machine: sv.machine } : {}), meta: { ...(m.model ? { model: m.model } : {}), ...(m.effort ? { effort: m.effort } : {}), ...(m.mode ? { mode: m.mode } : {}), sideFrom: sv.id, title: (m.sideQ || m.title || 'Side chat').replace(/\s+/g, ' ').slice(0, 80), lastUserAt: Date.now() } });
 		await mgr.message(nv, { text });
 		return { id: nv.id };
 	}
