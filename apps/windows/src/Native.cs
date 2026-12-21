@@ -10,7 +10,8 @@ static partial class Native
 	public const int HTCLIENT = 1, HTCAPTION = 2, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14;
 	public const int MOD_NOREPEAT = 0x4000;
 	public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20, DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34, DWMWA_CAPTION_COLOR = 35;
-	public const int DWMWCP_ROUND = 2;
+	public const int DWMWCP_ROUND = 2, DWMWCP_DONOTROUND = 1;
+	public const int DWMWA_NCRENDERING_POLICY = 2, DWMNCRP_DISABLED = 1, DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 	public const int SM_CXPADDEDBORDER = 92, SM_CYSIZEFRAME = 33;
 	public const int SW_SHOWNOACTIVATE = 4;
 	public const uint MF_STRING = 0, MF_SEPARATOR = 0x800;

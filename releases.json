@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.21-2",
+    "edge": "2026.12.21-3",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.21-3",
+      "date": "2026-12-21",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.21-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:f7ad45404d16efa56976c64512dfe2b0bcd57f189636e94be600bc8c7fe1d03b",
+          "sizeBytes": 4040957298
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.21-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:f620645edc835db1e099b3cc97894d4223f040367817a432e93196b974aa75f9",
+          "sizeBytes": 2682121711
+        }
+      },
+      "changes": [
+        "Windows app: the Quick thought pop-up has no ghost outline (no frame, border, rounded corners or shadow around its whole window)"
+      ]
+    },
     {
       "version": "2026.12.21-2",
       "date": "2026-12-21",

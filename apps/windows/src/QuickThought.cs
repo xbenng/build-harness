@@ -21,7 +21,9 @@ sealed class QuickThought : WebWindow
 
 	public QuickThought()
 	{
-		FormBorderStyle = FormBorderStyle.Sizable; // keeps the DWM shadow and rounded corners; WndProc below takes the frame away
+		// no frame and nothing drawn around it by Windows: the window is clipped to the sheet (Clip), and any border, corner or shadow Windows
+		// drew would trace the whole 900 × 780 window instead, a ghost rectangle around the sheet (Ben's photo, 2026-12-21)
+		FormBorderStyle = FormBorderStyle.None;
 		ShowInTaskbar = false;
 		TopMost = true;
 		Text = "Quick thought";
@@ -43,7 +45,18 @@ sealed class QuickThought : WebWindow
 		base.WndProc(ref m);
 	}
 	protected override void LayoutChrome() { View.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height); Caption.Visible = false; }
-	protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); }
+	protected override void OnHandleCreated(EventArgs e)
+	{
+		base.OnHandleCreated(e); // ChromeForm asks for a border colour, rounded corners and the frame shadow: undo all three here
+		Native.Dwm(Handle, Native.DWMWA_BORDER_COLOR, Native.DWMWA_COLOR_NONE);
+		Native.Dwm(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, Native.DWMWCP_DONOTROUND);
+		var none = new Native.MARGINS();
+		try { Native.DwmExtendFrameIntoClientArea(Handle, ref none); } catch { }
+		Native.Dwm(Handle, Native.DWMWA_NCRENDERING_POLICY, Native.DWMNCRP_DISABLED);
+	}
+
+	// no full screen here (F11 is blocked in AppKey): leaving it would put a sizable frame, and its border and shadow, back on
+	public override void ElementFullScreen(bool on) { }
 
 	public bool Showing => Visible;
 
