@@ -237,7 +237,7 @@ class WebWindow : ChromeForm
 	public virtual void Loaded(Uri? u) { if (WebShell.Ours(u)) SyncPage(); }
 	public virtual void LoadFailed(Uri? u, string why) { }
 	public virtual void UiMessage(JsonObject o) { }
-	public void ElementFullScreen(bool on) { if (on != FullScreen) ToggleFullScreen(); }
+	public virtual void ElementFullScreen(bool on) { if (on != FullScreen) ToggleFullScreen(); }
 
 	/// The page → app messages, only from build's own origin (WebShell.Message).
 	public virtual void Bridge(JsonObject o)
