@@ -33,7 +33,7 @@ async function createRemote(chat, b, res) {
 }
 
 // the names server.mjs hands over that are defined after the table is built (shares, suggestions, ctlWhen) arrive as functions
-export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watcher, records, bgReplies, UUID, defaults = null, moveRoots, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL, suggestions, suggestionList, suggestPing, shares, shareOf, ctlWhen }) {
+export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watcher, records, bgReplies, carry = null, UUID, defaults = null, moveRoots, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL, suggestions, suggestionList, suggestPing, shares, shareOf, ctlWhen }) {
 	const where = { id: UUID };
 	// the prelude of every per-session route: the chat's view, or 404
 	const withView = (fn) => async (ctx) => {
@@ -198,7 +198,8 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			if (from && from === v.id) throw new HttpError(400, 'that is the asking chat itself');
 			const fromTitle = from ? store.session(from)?.title || '' : '';
 			const ac = new AbortController(); res.on('close', () => { if (!res.writableFinished) ac.abort(); }); // a caller that gave up (the tool's 300 s) cancels a queued or running ask
-			return json(res, 200, { id: v.id, ...(await askChat(chat, v, { question: b.question, model: b.model, from: fromTitle, signal: ac.signal })) });
+			const r = await askChat(chat, v, { question: b.question, model: b.model, from: fromTitle, signal: ac.signal });
+			return json(res, 200, { id: v.id, ...r, ...(carry && typeof r.answer === 'string' ? { answer: await carry.text(r.answer, v.id, UUID.test(from) ? from : null) } : {}) });
 		}), { where }],
 		// the slash commands and skills this chat can run, running or asleep (lib/commands.mjs): the message box asks when a / is typed
 		['GET', '/api/sessions/:id/commands', withView(async ({ res, v }) => { await chat.commands.fill(v); return json(res, 200, { commands: chat.commands.for(v) }); }), { where }],
@@ -270,7 +271,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 					const from = url.searchParams.get('from') || '';
 					if (!gone && UUID.test(from) && ['replied', 'failed'].includes(st.status)) bgReplies.drop({ target: v.id, ask, from });
 					// final / narration split `reply` for the background note (lib/bgreply.mjs); here they would only repeat it
-					const { final, narration, ...rest } = st;
+					const { final, narration, far, ...rest } = carry ? await carry.state(st, v.id, UUID.test(from) ? from : null) : st;
 					return json(res, 200, { id: v.id, ask, title: store.session(v.id)?.title || null, ...rest });
 				}
 				await new Promise((r) => setTimeout(r, 400));
@@ -291,7 +292,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// waits behind the turn; a cut needs `when: "interrupt"` AND `cut: true` (ctlWhen). Bare `after` / `interrupt` from
 			// tool processes started before the change count as the default, so running chats get it at once.
 			const when = who.ctl ? ctlWhen(b) : ['after', 'interrupt'].includes(b.when) ? b.when : 'now';
-			return json(res, 202, await chat.message(v, { text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}) })); // the message box (another chat's send_message: no via, it has its own header)
+			return json(res, 202, await chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}) })); // the message box (another chat's send_message: no via, it has its own header)
 		}), { where }],
 		// send with reply: true (tools/build-mcp.mjs): the message goes out like /messages with a marker in its first line; read the reply with GET /reply
 		['POST', '/api/sessions/:id/ask/**', postOnly(async ({ req, res, who, v, b }) => {
@@ -309,7 +310,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			if (b.background === true && !chat.views.get(from)?.live) throw new HttpError(400, 'background works only from a chat build is running (the reply is posted into it)');
 			// `job`: a cjob job waking this chat (cjob's wake jobs); the header names the job instead of a chat
 			const job = !from && typeof b.job === 'string' && JOB_NAME.test(b.job) ? b.job : '';
-			const r = await chat.message(v, { text: askText(ask, text, from, job), when: ctlWhen(b), src: job ? 'job' : 'chat' });
+			const r = await chat.message(v, { text: carry ? await carry.message(askText(ask, text, from, job), v.id) : askText(ask, text, from, job), when: ctlWhen(b), src: job ? 'job' : 'chat' });
 			if (b.background === true) bgReplies.add({ target: v.id, ask, from, title: store.session(v.id)?.title || null });
 			return json(res, 202, { id: v.id, ask, ...r, ...(b.background === true ? { background: true } : {}) });
 		}), { where }],

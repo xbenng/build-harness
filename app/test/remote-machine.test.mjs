@@ -535,6 +535,9 @@ test('a bare or relative name in a chat on a machine opens the file the chat wor
 		const q = Readable.from([Buffer.from(JSON.stringify({ session: SID, paths: ['wet-area.md', 'roof.md', 'gone.md'] }))]); Object.assign(q, { method: 'POST', headers: { 'content-type': 'application/json' } });
 		const r = res(); await run('/api/files/check')({ req: q, res: r }); const st = JSON.parse(r.body).states;
 		assert.deepEqual([st['wet-area.md'].ok, st['roof.md'].ok, st['gone.md'].ok], [true, false, false], 'the page\'s link check agrees with the viewer');
+		assert.deepEqual([await chat.fileRef('wet-area.md', v), await chat.fileRef('here.md', v), await chat.fileRef('gone.md', v)], [deep, path.join(cwd, 'here.md'), null], 'written out in full for another chat (lib/file-carry.mjs)');
+		const mine = path.join(w.root, 'server.md'); await fsp.writeFile(mine, '# server\n');
+		assert.equal((await open(`local:${mine}`)).text, '# server\n', 'local: is this server, also from a chat on a machine'); assert.equal((await open('local:/etc/hostname')).status, 403);
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); }
 });
 

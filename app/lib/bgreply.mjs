@@ -9,6 +9,7 @@
 //   unknown            - only after it stays unknown for UNKNOWN_MS (a rebuilt log, a removed chat)
 //   older than MAX_MS  - post that it gave up (get_reply still reads it later)
 import fs from 'node:fs/promises';
+import { FAR } from './file-carry.mjs';
 import { readFileSync } from 'node:fs';
 
 export const MAX_MS = 24 * 3600_000;
@@ -28,7 +29,7 @@ export function replyNote(w, st) {
 	// a chat whose first message was the ask is titled with its header line: no use as a name
 	const title = w.title && !/via build tools/.test(w.title) ? String(w.title).slice(0, 80) : '';
 	const who = `build chat ${title ? `"${title}" ` : ''}${w.target}`;
-	const head = `[Background reply from ${who} to the message you sent it with send (reply: true) (ask id ${w.ask}). status: ${st.status}${st.background ? '; it left a background job running, whose result may come in a later turn of that chat' : ''}]`;
+	const head = `[Background reply from ${who} to the message you sent it with send (reply: true) (ask id ${w.ask}). status: ${st.status}${st.background ? '; it left a background job running, whose result may come in a later turn of that chat' : ''}${st.far ? `. ${FAR}` : ''}]`;
 	// narration it wrote while working goes first under its own marker, then its final answer under another: the model still reads
 	// all of it, and the page's card shows only the final answer with the narration folded (public/js/transcript.js peerFrom;
 	// Ben, 2026-11-30). No narration: the plain form, as before.
@@ -40,7 +41,7 @@ export function replyNote(w, st) {
 }
 
 export class BgReplies {
-	// state(target, ask) -> askState result or null (no such chat); deliver(from, text) posts into the calling chat
+	// state(target, ask, from) -> askState result or null (no such chat); deliver(from, text) posts into the calling chat
 	constructor({ file, state, deliver, now = Date.now }) {
 		Object.assign(this, { file, state, deliver, now });
 		this.watches = new Map(); // key `${target}:${ask}:${from}`
@@ -76,7 +77,7 @@ export class BgReplies {
 			let changed = false;
 			for (const [key, w] of [...this.watches]) {
 				let st;
-				try { st = await this.state(w.target, w.ask); } catch (e) { console.error('[bg-reply] state', w.target, e.message); continue; }
+				try { st = await this.state(w.target, w.ask, w.from); } catch (e) { console.error('[bg-reply] state', w.target, e.message); continue; }
 				if (st?.title && !w.title) { w.title = st.title; changed = true; }
 				const t = this.now();
 				let final = null;

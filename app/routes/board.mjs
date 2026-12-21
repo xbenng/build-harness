@@ -3,7 +3,7 @@
 import { json, body, HttpError } from '../lib/http.mjs';
 import { trackSend, untrack } from '../lib/board-track.mjs';
 
-export function boardRoutes({ board, store, UUID }) {
+export function boardRoutes({ board, store, UUID, carry = null }) {
 	// who dispatched (every chat has buildctl since 2026-11-19): the concierge's cards are 'concierge' (its status notes, recent_updates),
 	// another chat's carry its id, so its own recent_updates lists them. No caller (curl on the socket): the concierge, as before.
 	const callerOf = (x) => (UUID.test(x || '') && !store.session(x)?.concierge ? x : 'concierge');
@@ -17,7 +17,7 @@ export function boardRoutes({ board, store, UUID }) {
 			return json(res, 201, await trackSend(board, { session: v.id, text: b.text, from: callerOf(b.from), cwd: v.cwd || null, account: v.account || null, newChat: Boolean(b.newChat), title: typeof b.title === 'string' ? b.title : null }));
 		}],
 		['POST', '/api/board/track/:id/cancel', async ({ res, who, params }) => { if (!who.ctl) throw new HttpError(403, 'only on the control socket'); return json(res, 200, await untrack(board, params.id)); }, { where: { id: /^[0-9a-f]{8}$/ } }],
-		['GET', '/api/board/updates', async ({ res, who, url }) => { if (!who.ctl) throw new HttpError(403, 'only on the control socket'); await board.load(); return json(res, 200, { now: Date.now(), updates: board.updates(Number(url.searchParams.get('since')) || 0, { from: callerOf(url.searchParams.get('from')) }) }); }],
+		['GET', '/api/board/updates', async ({ res, who, url }) => { if (!who.ctl) throw new HttpError(403, 'only on the control socket'); await board.load(); const rows = board.updates(Number(url.searchParams.get('since')) || 0, { from: callerOf(url.searchParams.get('from')) }) || []; return json(res, 200, { now: Date.now(), updates: await (carry ? carry.rows(rows, UUID.test(url.searchParams.get('from') || '') ? url.searchParams.get('from') : null) : rows) }); }],
 		// task board (Ben, 2026-11-17): quick thoughts in, dispatcher, cards that follow their chats (lib/board.mjs)
 		['GET', '/api/board', async ({ res }) => json(res, 200, await board.view())],
 		['POST', '/api/board', async ({ req, res }) => { const b = await body(req); return json(res, 201, await board.add({ text: b.text, source: typeof b.source === 'string' ? b.source : 'thought', account: b.account, context: b.context, from: b.from, title: b.title, link: b.link, key: b.key, model: typeof b.model === 'string' ? b.model : undefined, effort: typeof b.effort === 'string' ? b.effort : undefined })); }],

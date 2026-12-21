@@ -73,7 +73,7 @@ import * as FV from './lib/files.mjs';
 import * as SP from './lib/shared-prompt.mjs';
 import { Board } from './lib/board.mjs';
 import { Search, tokens } from './lib/search.mjs';
-import { findConcierge, updateNote, finalAnswer, sendThought } from './lib/concierge.mjs'; import { makeFind } from './lib/find.mjs'; import { semanticFor, semRow } from './lib/semantic.mjs'; import { ConciergeNotes, followRow } from './lib/concierge-notes.mjs';
+import { findConcierge, updateNote, finalAnswer, sendThought } from './lib/concierge.mjs'; import { makeFind } from './lib/find.mjs'; import { semanticFor, semRow } from './lib/semantic.mjs'; import { ConciergeNotes, followRow } from './lib/concierge-notes.mjs'; import { FileCarry } from './lib/file-carry.mjs';
 import { appLinkInit, sawApp, chatLink, appInUse } from './lib/applink.mjs'; import { openDoor } from './lib/ctl-tokens.mjs';
 import { prWatchConfig, ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
 import { hostStats } from './lib/hoststats.mjs'; import { startWallPower, powerRatePut } from './lib/wallpower.mjs'; // wall power from Home Assistant beside the meters (off unless WALL_POWER_* are set)
@@ -239,12 +239,12 @@ const defaults = new DefaultFolders({ prefs: () => PREFS?.newFolders, home: HOME
 const board = new Board({ chat, dataDir: DATA, root: PROJECTS, projects: () => projects(), defaults, origin: PUBLIC_ORIGIN, onChange: () => chat.feed.send({ t: 'board' }), finder, toConcierge: THOUGHT_CONCIERGE ? (o) => sendThought(chat, { cwd: SCRATCH, ...o }) : null }); voice.board = chat.board = board; // + the router's search stage and its "concierge" outcome (lib/board-route.mjs) // spoken "quick thought" (lib/voice-commands.mjs)
 // concierge status notes (lib/concierge-notes.mjs): a chat the concierge dispatched (board card) or tracked (send with track: true) or follows (send, follow_chat) finishes,
 // fails or starts asking: one batched "[Status update from build" note starts a concierge turn (CONCIERGE_PUSH=0 turns this off)
-const CPUSH = process.env.CONCIERGE_PUSH !== '0', conciergeOn = (id) => CPUSH && Boolean(id) && id === findConcierge(store);
-const cnotes = new ConciergeNotes({ concierge: () => findConcierge(store), view: (id, { wake }) => wake ? chat.view(id) : chat.views.get(id), send: (v, text, rows) => chat.message(v, { text, when: 'after', src: 'status', srcChats: (rows || []).map((r) => r.chat || null) }), note: updateNote, talking: (v) => Date.now() - (v.voiceAt || 0), file: path.join(DATA, 'concierge-notes.json') }); cnotes.load();
+const carry = new FileCarry({ ref: (p, v) => chat.fileRef(p, v), view: (id) => chat.view(id).catch(() => null) }), CPUSH = process.env.CONCIERGE_PUSH !== '0', conciergeOn = (id) => CPUSH && Boolean(id) && id === findConcierge(store);
+const cnotes = new ConciergeNotes({ concierge: () => findConcierge(store), view: (id, { wake }) => wake ? chat.view(id) : chat.views.get(id), send: (v, text, rows) => chat.message(v, { text, when: 'after', src: 'status', srcChats: (rows || []).map((r) => r.chat || null) }), note: async (rows, me) => updateNote(await carry.rows(rows, me)), talking: (v) => Date.now() - (v.voiceAt || 0), file: path.join(DATA, 'concierge-notes.json') }); cnotes.load();
 board.onUpdate = (c) => { if (c.from !== 'concierge' || !CPUSH) return; const r = board.updates(c.updated - 1)?.find((x) => x.card === c.id); if (r) cnotes.add({ ...r, at: r.chat ? store.session(r.chat)?.lastResultAt || 0 : 0 }, 'board'); };
 // send with reply: true in the background (lib/bgreply.mjs): build watches the ask and posts the reply into the calling chat
 const bgReplies = new BgReplies({ file: path.join(DATA, 'bg-replies.json'),
-	state: async (target, ask) => { const v = await chat.view(target); if (!v) return null; return { ...askState(v, ask, store.session(target) || {}), title: store.session(target)?.title || null }; },
+	state: async (target, ask, from) => { const v = await chat.view(target); if (!v) return null; return { ...await carry.state(askState(v, ask, store.session(target) || {}), target, from), title: store.session(target)?.title || null }; },
 	// only into an idle caller, so the note starts a turn at once (a queued one would be held as "Not sent" by a restart);
 	// `force` (a caller busy for over a day) queues it behind its turn after all
 	deliver: async (from, text, { force } = {}) => {
@@ -518,7 +518,7 @@ const ROUTES = new Routes([
 	...followsRoutes({ chat, store, follows, UUID, prefsLoad }),
 	...filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID, REAL, FILE_ROOTS, FILE_RULES, HIDDEN }),
 	...appRoutes({ auth, self: (req, who) => RA.self(req, who), feeds: appFeedDirs(DATA) }), ...devicesRoutes({ devices, remotePort: () => (remoteServer?.listening ? REMOTE_PORT : 0), urls: () => pairUrls({ urls: REMOTE_URLS, port: REMOTE_PORT, host: HOST, inDocker: IN_DOCKER }), reach: pairReach({ urls: REMOTE_URLS, port: REMOTE_PORT, inDocker: IN_DOCKER, publishedPort: REMOTE_PUBLISHED_PORT, tls: REMOTE_TRUSTED_PROXY.length > 0 }) , blocker: pairBlocker({ inDocker: IN_DOCKER, bind: REMOTE_BIND, host: HOST, profiles: COMPOSE_PROFILES }), ca: localCa({ origin: LOCAL_CA_ORIGIN || (REMOTE_TRUSTED_PROXY[0] ? `https://${REMOTE_TRUSTED_PROXY[0]}` : ''), host: LAN_HOST }) }),
-	...sessionsRoutes({ chat, store, sections, auth, wakes, watcher, records, bgReplies, UUID, defaults, moveRoots: { home: HOME, projects: PROJECTS, scratch: SCRATCH, refresh: () => (PROJ.flight ? refreshProjects().then(refreshProjects) : refreshProjects()) }, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL,
+	...sessionsRoutes({ chat, store, sections, auth, wakes, watcher, records, bgReplies, carry, UUID, defaults, moveRoots: { home: HOME, projects: PROJECTS, scratch: SCRATCH, refresh: () => (PROJ.flight ? refreshProjects().then(refreshProjects) : refreshProjects()) }, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL,
 		// defined further down the file (the table is built first): looked up when a request needs them
 		suggestions: { get: (...a) => suggestions.get(...a), pending: (...a) => suggestions.pending(...a), settle: (...a) => suggestions.settle(...a), claim: (...a) => suggestions.claim(...a), release: (...a) => suggestions.release(...a) },
 		suggestionList: (id) => suggestionList(id), suggestPing: (v) => suggestPing(v),
@@ -526,7 +526,7 @@ const ROUTES = new Routes([
 	...termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_NAME, tunnel: desktops.tunnel, desktops, remotes: () => chat.paired }),
 	...desktopRoutes({ desktops, chat, UUID, ID_RE: DESK_ID, dataDir: DATA }), ...remoteRoutes({ remotes, chat, UUID }), ...vaultPageRoutes({ chat, store, auth }),
 	...vizRoutes({ chat, hostStats, vizLedger, vizHist, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv }),
-	...boardRoutes({ board, store, UUID }),
+	...boardRoutes({ board, store, UUID, carry }),
 	...prefsRoutes({ prefsLoad, prefsPut }),
 	...feedRoutes({ chat, pageVersion }),
 	...meetingRoutes({ chat, store, meeting, watcher, mics, UUID, records, keeper, hosts }),
