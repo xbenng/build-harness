@@ -4,7 +4,7 @@
 // changed, within a size limit: a transcript over FILE_MAX is left out, and copies stop at MACHINE_SEARCH_MB per machine (default 1024;
 // 0 = no copies, so a machine's chats are found by title only, as before). The copies stay when the machine goes offline, so its chats
 // are still found by what was said in them.
-import fs from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { machineSearchBytes } from './config.mjs';
 
@@ -16,14 +16,14 @@ export class SearchCopies {
 		Object.assign(this, { cache, fileMax, totalMax, everyMs, now }); this.warming = null; this.lastWarm = -Infinity; this.map = null;
 	}
 	// id -> the full copy here, read from the cache folder (so it also answers after a restart while the machine is offline); a few seconds old at most
-	copies() {
+	async copies() {
 		if (this.map && this.now() - this.map.at < 5000) return this.map.files;
 		const files = new Map(), root = path.join(this.cache.root, 'projects');
-		let dirs = []; try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch {}
-		for (const d of dirs) { let names = []; try { names = fs.readdirSync(path.join(root, d.name)); } catch {} for (const n of names) if (n.endsWith('.jsonl')) files.set(n.slice(0, -6), path.join(root, d.name, n)); }
+		const dirs = (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory());
+		for (const d of dirs) for (const n of await fsp.readdir(path.join(root, d.name)).catch(() => [])) if (n.endsWith('.jsonl')) files.set(n.slice(0, -6), path.join(root, d.name, n));
 		this.map = { at: this.now(), files }; return files;
 	}
-	file(id) { return this.copies().get(id) || null; }
+	async file(id) { return (await this.copies()).get(id) || null; }
 	// listed: the machine's transcripts [{ id, rel, size }], newest first (sessions.files). Runs at most once a minute and one at a time.
 	warm(listed, { force = false } = {}) {
 		if (!this.totalMax) return Promise.resolve();
@@ -35,7 +35,7 @@ export class SearchCopies {
 				if (!(f.size > 0) || f.size > this.fileMax) continue;
 				if (total + f.size > this.totalMax) break;
 				total += f.size;
-				const have = fs.statSync(this.cache.local(f.rel), { throwIfNoEntry: false })?.size;
+				const have = await fsp.stat(this.cache.local(f.rel)).then((st) => st.size, () => -1);
 				if (have === f.size) continue;
 				try { await this.cache.pull(f.id); } catch { break; } // the machine went away: try again next time
 				this.map = null;

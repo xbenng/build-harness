@@ -23,7 +23,7 @@ test('copies the listed transcripts newest first, leaves out one too big, stops 
 	const c = new SearchCopies(cache, { fileMax: 100, totalMax: 70 });
 	await c.warm(listed);
 	assert.deepEqual(cache.pulled, ['s0', 's2', 's3']); // s1 is over fileMax; s4 would pass the total
-	assert.equal(c.file('s2'), cache.local(listed[2].rel)); assert.equal(c.file('s1'), null); assert.equal(c.file('s4'), null);
+	assert.equal(await c.file('s2'), cache.local(listed[2].rel)); assert.equal(await c.file('s1'), null); assert.equal(await c.file('s4'), null);
 	fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -43,7 +43,7 @@ test('the machine going away stops the pass; the copies made stay, and a new ins
 	await new SearchCopies(cache).warm(listed);
 	assert.deepEqual(cache.pulled, ['s0']);
 	const again = new SearchCopies({ root, local: cache.local, pull: async () => { throw new Error('offline'); } });
-	assert.ok(again.file('s0')); assert.equal(again.file('s2'), null);
+	assert.ok(await again.file('s0')); assert.equal(await again.file('s2'), null);
 	fs.rmSync(root, { recursive: true, force: true });
 });
 

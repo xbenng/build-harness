@@ -272,7 +272,7 @@ export class RemoteMachine {
 			return this.lastRows;
 		} catch { return off(); }
 	}
-	searchFile(id) { return this.copies.file(id); } // the full copy here that word and meaning search read, or null
+	searchFile(id) { return this.copies.file(id); } // (a promise of) the full copy here that word and meaning search read, or null
 	get online() { return this.machines.online.has(this.id); }
 	get label() { return this.machines.get(this.id)?.name || this.id; }
 	get platform() { return this.machines.get(this.id)?.platform || ''; }
