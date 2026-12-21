@@ -224,7 +224,9 @@ function cardIn(key, d) { // the server's copy (boot, tab return, another browse
 }
 function loadDraft() { $input.value = localStorage.getItem(`draft:${S.current}`) || ''; paintComposer(); grow(); paintSlash(); stash.paintStash(); }
 addEventListener('pagehide', saveDraft);
-let growRaf = 0; addEventListener('resize', () => { if ($input.value && !growRaf) growRaf = requestAnimationFrame(() => { growRaf = 0; grow(); }); }); // a new width rewraps the draft and a new height moves its cap: re-measure (once a frame while a window is dragged), so it scrolls exactly when it passes the cap
+let growRaf = 0, growW = 0; const regrow = () => { if ($input.value && !growRaf) growRaf = requestAnimationFrame(() => { growRaf = 0; grow(); }); }; addEventListener('resize', regrow); // a new width rewraps the draft and a new height moves its cap: re-measure (once a frame while a window is dragged), so it scrolls exactly when it passes the cap
+// the box's own width changes without the window's: a file opening beside the chat, the split or the sidebar dragged (2026-12-21: the end of a draft was out of reach until the next key)
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if ($input.offsetWidth !== growW) { growW = $input.offsetWidth; regrow(); } }).observe($input);
 /* slash commands: the three Sean actually uses come first. Every match is listed (the box scrolls), and ↑↓ walk it
    (Ben, 2026-11-17): nothing is highlighted until an arrow is pressed, so a typed Enter still sends what was typed;
    with a row highlighted Enter (or a tap) picks it (/compact, /clear, /model run at once, as a tap did), Tab only completes the
