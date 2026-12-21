@@ -6,6 +6,7 @@ agent/claude-proc.mjs
 agent/handlers.mjs
 agent/desktop.mjs
 agent/pty.mjs
+agent/code.mjs
 agent/install.sh
 agent/install.ps1
 app/lib/mesh/channel.mjs

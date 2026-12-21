@@ -226,6 +226,22 @@ task that fails to start; it logs to `%APPDATA%\build-agent\agent.log`). While a
 running from a git checkout refuses (update it with git); one too old to report an id needs one manual update.
 `MESH_AGENT_UPDATE=0` turns it off. Nothing new is trusted: build can already run any command on a paired machine.
 
+## VS Code
+
+A chat's settings and the file viewer have a VS Code button for folders and files on a paired machine (`public/js/machine-code.js`).
+Two ways, chosen per machine in Settings, Machines, VS Code (`lib/machine-code.mjs`, kept in `<MESH_DIR>/code.json`):
+
+- **Its VS Code tunnel.** The agent looks for the `code` command and what `code tunnel status` says (`agent/code.mjs`: `code.status`),
+  so the name need not be typed. build can sign the tunnel in (GitHub's or Microsoft's page and a short code; the login stays in VS
+  Code's store on the machine), start it the first time (the person names it and accepts Microsoft's licence), and start, stop or restart
+  it. It installs VS Code's own user service so the tunnel is back after a restart; where that fails (a container) it runs as a process.
+  Where VS Code is missing, the agent fetches only its command line from Microsoft's update service, the build for that system and
+  processor, and keeps it only if it matches the SHA-256 given there and runs.
+  Anyone signed in to that account can open the machine, so these routes are `ctl: 'never'`: no chat can turn a tunnel on.
+- **SSH.** A host as the computer showing the page reaches it (VS Code's Remote - SSH); build only makes the link.
+
+Automatic uses the tunnel while it runs, else SSH. A phone gets the tunnel in vscode.dev.
+
 ## macOS permissions
 
 macOS ties privacy permissions to one signed program at one path, and a chat's `claude` counts as the agent's. So on a Mac the
