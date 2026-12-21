@@ -162,6 +162,12 @@ async function tsToggle(acct, r, btn) {
 		tsPaint(hadFocus ? key : true);
 	} catch (e) { TS.busy.delete(key); btn.classList.toggle('on', r.on); btn.setAttribute('aria-checked', String(r.on)); btn.disabled = false; if (hadFocus) btn.focus(); fail(e); }
 }
+// running chats keep the servers and plugins they started with: new processes on the same conversations (lib/restart-chat.mjs)
+async function restartRunning(a, btn) {
+	btn.disabled = true; btn.textContent = 'Restarting…';
+	try { const r = await api('POST', '/api/tools/restart', a.machine ? { machine: a.machine } : { account: a.name }); toast([r.restarted ? `${r.restarted} restart${r.restarted > 1 ? '' : 's'} with the next message.` : null, r.queued ? `${r.queued} still busy: restart${r.queued > 1 ? '' : 's'} when done.` : null].filter(Boolean).join(' ') || 'No chat is running.'); } catch (e) { fail(e); }
+	refresh().catch(() => {});
+}
 async function tsCheck(acct, btn) {
 	btn.disabled = true; btn.textContent = 'Checking…';
 	try {
@@ -217,6 +223,7 @@ function tsPaint(keepFocus) {
 	const con = a.connectors.map((r) => tsRow(r, a));
 	const blk = tsBlocked(a);
 	const run = TS.data.running?.[a.name] || 0;
+	const again = run ? h('button', { class: 'pill-btn', type: 'button', onclick: (e) => restartRunning(a, e.currentTarget) }, `Restart ${run} running chat${run > 1 ? 's' : ''}`) : null;
 	const checkBtn = h('button', { class: 'pill-btn', type: 'button', disabled: a.checking || (a.machine && !a.online), onclick: (e) => tsCheck(a, e.target) }, a.checking ? 'Checking…' : 'Check now');
 	const total = srv.length + plg.length + con.length + blk.length;
 	// the filter hides rows in place (rebuilding the sheet per key broke IME input and dropped fast typing)
@@ -227,6 +234,7 @@ function tsPaint(keepFocus) {
 		a.machine && !a.online ? h('div', { class: 'sub tsnote' }, `${who(a)} is offline: this is what it had when it was last asked.`) : null,
 		h('div', { class: 'tshead' }, h('span', { class: 'sub' }, a.checkedAt ? `Live status from ${a.checkedFrom === 'check' ? 'a check' : 'a chat'} ${tsWhen(a.checkedAt)}${a.pluginErrors ? ` · ${a.pluginErrors} plugin error${a.pluginErrors > 1 ? 's' : ''} at the last check` : ''}.` : 'No live status yet: Check now starts every server once.'), checkBtn),
 		h('div', { class: 'sub tsnote' }, `On/off is for ${a.machine ? `every chat on ${who(a)}, whatever its profile` : `the whole ${a.name} profile`}, kept in ${a.settingsFile} (servers and connectors under deniedMcpServers, plugins under enabledPlugins); nothing is deleted. New chats follow it${run ? `; ${run} running chat${run > 1 ? 's keep' : ' keeps'} what ${run > 1 ? 'they' : 'it'} started with until ${run > 1 ? 'they' : 'it'} next start${run > 1 ? '' : 's'}` : ''}.`),
+		again,
 		TS.data.editable || a.machine ? null : h('div', { class: 'sub tsnote' }, 'Read-only here: this instance does not manage the profiles\' settings.'),
 		a.cost ? h('div', { class: 'sub tsnote' }, `Tool schemas of what is on (${a.cost.of} with sizes seen): ~${kTok(a.cost.full)} tokens in full, what a chat without tool search such as the local model loads; ${kTok(a.cost.loaded)} loaded up front in a Claude chat.`) : null,
 		a.problems?.length ? h('div', { class: 'tserr' }, a.problems.join('; ')) : null,
