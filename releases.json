@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.20-5",
+    "edge": "2026.12.21-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.21-1",
+      "date": "2026-12-21",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.21-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:a982414d2dc213099c265f9f993c33533d376195b7a849e78d9e08dc048b6e94",
+          "sizeBytes": 4040926313
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.21-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:915cae9d5ece3053d733a64c07e659221e40736a9700562717ab80e8b7d8b07b",
+          "sizeBytes": 2682115810
+        }
+      },
+      "changes": [
+        "Chats: The effort slider in the model sheet can now be dragged."
+      ]
+    },
     {
       "version": "2026.12.20-5",
       "date": "2026-12-21",
