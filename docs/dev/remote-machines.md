@@ -102,7 +102,7 @@ m.fs.stat / readdir / readFile(path, {start, end}) / readTail / writeFile (atomi
 m.claudeDir(account)          // that machine's config dir for a profile
 m.sessions.list(account) / info(id, cwd) / messages(id, cwd)   // transcripts, fetched on demand
 m.pty(cwd, size)              // the terminal
-m.put(bytes, name) -> path    // an attachment, placed in that machine's upload folder
+m.put(bytes, name) -> path    // an attachment, placed in that machine's upload folder (over 8 MiB: in pieces, upload.part)
 ```
 
 `LocalMachine` wraps exactly what build does today (characterisation tests first, per the rules). `RemoteMachine` implements
