@@ -50,7 +50,7 @@ function paintTabs() {
 	box.replaceChildren(...T.list.map((t) => {
 		const b = document.createElement('button');
 		b.className = 'tab' + (t.name === T.cur ? ' on' : ''); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(t.name === T.cur));
-		b.textContent = label(t); b.title = `${home(t.cwd)}${t.account ? ` · ${t.account}` : ''} · ${t.name}`;
+		b.textContent = label(t); b.title = `${t.machine ? t.label : home(t.cwd)}${t.account ? ` · ${t.account}` : ''} · ${t.name}`;
 		b.onclick = () => { if (t.name !== T.cur) attach(t.name); else term.focus(); };
 		return b;
 	}));
@@ -101,6 +101,7 @@ function empty() {
 	box.innerHTML = 'No terminals are open.<br>';
 	const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Start a shell in your home folder'; b.onclick = () => { box.remove(); create({}); };
 	box.append(b); $('screen').append(box);
+	machines().then((l) => { if (!l.length || !box.isConnected) return; b.remove(); const at = document.createElement('div'); at.className = 'at'; at.append(...choices(l, () => box.remove())); box.append('Start one on', at); }); // paired machines: pick where
 }
 async function create(opts) {
 	document.querySelector('.empty')?.remove();
@@ -183,8 +184,36 @@ for (const b of document.querySelectorAll('#keys button')) {
 }
 
 /* ---------- header buttons, messages from the app ---------- */
-function newTab() { return create({ cwd: T.list.find((t) => t.name === T.cur)?.cwd }); }
-$('add').onclick = () => newTab();
+// another one like this tab: its folder here, or a shell on the same paired machine (⌃⇧`)
+function newTab() { const t = T.list.find((x) => x.name === T.cur); return create(t?.machine ? { machine: t.machine } : { cwd: t?.cwd }); }
+/* + with paired machines: a menu of where the new terminal opens (this computer, each machine; offline and Windows ones say why not).
+   Without any, + opens one here at once. */
+async function machines() { try { return (await api('GET', '/api/machines')).machines || []; } catch { return []; } }
+const whyNot = (m) => (!m.online ? 'offline' : /^win/.test(m.platform || '') ? 'Windows: no terminal yet' : '');
+function choices(list, done) {
+	const row = (name, small, run) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = name; if (small) { const s = document.createElement('small'); s.textContent = small; b.append(s); } if (run) b.onclick = () => { done(); run(); }; else b.disabled = true; return b; };
+	const t = T.list.find((x) => x.name === T.cur);
+	return [row('This computer', 'where build runs', () => create({ cwd: t && !t.machine ? t.cwd : undefined })), ...list.map((m) => { const no = whyNot(m); return row(m.name, no, no ? null : () => create({ machine: m.id })); })];
+}
+let closeMenu = null;
+async function pickPlace() {
+	if (closeMenu) return closeMenu();
+	const list = await machines(); if (!list.length) return newTab();
+	if (closeMenu) return;
+	const box = document.createElement('div'), add = $('add'); box.id = 'places'; box.setAttribute('role', 'menu'); box.setAttribute('aria-label', 'Open a terminal on');
+	const out = (e) => { if (!box.contains(e.target) && !add.contains(e.target)) closeMenu(); };
+	const keys = (e) => {
+		if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); return add.focus(); }
+		const on = [...box.querySelectorAll('button:not(:disabled)')], i = on.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+		if (d) { e.preventDefault(); on[(i + d + on.length) % on.length].focus(); }
+	};
+	const shut = () => closeMenu?.(); // a click in the app around this frame
+	closeMenu = () => { closeMenu = null; box.remove(); add.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', out, true); removeEventListener('blur', shut); };
+	box.append(...choices(list, () => closeMenu())); box.addEventListener('keydown', keys);
+	document.addEventListener('pointerdown', out, true); addEventListener('blur', shut);
+	document.body.append(box); add.setAttribute('aria-expanded', 'true'); box.querySelector('button').focus();
+}
+$('add').onclick = () => pickPlace();
 function setFont(n, save) {
 	n = Math.min(FONT_MAX, Math.max(FONT_MIN, n));
 	term.options.fontSize = n;
@@ -200,7 +229,7 @@ for (const [id, d] of [['font-down', -1], ['font-up', 1]]) {
 setFont(term.options.fontSize);
 $('kill').onclick = async () => {
 	const t = T.list.find((x) => x.name === T.cur); if (!t) return;
-	if (!confirm(`Close the terminal in ${home(t.cwd)}? Whatever runs in it is ended.`)) return;
+	if (!confirm(`Close the terminal ${t.machine ? `on ${t.label}` : `in ${home(t.cwd)}`}? Whatever runs in it is ended.`)) return;
 	try { T.es?.close(); T.gen++; const r = await api('DELETE', `/api/term/${t.name}`); T.list = r.terms; const next = T.list[T.list.length - 1]; if (next) attach(next.name); else empty(); }
 	catch (e) { note(e.message, 3000); await refresh(); const still = T.list.find((x) => x.name === t.name) || T.list[T.list.length - 1]; if (still) attach(still.name); else empty(); }
 };
@@ -224,5 +253,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !T
 	let want = Q.get('t'); try { want ||= localStorage.getItem('term-last'); } catch {}
 	if (Q.get('new') === '1') return create(Q.get('tunnel') ? { tunnel: Q.get('tunnel') } : Q.get('desktop') ? { desktop: Q.get('desktop') } : Q.get('session') ? { session: Q.get('session') } : {});
 	const hit = T.list.find((t) => t.name === want) || T.list[T.list.length - 1];
-	if (hit) attach(hit.name); else if (EMBED) create({}); else empty();
+	if (hit) attach(hit.name); else if (EMBED && !(await machines()).length) create({}); else empty(); // with paired machines: pick where first
 })();

@@ -523,7 +523,7 @@ const ROUTES = new Routes([
 		suggestions: { get: (...a) => suggestions.get(...a), pending: (...a) => suggestions.pending(...a), settle: (...a) => suggestions.settle(...a), claim: (...a) => suggestions.claim(...a), release: (...a) => suggestions.release(...a) },
 		suggestionList: (id) => suggestionList(id), suggestPing: (v) => suggestPing(v),
 		shares: { setSuggest: (...a) => shares.setSuggest(...a), unshare: (...a) => shares.unshare(...a), share: (...a) => shares.share(...a), of: (id) => shares.of(id), setDesk: (...a) => shares.setDesk(...a), setPaused: (...a) => shares.setPaused(...a), okDesk: (...a) => shares.okDesk(...a) }, shareOf: (id) => shareOf(id), ctlWhen: (b) => ctlWhen(b) }),
-	...termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_NAME, tunnel: desktops.tunnel, desktops }),
+	...termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_NAME, tunnel: desktops.tunnel, desktops, remotes: () => chat.paired }),
 	...desktopRoutes({ desktops, chat, UUID, ID_RE: DESK_ID, dataDir: DATA }), ...remoteRoutes({ remotes, chat, UUID }), ...vaultPageRoutes({ chat, store, auth }),
 	...vizRoutes({ chat, hostStats, vizLedger, vizHist, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv }),
 	...boardRoutes({ board, store, UUID }),

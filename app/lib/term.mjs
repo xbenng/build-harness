@@ -45,16 +45,16 @@ export class Terminals {
 	}
 	async available() { return new Promise((r) => execFile('tmux', ['-V'], (e) => r(!e))); }
 	async list() {
-		const F = ['#{session_name}', '#{session_created}', '#{session_activity}', '#{session_attached}', '#{pane_current_path}', '#{pane_current_command}', '#{@build_account}', '#{@build_label}'].join('\t');
+		const F = ['#{session_name}', '#{session_created}', '#{session_activity}', '#{session_attached}', '#{pane_current_path}', '#{pane_current_command}', '#{@build_account}', '#{@build_machine}', '#{@build_label}'].join('\t');
 		let out;
 		try { out = await this.tmux(['list-sessions', '-F', F]); } catch { return []; } // no server running = no terminals
 		return out.split('\n').filter(Boolean).map((l) => {
-			const [name, created, activity, attached, cwd, cmd, account, label] = l.split('\t');
-			return { name, created: Number(created) * 1000, activity: Number(activity) * 1000, attached: Number(attached), cwd, cmd, account: account || null, label: label || null };
+			const [name, created, activity, attached, cwd, cmd, account, machine, label] = l.split('\t');
+			return { name, created: Number(created) * 1000, activity: Number(activity) * 1000, attached: Number(attached), cwd, cmd, account: account || null, machine: machine || null, label: label || null };
 		}).filter((t) => NAME_RE.test(t.name)).sort((a, b) => a.created - b.created);
 	}
-	// command: an argv run in place of the login shell (a tunnel shell), env: extra variables for it
-	async create({ cwd, account, label, cols = 100, rows = 30, command = null, env = {} } = {}) {
+	// command: an argv run in place of the login shell (a tunnel shell), env: extra variables for it, machine: the paired machine it is on
+	async create({ cwd, account, label, machine = null, cols = 100, rows = 30, command = null, env = {} } = {}) {
 		cols = Math.max(2, Math.min(1000, Number(cols) | 0 || 100)); rows = Math.max(2, Math.min(500, Number(rows) | 0 || 30));
 		const home = os.homedir();
 		let dir = cwd || home;
@@ -83,6 +83,7 @@ export class Terminals {
 			}
 		}
 		if (account) await this.tmux(['set-option', '-t', `=${name}:`, '@build_account', account]).catch(() => {});
+		if (machine) await this.tmux(['set-option', '-t', `=${name}:`, '@build_machine', machine]).catch(() => {});
 		if (label) await this.tmux(['set-option', '-t', `=${name}:`, '@build_label', String(label).slice(0, 80)]).catch(() => {});
 		return name;
 	}
