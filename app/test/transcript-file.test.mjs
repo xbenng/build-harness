@@ -16,7 +16,7 @@ const copy = path.join(dir, 'copy.jsonl');
 writeFileSync(copy, [{ type: 'user', message: { role: 'user', content: 'Plan the zebra migration' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'We chose route B because it is cheaper.' }] } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
 // a paired machine: online or not, its cache's pull() (the up-to-date copy) and the copy kept for search
 const machine = ({ online = true, pulled = copy, kept = null, fails = false } = {}) => ({ online, pulls: 0, cache: { async pull() { this.owner.pulls++; if (fails) throw new Error('away'); return pulled ? { file: pulled } : null; } }, searchFile: async () => kept });
-const world = (m) => { if (m) m.cache.owner = m; return { pathFor: (id) => (id === 'here' ? '/home/me/.claude/projects/p/here.jsonl' : null), machineOf: () => m }; };
+const world = (m) => { if (m?.cache) m.cache.owner = m; return { pathFor: (id) => (id === 'here' ? '/home/me/.claude/projects/p/here.jsonl' : null), machineOf: () => m }; };
 
 test('a chat here: its own file, at once (not a promise); none: null', () => {
 	assert.equal(transcriptFileOf(world(), { id: 'here', machine: 'local' }), '/home/me/.claude/projects/p/here.jsonl');
