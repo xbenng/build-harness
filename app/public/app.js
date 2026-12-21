@@ -501,7 +501,7 @@ if (fine) $('new').title = `New: a quick thought, or a chat in a project (${ALT}
 	});
 	grip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSidebar(true); $('menu').focus(); return; } const d = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0; if (d) { e.preventDefault(); saved = set(saved + d, true); } });
 })();
-window.visualViewport?.addEventListener('resize', fit); window.visualViewport?.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('pageshow', fit); fit();
+window.visualViewport?.addEventListener('resize', fit); window.visualViewport?.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('pageshow', fit); fit(); if (window.ResizeObserver) { const box = document.createElement('div'); box.className = 'vp-watch'; box.setAttribute('aria-hidden', 'true'); document.body.append(box); new ResizeObserver(() => fit()).observe(box); } // iOS 26 shrinks the fixed layout box a moment after visualViewport, with no resize event: without this the keyboard counted twice (Quick thought sheet a keyboard above the keys, 2026-12-20; docs/features/sidebar-and-keyboard.md)
 
 // a phone coming back from lock: if the stream went quiet, reconnect and catch up from the last seq
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') return saveDraft(); prefsSync(); loadSessions(); if (S.current && (Date.now() - S.lastBeat > 25000 || S.es?.readyState === 2)) connect(); if (S.current) seen(); });
