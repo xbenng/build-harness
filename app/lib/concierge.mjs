@@ -7,6 +7,7 @@
 // i'm on voice") that flag changes only its PROMPT (lib/prompts.mjs: the Normal or Conversation prompt, by conversation mode,
 // then the Concierge segment): every build chat gets the buildctl tools (lib/chat.mjs) and the concierge has the same tools as any
 // other chat. It does not start in conversation mode.
+import { FAR } from './file-carry.mjs';
 import path from 'node:path';
 import { USER_NAME, USER_S, cap } from './site.mjs'; import { guessText, searchFor } from './board-route.mjs';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +115,7 @@ export function cardAnswer(c, chat) {
 export function updateNote(rows) {
 	const said = (r) => (r.answer ? `. Its final answer:\n${r.answer.split('\n').map((l) => `    ${l}`).join('\n')}` : r.result ? `. The last line of its reply: ${r.result.slice(0, 240)}` : '');
 	const lines = rows.map((r) => `- "${r.title}"${r.project ? ` (${r.project})` : ''}: ${r.state}${r.ask ? `, asking: ${r.ask}` : ''}${said(r)}`);
-	return `[Status update from build, not from ${USER_NAME}. Chats you handed work to just changed:]\n${lines.join('\n')}\n[Tell ${USER_NAME} what came of it in one or two plain spoken sentences: the result itself (the answer, the number, the decision, merged or deployed), not just that it finished. Send them to the chat only for something long they must read there or a question it is asking them. If they are mid-sentence on something else, work it in after answering them. Do not start any work because of this note.]`;
+	return `[Status update from build, not from ${USER_NAME}. Chats you handed work to just changed:]\n${lines.join('\n')}\n[Tell ${USER_NAME} what came of it in one or two plain spoken sentences: the result itself (the answer, the number, the decision, merged or deployed), not just that it finished. Send them to the chat only for something long they must read there or a question it is asking them. If they are mid-sentence on something else, work it in after answering them. Do not start any work because of this note.${rows.some((r) => r.far) ? ` ${FAR}` : ''}]`;
 }
 
 // A quick thought as the message the concierge gets: the lead line (typed, not spoken; the profile he chose, if any), then his words.

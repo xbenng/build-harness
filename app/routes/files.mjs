@@ -30,6 +30,13 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	// a pin or search; the viewer answers a paired machine's files with paths in this form. null when the host is not a paired machine.
 	const machineRef = (raw) => { let ref = null; try { ref = RF.parseRemote(raw); } catch {} const m = ref && chat.paired?.get?.(ref.host); return m ? { m, p: ref.p } : null; };
 	const machinePath = (raw) => machineRef(FV.splitLine(raw).p) || machineRef(raw);
+	const ownFile = (raw) => /^local:(?=[/~])/.test(raw); // "local:<path>": a file on this server, as a chat on a machine was told of it (lib/file-carry.mjs)
+	// the absolute path of what chat v calls `p`, on v's own computer, or null (lib/file-carry.mjs writes it out for another chat)
+	chat.fileRef = async (p, v) => {
+		if (!v.machine || v.machine === 'local') { const f = await resolveLocal(p, v, v.id).catch(() => null); return f && FV.rootOf(f.real, FILE_ROOTS) && !HIDDEN(f.real, FILE_RULES) ? f.lex : null; }
+		const m = chat.machineOf(v); if (!m.online) return null;
+		return (await m.fileInfo(p, { len: 0, cwd: v.cwd }).catch(() => null) || await onMachine(m, v, p, 0))?.lex || null;
+	};
 	// A local reference -> { lex, real, line, end, guessed } or an HttpError (400, 403, 404). Shared by the viewer and by
 	// the files pane's "can this be opened" check (fileStates), so the two never disagree.
 	async function resolveLocal(raw, v, sid) {
@@ -86,6 +93,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	async function fileState(raw, v, sid, defaultHost) {
 		try {
 			if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'bad path');
+			if (ownFile(raw)) { raw = raw.slice(6); v = null; }
 			const named = machinePath(raw);
 			if (named || (v?.machine && v.machine !== 'local')) { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
 				const m = named ? named.m : chat.machineOf(v); let lastErr = null;
@@ -129,10 +137,11 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	const FILE_MAX_TEXT = 2 << 20;
 	const office = createOffice({ dataDir: DATA }); // Word/Excel/PowerPoint previews through LibreOffice (lib/office.mjs)
 	async function serveFile(req, res, url) {
-		const raw = String(url.searchParams.get('path') || '');
+		let raw = String(url.searchParams.get('path') || '');
 		if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'path required');
+		const own = ownFile(raw); if (own) raw = raw.slice(6);
 		const sid = url.searchParams.get('session') || '';
-		const v = UUID.test(sid) ? await chat.view(sid).catch(() => null) : null;
+		const v = !own && UUID.test(sid) ? await chat.view(sid).catch(() => null) : null;
 		const defaultHost = REMOTE_DEFAULTS[v?.account || DEFAULT_ACCOUNT] || null;
 		const named = machinePath(raw);
 		if (named) return serveRemote(req, res, url, raw, null, named.m, ''); // "<machine id>:<path>", from whichever chat (or none)

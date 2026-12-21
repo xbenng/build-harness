@@ -33,7 +33,7 @@ const SAME_MS = 5000;
 
 export class ConciergeNotes {
 	// concierge() -> its session id | null; view(id, {wake}) -> its view (wake: load it when asleep) | null; send(v, text) -> a turn after
-	// any running one; note(rows) -> the note text; talking(v) -> ms since Ben last spoke to it by voice (Infinity: not talking); file: where
+	// any running one; note(rows, me) -> the note text; talking(v) -> ms since Ben last spoke to it by voice (Infinity: not talking); file: where
 	// follow rows wait (null: memory only)
 	constructor({ concierge, view, send, note, talking = () => Infinity, file = null, now = Date.now, batchMs = 4000, dedupeMs = 15 * 60_000, holdMs = 8000, holdMaxMs = 30_000, retryMs = 15_000 }) {
 		Object.assign(this, { concierge, view, send, note, talking, file, now, batchMs, dedupeMs, holdMs, holdMaxMs, retryMs });
@@ -79,7 +79,7 @@ export class ConciergeNotes {
 			this.since ||= this.now();
 			if (this.talking(v) < this.holdMs && this.now() - this.since < this.holdMaxMs) { this.arm(1000); return; }
 			this.since = 0;
-			{ const rows = batch.map(([, { source, cat, at, ...r }]) => r); await this.send(v, this.note(rows), rows); } // throws: the rows stay, arm() retries; rows: their chats, for the page's links (public/js/injected.js)
+			{ const rows = batch.map(([, { source, cat, at, ...r }]) => r); await this.send(v, await this.note(rows, me), rows); } // throws: the rows stay, arm() retries; rows: their chats, for the page's links (public/js/injected.js)
 			const t = this.now();
 			for (const [k, r] of batch) { const sk = `${k}:${r.cat}`; this.sent.set(sk, [...(this.sent.get(sk) || []), { at: r.at || 0, t, source: r.source }].slice(-8)); }
 			for (const [k, xs] of this.sent) { const keep = xs.filter((x) => t - x.t <= this.dedupeMs); if (keep.length) this.sent.set(k, keep); else this.sent.delete(k); }
