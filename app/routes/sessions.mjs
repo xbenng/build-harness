@@ -403,6 +403,8 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 		['POST', '/api/sessions/:id/rewind/**', postOnly(async ({ res, v, b }) => {
 			if (!UUID.test(b.userUuid || '')) throw new HttpError(400, 'userUuid required'); return json(res, 200, b.branch === false ? await chat.rewind(v, { userUuid: b.userUuid, files: Boolean(b.files) }) : await chat.branch(v, { userUuid: b.userUuid, files: Boolean(b.files) }));
 		}), { where }],
+		// a new claude process on the same conversation (lib/restart-chat.mjs): now, or when what it is doing is over
+		['POST', '/api/sessions/:id/restart/**', postOnly(async ({ res, v }) => json(res, 200, await chat.restartClaude(v))), { where }],
 		['POST', '/api/sessions/:id/sleep/**', postOnly(async ({ res, v, b }) => {
 			await chat.sleepIdle(v); return json(res, 200, { ok: true });
 		}), { where }],

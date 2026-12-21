@@ -254,6 +254,8 @@ Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `pu
 - **Plugins** are installed, updated and removed with Claude Code's own `claude plugin ... --json`, run there as a chat's claude is
   (`lib/plugins.mjs`; the same for this server's profiles). An install whose marketplace wants to run a command is refused by Claude
   Code until the person has seen that command. Switching and installing on a machine are `ctl: 'never'`: no chat can do either.
+- A running chat keeps what it started with. **Restart Claude** (`/restart`, the chat's settings, or all running chats of a profile or
+  machine from Tools & connectors; `lib/restart-chat.mjs`) gives it a new process on the same conversation, never cutting work off.
 - On a Mac, `.mcp.json` files of projects in folders macOS asks about are not looked for (next section).
 
 ## macOS permissions

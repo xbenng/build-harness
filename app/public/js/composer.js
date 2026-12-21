@@ -3,6 +3,7 @@
 // message's action list. Moved verbatim out of app.js (roadmap stage 5, 2026-11-27) like settings.js: pure helpers come from core.js,
 // the app-level pieces are handed in by app.js (ctx). `R`, `stuck` and `ACCENT` are `let`s that app.js reassigns, so they are read and
 // written through `app` (accessors defined in app.js), never copied. The keyboard map stays in app.js and calls in through what this returns.
+import { restartClaude } from '/js/restart-claude.js';
 import { h, $, api, trunc, toast, fail, lsGet, lsSet, smooth, fitHeight } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { Trail } from '/js/gesture.js';
 import { initStash } from '/js/stash.js';
@@ -112,6 +113,7 @@ async function submit(when) {
 	// /compact [instructions] and /compact-note (2026-12-13, lib/compaction.mjs): through build, which queues it behind a running turn (never into it)
 	const cp = /^\/compact(-note)?(?:\s+([\s\S]*))?$/.exec(text);
 	if (cp) { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return api('POST', `/api/sessions/${S.current}/compact`, { note: Boolean(cp[1]), extra: cp[2]?.trim() || undefined }).then((x) => toast(x.queued ? 'Compacts when this turn ends.' : 'Compacting.'), fail); }
+	if (text === '/restart') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return restartClaude(S.current); }
 	// /btw (2026-12-04, js/btw.js): a side question in a card above the box, never sent to the chat; works mid-turn. Attachments stay
 	const bw = /^\/btw(?:\s+([\s\S]*))?$/.exec(text);
 	if (bw) { if (!bw[1]?.trim()) { toast('Type a question after /btw: Claude answers it beside the chat, without stopping its work.'); return; } const at = S.current; if (!(await btwAsk(bw[1].trim(), at)) || S.current !== at) return; /* one still out, the module did not load, or he moved to another chat while it loaded: the box is left alone */ $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return; }
@@ -233,7 +235,7 @@ if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if ($input.
    highlighted (or first) row into the box, Esc closes the list. */
 const PINNED = ['compact', 'clear', 'model'];
 function hideSlash() { $('slash').hidden = true; S.slash = null; if (S.rw) { S.rw = null; rwMark(null); } }
-function pickSlash(c, run = true) { $input.value = `/${c}`; hideSlash(); if (run && (PINNED.includes(c) || c === 'rename' || c === 'compact-note')) { submit('now'); document.dispatchEvent(new Event('focus-return')); } else { $input.value += ' '; $input.focus(); paintComposer(); grow(); } }
+function pickSlash(c, run = true) { $input.value = `/${c}`; hideSlash(); if (run && (PINNED.includes(c) || c === 'rename' || c === 'restart' || c === 'compact-note')) { submit('now'); document.dispatchEvent(new Event('focus-return')); } else { $input.value += ' '; $input.focus(); paintComposer(); grow(); } }
 function markSlash() {
 	const sl = S.slash; if (!sl) return;
 	[...$('slash').children].forEach((b, i) => { b.classList.toggle('on', i === sl.sel); b.setAttribute('aria-selected', String(i === sl.sel)); });
@@ -257,11 +259,11 @@ function paintSlash() {
 	if (S.rw) return; // the Esc Esc picker has the spot
 	const m = /^\/([\w:-]*)$/.exec($input.value);
 	if (!m) return hideSlash();
-	const sk = skills(), q = m[1].toLowerCase(), all = matching([...new Set([...PINNED, 'rename', 'btw', 'compact-note', ...S.commands, ...sk.keys()])], q);
+	const sk = skills(), q = m[1].toLowerCase(), all = matching([...new Set([...PINNED, 'rename', 'restart', 'btw', 'compact-note', ...S.commands, ...sk.keys()])], q);
 	if (!all.length) return hideSlash();
 	const prev = S.slash?.list[S.slash.sel];
 	S.slash = { list: all, sel: prev ? all.indexOf(prev) : -1 };
-	const hint = { compact: 'summarize to free up context (after this turn)', 'compact-note': 'compact, keeping a note of open tasks, decisions, follows', clear: 'fresh chat, same folder', model: 'switch model', rename: 'name the chat from a summary (or type a name)', btw: 'side question: answered beside the chat, not added to it' };
+	const hint = { compact: 'summarize to free up context (after this turn)', 'compact-note': 'compact, keeping a note of open tasks, decisions, follows', clear: 'fresh chat, same folder', model: 'switch model', rename: 'name the chat from a summary (or type a name)', btw: 'side question: answered beside the chat, not added to it', restart: 'load new MCP servers, plugins and settings; keeps the chat' };
 	$('slash').replaceChildren(...all.map((c) => h('button', { type: 'button', class: 'slitem', role: 'option', tabindex: '-1', onmousedown: (e) => e.preventDefault(), onclick: () => pickSlash(c) }, `/${c}`, hint[c] || sk.get(c) ? h('small', null, hint[c] || sk.get(c)) : null)));
 	$('slash').hidden = false; $('slash').scrollTop = 0;
 	markSlash();

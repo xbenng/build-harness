@@ -40,7 +40,7 @@ import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_RE
 import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs';
 import { askDeclineText, askDoneEv, askAnswerText, answersText, secretCard } from './asks.mjs';
 import * as RH from './restart-hold.mjs';
-import { UNSENT } from './restart-hold.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
+import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
 import { PUBLIC_ORIGIN, USER_NAME, USER_S, cap, reEsc } from './site.mjs';
 import { HueBag, markOf } from './marks.mjs'; export { cleanMark, markOf } from './marks.mjs';
 export { askDeclineText, askDoneEv, askAnswerText, answersText };
@@ -159,7 +159,7 @@ export class View {
 		const live = this.live;
 		return {
 			id: this.id, cwd: this.cwd, account: this.account, ...(isRemote(this.machine) ? { machine: this.machine, machineName: this.mgr.machineOf(this).label, ...(this.mgr.machineOf(this).foreignAccount ? { foreignAccount: this.mgr.machineOf(this).foreignAccount } : {}) } : {}), epoch: this.epoch, awake: Boolean(live), convo: Boolean(meta.convo), meeting: Boolean(meta.meeting), mark: markOf(meta),
-			state: live ? live.state() : 'asleep', ...(meta.pr ? { pr: meta.pr } : {}), ...(meta.handedFrom ? { handedFrom: meta.handedFrom } : {}), ...(meta.sideTasks?.length ? { sideTasks: sideTasksOf(this.mgr, this.id) } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs); handedFrom: the chat whose work it carries on (lib/handoff.mjs)
+			state: live ? live.state() : 'asleep', ...(this.restartWanted ? { restartWanted: true } : {}), ...(meta.pr ? { pr: meta.pr } : {}), ...(meta.handedFrom ? { handedFrom: meta.handedFrom } : {}), ...(meta.sideTasks?.length ? { sideTasks: sideTasksOf(this.mgr, this.id) } : {}), // pr: a pull request linked to this chat (lib/pr-watch.mjs); handedFrom: the chat whose work it carries on (lib/handoff.mjs)
 			bgTasks: live ? live.bgTasks.map((t) => ({ ...t, hasOutput: live.taskOutputs.has(t.id) })) : [],
 			// everything running under this session right now: background commands/agents/monitors and foreground subagents (Ben, 2026-11-16)
 			tasks: live ? live.taskList() : [],
@@ -605,7 +605,7 @@ export class Live {
 		// a move asked for during the turn (move_chat): once the process has gone, not from inside its own message loop; the move drains
 		// not busyWhy(): `working` is already false at the end of a turn, so only background work and pending questions are asked
 		if (this.mgr.store.session(v.id)?.pendingMove && !tasksRunning(this) && !this.pending.size) setTimeout(() => this.mgr.settleMove(v), 0);
-		else this.mgr.drain(v); // "Queue": hand over the next held message now that the turn is done
+		else if (!restartAfterTurn(this.mgr, v, busyWhy)) this.mgr.drain(v); // "Queue": hand over the next held message now that the turn is done
 		this.mgr.releaseSlots();
 		this.syncAfterTurn().catch((e) => console.error('afterTurn sync', v.id.slice(0, 8), e?.message || e));
 	}
@@ -1149,7 +1149,7 @@ export class ChatManager {
 		resumeAt ??= this.store.session(v.id)?.resumeAt || undefined; // a rewind that has not been written yet
 		this.choosePayer(v);
 		const onDisk = isRemote(v.machine) ? ((v.hostRun = false), found) : await hostStart(v, this.store.session(v.id), found, { fresh, env: accountEnv(v.account), configDir: acctDir(v.account) || path.join(HOME, '.claude'), find: () => this.hostHistory.transcript(v.id, v.cwd), upsert: (p) => this.store.upsertSession(v.id, p) }); // host mode, per chat (lib/host-chat.mjs)
-		v.live = new Live(v, { resume: onDisk, resumeAt }); if (onDisk && found && !v.hostCwd) checkOnStart(this, v, { resumeAt, read: () => this.sdk(v, (o) => getSessionMessages(v.id, o)) }); // open cards it will not have (lib/stale-cards.mjs); not a Windows host's chat, whose transcript lives there
+		v.live = new Live(v, { resume: onDisk, resumeAt }); v.restartWanted = false; if (onDisk && found && !v.hostCwd) checkOnStart(this, v, { resumeAt, read: () => this.sdk(v, (o) => getSessionMessages(v.id, o)) }); // open cards it will not have (lib/stale-cards.mjs); not a Windows host's chat, whose transcript lives there
 		this.store.upsertSession(v.id, { cwd: v.cwd, account: v.account, origin: this.store.session(v.id)?.origin || 'adopted' });
 		v.pushStatus();
 		return v.live;
@@ -1321,7 +1321,7 @@ export class ChatManager {
 		v.starting = true; // synchronously, so the cap sees this session before the wake finishes
 		try {
 			// an idle process paid by the wrong login (its own login is back, maybe reset early: Spares.recheck; or it ran out and a spare has room): start a fresh one
-			if (!item.hidden) await this.spares.recheck(v.account, () => this.usage(v.account, { fresh: true })); if (v.live && !v.switching && !item.hidden && (this.payerStale(v) || this.promptStale(v) || compactStale(this, v, busyWhy(v.live, { deep: true })) || (!busyWhy(v.live, { deep: true }) && localMismatch(v.live, this.store.session(v.id)?.model)))) await v.live.sleep('idle'); // … or one on the other server (a local model picked or dropped: lib/local-llm.mjs; unlike the two above, queued messages don't hold it back: they belong on the new server)
+			if (!item.hidden) await this.spares.recheck(v.account, () => this.usage(v.account, { fresh: true })); if (v.live && !v.switching && !item.hidden && (this.payerStale(v) || this.promptStale(v) || restartDue(v, busyWhy) || compactStale(this, v, busyWhy(v.live, { deep: true })) || (!busyWhy(v.live, { deep: true }) && localMismatch(v.live, this.store.session(v.id)?.model)))) await v.live.sleep('idle'); // … or one on the other server (a local model picked or dropped: lib/local-llm.mjs; unlike the two above, queued messages don't hold it back: they belong on the new server)
 			const live = await this.ensureLive(v);
 			const fnote = this.takeFollowNotes(v), imgs = item.images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data || readFileSync(path.join(this.dataDir, img.url)).toString('base64') } })); // fnote: updates on followed work that waited for this chat's next message (lib/follows.mjs); imgs: also a hidden message's (a desktop's screen), from the file after a restart
 			if (item.hidden) { const uuid = randomUUID(); live.send([...(fnote ? [{ type: 'text', text: fnote }] : []), ...imgs, { type: 'text', text: item.text }], uuid); return; } // build's own word to Claude (failover), not shown
@@ -1922,8 +1922,8 @@ export class ChatManager {
 		if (on) await v.live?.sleep('idle');
 	}
 	// POST /api/sessions/:id/sleep: put the process to sleep, but never under running work (deep: a workflow known only from task events too), 409
-	async sleepIdle(x) {
-		const v = this.viewOf(x);
+	restartClaude(x) { return restartChat(this, this.viewOf(x), { busy: busyWhy }); } restartRunning(match) { return restartAll(this, match, { busy: busyWhy }); } // lib/restart-chat.mjs
+	async sleepIdle(x) { const v = this.viewOf(x);
 		if (busyWhy(v.live, { deep: true })) throw Object.assign(new Error('Claude is still busy in this session. Stop it first.'), { status: 409 });
 		await v.live?.sleep('idle');
 	}

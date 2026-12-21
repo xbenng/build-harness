@@ -488,7 +488,7 @@ async function prefsPut(b) {
 prefsLoad().catch(() => {}); // applies a saved limit on chats working at once before the first message
 
 // chats with a claude process up, per account: they keep the tools they started with (Tools & connectors says so)
-const runningBy = () => { const n = {}; for (const v of chat.views.values()) if (v.live && !v.live.ended) n[v.account] = (n[v.account] || 0) + 1; return n; };
+const runningBy = () => { const n = {}; for (const v of chat.views.values()) if (v.live && !v.live.ended) { const k = v.machine && v.machine !== 'local' ? `machine:${v.machine}` : v.account; n[k] = (n[k] || 0) + 1; } return n; };
 
 /* ---------- routes ---------- */
 const ROUTES = new Routes([
@@ -500,7 +500,7 @@ const ROUTES = new Routes([
 	...hostRoutes({ hostStats, prefsLoad, wallPower: startWallPower(DATA) }),
 	...vscodeRoutes({ vscode, FILE_ROOTS, FILE_RULES, HIDDEN }),
 	...voicesRoutes({ voices, meeting }),
-	...toolsRoutes({ tools, runningBy, plugins, commands: chat.commands, machines: () => chat.machineTools }),
+	...toolsRoutes({ tools, runningBy, plugins, commands: chat.commands, machines: () => chat.machineTools, restart: (match) => chat.restartRunning(match) }),
 	...promptsRoutes({ chat }),
 	...sharedPromptRoutes({ SP, SP_LINK, SP_EDIT, ACCOUNTS }),
 	...accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, addedAccounts, loginFor, loginExpiry }),
