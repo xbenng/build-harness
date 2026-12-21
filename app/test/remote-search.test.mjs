@@ -58,7 +58,7 @@ test('search rows: a machine chat gets its copy here, a local one its own file, 
 
 test('MACHINE_SEARCH_MB: 1 GB by default, a number of MB when set, 0 turns the copies off', async () => {
 	assert.equal(totalMax({}), 1024 << 20); assert.equal(totalMax({ MACHINE_SEARCH_MB: '' }), 1024 << 20); assert.equal(totalMax({ MACHINE_SEARCH_MB: 'lots' }), 1024 << 20);
-	assert.equal(totalMax({ MACHINE_SEARCH_MB: '2048' }), 2048 << 20); assert.equal(totalMax({ MACHINE_SEARCH_MB: '0' }), 0);
+	assert.equal(totalMax({ MACHINE_SEARCH_MB: "2048" }), 2048 * 2 ** 20); assert.equal(totalMax({ MACHINE_SEARCH_MB: '0' }), 0);
 	const root = tmp(), listed = files(10), cache = fakeCache(root, listed);
 	await new SearchCopies(cache, { totalMax: 0 }).warm(listed); assert.deepEqual(cache.pulled, []);
 	fs.rmSync(root, { recursive: true, force: true });
