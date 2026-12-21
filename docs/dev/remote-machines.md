@@ -242,6 +242,20 @@ Two ways, chosen per machine in Settings, Machines, VS Code (`lib/machine-code.m
 
 Automatic uses the tunnel while it runs, else SSH. A phone gets the tunnel in vscode.dev.
 
+## Tools and plugins
+
+Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `public/js/tools-sheet.js`), beside this server's profiles:
+
+- **What it has.** The agent runs the server's own `lib/tools.mjs` over that machine's Claude folder (`agent/tools.mjs`: `tools.view`,
+  `tools.set`, `tools.note`, `tools.list`): MCP servers, plugins, claude.ai connectors, sign-in state, the same switches in that
+  machine's `settings.json`. Names, statuses and masked addresses leave the machine, never a secret. What a chat there saw of its
+  servers is noted on that machine, not on the profile the chat is listed under.
+- **Skills** are those its chats named when they started (`lib/commands.mjs`), so a machine shows none before its first chat.
+- **Plugins** are installed, updated and removed with Claude Code's own `claude plugin ... --json`, run there as a chat's claude is
+  (`lib/plugins.mjs`; the same for this server's profiles). An install whose marketplace wants to run a command is refused by Claude
+  Code until the person has seen that command. Switching and installing on a machine are `ctl: 'never'`: no chat can do either.
+- On a Mac, `.mcp.json` files of projects in folders macOS asks about are not looked for (next section).
+
 ## macOS permissions
 
 macOS ties privacy permissions to one signed program at one path, and a chat's `claude` counts as the agent's. So on a Mac the

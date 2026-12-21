@@ -88,7 +88,7 @@ import { Desktops, ID_RE as DESK_ID } from './lib/desktop.mjs'; import { TunnelD
 import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
 import { Shares, Suggestions, shareHandler, shareFiles } from './lib/share.mjs'; import { ShareItems, Audit } from './lib/share-items.mjs'; import { shareItemRoutes } from './routes/share-items.mjs'; // links to one reply or one file (Ben, 2026-12-10)
 import { ShareDesks } from './lib/share-desk.mjs';
-import { Tools, makeProbe } from './lib/tools.mjs';
+import { Tools, makeProbe } from './lib/tools.mjs'; import { pluginCost } from './lib/plugin-cost.mjs'; import { Plugins, profilePlugins } from './lib/plugins.mjs'; import { claudeRun } from './lib/runner.mjs'; import { askCommands } from './lib/commands.mjs';
 import { chatSpawner } from './lib/scope.mjs';
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk';
 
@@ -224,9 +224,9 @@ const TOOLS_EDIT = SP_LINK || process.env.TOOLS_WRITE === '1';
 // a test instance (TOOLS_WRITE=1, not the live DATA_DIR) may only write stand-in profiles: never ~/.claude, ~/.claude-*, ~/.claude.json
 const realHomeClaude = (a) => { if (!a.dir) return true; let d = a.dir; try { d = realpathSync(a.dir); } catch {} const h = REAL(HOME); return d === h || path.dirname(d) === h && /^\.claude/.test(path.basename(d)); };
 const tools = new Tools({ accounts: ACCOUNTS, dataDir: DATA, home: HOME, editable: TOOLS_EDIT, mayWrite: SP_LINK ? null : (a) => !realHomeClaude(a),
-	probe: makeProbe({ query: sdkQuery, env: accountEnv, cwd: HOME, spawn: () => chatSpawner('tools') }), envFor: accountEnv,
-	onChange: ({ account }) => chat.feed.send({ t: 'tools', account }) });
-chat.onMcpStatus = (account, list, info) => tools.noteLive(account, list, info).catch(() => {});
+	probe: makeProbe({ query: sdkQuery, env: accountEnv, cwd: HOME, spawn: () => chatSpawner('tools') }), envFor: accountEnv, pluginCost, synced: (a) => plugins.synced(a),
+	onChange: ({ account }) => chat.feed.send({ t: 'tools', account }) }), plugins = new Plugins({ target: profilePlugins({ tools, run: (args, o) => claudeRun(args, { cwd: HOME, ...o }), env: accountEnv }), onChange: (account) => chat.feed.send({ t: 'tools', account }) }); // lib/plugins.mjs: installing and removing plugins
+chat.commands.ask = ({ machine, account }) => (machine ? chat.machineTools?.commands(machine) : askCommands({ query: sdkQuery, env: accountEnv(account), cwd: HOME, spawn: chatSpawner('tools') })); chat.onMcpStatus = (account, list, info) => (info.machine ? chat.machineTools?.note(info.machine, list, info) : tools.noteLive(account, list, info))?.catch(() => {}); // a machine's chat tells about that machine's servers, not this one's
 // one sign-in helper per account (the box used to renew only the default one)
 const hostClaude = startHostClaude(); /* host mode: the host's claude vs the SDK's (lib/claude-version.mjs) */ const logins = new Map(); const loginExpiry = startLoginExpiry({ file: path.join(DATA, 'login-expiry.json'), accounts: () => ACCOUNTS.map((a) => a.name), statusOf: (n) => loginFor(n).status(), origin: PUBLIC_ORIGIN, send: async (args, { mark } = {}) => (mark !== 'expired' && inQuiet(notifier.settings.quiet) ? 0 : notifier.external(args, { kind: 'ask', why: 'login expiry push', sw: 'LOGIN_EXPIRY_NOTIFY', toast: false })) }); const updates = startUpdates({ file: path.join(DATA, 'updates.json'), dataDir: DATA, version: BUILD_VERSION, waitHook: true, channel: UPDATE_CHANNEL, busy: () => chat.restartInfo().busy, hostClaude: () => hostClaude?.status() || null, voiceSvc: () => voice.engines(), notify: (title, body, { kind } = {}) => notifier.external(['-t', title, '--click', `${PUBLIC_ORIGIN}/`, body], { kind: kind || 'done', why: 'update', sw: 'UPDATE_NOTIFY', toast: true }) }); /* in-app updates: lib/updates.mjs; only where an updater sidecar exists (UPDATER_TOKEN) */ // push at 7, 3, 1 days and when expired (lib/login-expiry.mjs); returns what the notifier reported (0 = not delivered: LOGIN_EXPIRY_NOTIFY=0, or quiet hours for the early warnings, which wait; only expired goes through them); toast false = always a push
 const loginFor = (name) => {
@@ -500,7 +500,7 @@ const ROUTES = new Routes([
 	...hostRoutes({ hostStats, prefsLoad, wallPower: startWallPower(DATA) }),
 	...vscodeRoutes({ vscode, FILE_ROOTS, FILE_RULES, HIDDEN }),
 	...voicesRoutes({ voices, meeting }),
-	...toolsRoutes({ tools, runningBy }),
+	...toolsRoutes({ tools, runningBy, plugins, commands: chat.commands, machines: () => chat.machineTools }),
 	...promptsRoutes({ chat }),
 	...sharedPromptRoutes({ SP, SP_LINK, SP_EDIT, ACCOUNTS }),
 	...accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, addedAccounts, loginFor, loginExpiry }),

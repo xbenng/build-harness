@@ -4,6 +4,6 @@ import { json } from '../lib/http.mjs';
 
 export function modelsRoutes({ chat }) {
 	return [
-		['GET', '/api/models', ({ res }) => json(res, 200, { models: chat.models, commands: chat.store.data.commands || [] })],
+		['GET', '/api/models', ({ res }) => json(res, 200, { models: chat.models })],
 	];
 }

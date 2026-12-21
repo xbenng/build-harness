@@ -43,6 +43,7 @@ try {
 			api: {
 				'GET /api/sessions': { sessions: [row(A, 'Smoke chat', now)] },
 				[`/api/sessions/${A}`]: { status },
+				[`GET /api/sessions/${A}/commands`]: { commands: [{ name: 'review', desc: 'Review the changes' }, { name: 'productivity:memory-notes', desc: 'Keep notes' }] }, // what an asleep chat's folder last had (lib/commands.mjs)
 				[`/api/sessions/${A}/older`]: { events: [], older: 0 },
 				'GET /api/board': { now, mode: 'ask', accounts: ['personal'], cards: [] }, 'GET /api/jobs': { jobs: [], week: {} }, 'GET /api/share': { enabled: false, links: [] },
 				'GET /api/prompts': { max: { name: 80, segment: 20000 }, onLead: 'on', segments: [], kinds: [{ id: 'chat', name: 'Normal chats', desc: '', segments: [] }] },
@@ -141,6 +142,7 @@ try {
 			check('desktop: Enter on a highlighted row picks it (not pinned: only completes)', (await val()) === '/cost ' && (await slash()).hidden);
 			m = mark(); await typeIn('/compact'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(500); same('slashPinned', m);
 			// a tap on a row completes it too
+			await typeIn('/mem'); check('desktop: a skill the chat\'s stream did not name is listed, found by a later word, with its description', Boolean(await waitFor(async () => B((await slash()).items) === B(['/productivity:memory-notesKeep notes']))), B(await slash()));
 			await typeIn('/rev'); await page.locator('#slash .slitem').first().click(); check('desktop: a tap on a row completes it', (await val()) === '/review ');
 			// /rename with a name
 			m = mark(); await typeIn('/rename new name'); await page.keyboard.press('Enter'); await sleep(500); same('rename', m);

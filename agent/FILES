@@ -7,6 +7,7 @@ agent/handlers.mjs
 agent/desktop.mjs
 agent/pty.mjs
 agent/code.mjs
+agent/tools.mjs
 agent/install.sh
 agent/install.ps1
 app/lib/mesh/channel.mjs
@@ -14,6 +15,7 @@ app/lib/mesh/keys.mjs
 app/lib/mesh/mux.mjs
 app/lib/mesh/relay-client.mjs
 app/lib/mesh/ws.mjs
+app/lib/tools.mjs
 app/lib/wsbridge.mjs
 app/lib/pty-helper.py
 app/lib/desktop-run.sh

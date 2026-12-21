@@ -200,6 +200,8 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			const ac = new AbortController(); res.on('close', () => { if (!res.writableFinished) ac.abort(); }); // a caller that gave up (the tool's 300 s) cancels a queued or running ask
 			return json(res, 200, { id: v.id, ...(await askChat(chat, v, { question: b.question, model: b.model, from: fromTitle, signal: ac.signal })) });
 		}), { where }],
+		// the slash commands and skills this chat can run, running or asleep (lib/commands.mjs): the message box asks when a / is typed
+		['GET', '/api/sessions/:id/commands', withView(async ({ res, v }) => { await chat.commands.fill(v); return json(res, 200, { commands: chat.commands.for(v) }); }), { where }],
 		['GET', '/api/sessions/:id/suggestions/**', withView(async ({ res, v }) => {
 			return json(res, 200, { items: suggestionList(v.id) });
 		}), { where }],

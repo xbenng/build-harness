@@ -28,6 +28,8 @@
 //   for build's RDP client): this machine's desktops (desktop.mjs)
 //   code.status / code.tunnel {action, name} / code.login {action, provider}: VS Code's tunnel on this machine: found, running; start,
 //                                   stop, restart; signing it in. code.install: VS Code's command line for this system, from Microsoft (code.mjs)
+//   tools.view / tools.set {kind, id, enabled} / tools.note {list, info} / tools.list {id}: this machine's MCP servers, plugins and
+//                                   connectors, from its Claude folder; a switch; what a chat here saw of them; one server's tools (tools.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -49,6 +51,7 @@ import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
 import * as desk from './desktop.mjs';
 import { servePty } from './pty.mjs';
 import * as code from './code.mjs';
+import { machineTools } from './tools.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
@@ -303,6 +306,8 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
 	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
+	const tools = machineTools(dir);
+	for (const m of ['view', 'set', 'note', 'list']) mux.handle(`tools.${m}`, (p) => tools[m](p || {}));
 	mux.handle('code.status', () => code.status());
 	mux.handle('code.tunnel', (p) => code.tunnel(p || {}));
 	mux.handle('code.install', () => code.install());

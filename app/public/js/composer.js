@@ -237,16 +237,30 @@ function markSlash() {
 	[...$('slash').children].forEach((b, i) => { b.classList.toggle('on', i === sl.sel); b.setAttribute('aria-selected', String(i === sl.sel)); });
 	$('slash').children[sl.sel]?.scrollIntoView({ block: 'nearest' });
 }
+// the chat's commands and skills with their descriptions, asked once per chat when a / is typed (lib/commands.mjs): the chat's own stream
+// names them only while its process runs, so a chat that is asleep had none. The list repaints when they arrive.
+const SK = { id: null, at: 0, map: new Map() };
+function skills() {
+	const id = S.current; if (!id) return new Map();
+	if (SK.id !== id) Object.assign(SK, { id, at: 0, map: new Map() });
+	if (Date.now() - SK.at > 60_000) {
+		SK.at = Date.now();
+		api('GET', `/api/sessions/${id}/commands`).then((r) => { if (SK.id !== id || S.current !== id) return; SK.map = new Map((r.commands || []).map((c) => [c.name, c.desc])); if (/^\/[\w:-]*$/.test($input.value) && document.activeElement === $input) paintSlash(); }, () => { SK.at = 0; });
+	}
+	return SK.map;
+}
+// names that start with what was typed, then names with a later word that does (/memory finds productivity:memory-management)
+const matching = (names, q) => { const at = (c) => { const n = c.toLowerCase(); return n.startsWith(q) ? 0 : q && n.split(/[:_-]/).some((w) => w.startsWith(q)) ? 1 : 2; }; return [0, 1].flatMap((k) => names.filter((c) => at(c) === k)); };
 function paintSlash() {
 	if (S.rw) return; // the Esc Esc picker has the spot
 	const m = /^\/([\w:-]*)$/.exec($input.value);
 	if (!m) return hideSlash();
-	const all = [...new Set([...PINNED, 'rename', 'btw', 'compact-note', ...(S.commands.length ? S.commands : S.cmdKnown)])].filter((c) => c.startsWith(m[1]));
+	const sk = skills(), q = m[1].toLowerCase(), all = matching([...new Set([...PINNED, 'rename', 'btw', 'compact-note', ...S.commands, ...sk.keys()])], q);
 	if (!all.length) return hideSlash();
 	const prev = S.slash?.list[S.slash.sel];
 	S.slash = { list: all, sel: prev ? all.indexOf(prev) : -1 };
 	const hint = { compact: 'summarize to free up context (after this turn)', 'compact-note': 'compact, keeping a note of open tasks, decisions, follows', clear: 'fresh chat, same folder', model: 'switch model', rename: 'name the chat from a summary (or type a name)', btw: 'side question: answered beside the chat, not added to it' };
-	$('slash').replaceChildren(...all.map((c) => h('button', { type: 'button', class: 'slitem', role: 'option', tabindex: '-1', onmousedown: (e) => e.preventDefault(), onclick: () => pickSlash(c) }, `/${c}`, hint[c] ? h('small', null, hint[c]) : null)));
+	$('slash').replaceChildren(...all.map((c) => h('button', { type: 'button', class: 'slitem', role: 'option', tabindex: '-1', onmousedown: (e) => e.preventDefault(), onclick: () => pickSlash(c) }, `/${c}`, hint[c] || sk.get(c) ? h('small', null, hint[c] || sk.get(c)) : null)));
 	$('slash').hidden = false; $('slash').scrollTop = 0;
 	markSlash();
 }

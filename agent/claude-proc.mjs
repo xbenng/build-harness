@@ -130,6 +130,9 @@ export class ClaudeProcs {
 
 	// a new process: header { key, args, cwd, env }
 	async start(stream, header) {
+		// input that comes before claude runs is kept: a stream drops data nobody listens for, and on a fast link the first message arrives
+		// with the opening itself (the process then waited for it for ever)
+		const early = [], keep = (d) => early.push(d); stream.on('data', keep);
 		const bin = await this.bin;
 		const fail = (error) => { stream.write(frame('F', 1, json({ error }))); stream.end(); };
 		if (!KEY.test(String(header.key))) return fail('bad process key');
@@ -144,7 +147,7 @@ export class ClaudeProcs {
 		let child;
 		try { child = spawn(bin, args, { cwd, env: childEnv(header.env), stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true }); }
 		catch (e) { this.forget(p); return fail(`could not start claude: ${e.message}`); }
-		p.child = child;
+		p.child = child; stream.off('data', keep); for (const d of early.splice(0)) p.input(d);
 		child.once('error', (e) => { if (!p.started) { p.done = true; p.emit('F', json({ error: `could not start claude in ${cwd}: ${e.code === 'ENOENT' ? 'the folder or the claude binary is missing' : e.message}` })); p.stream?.end(); this.forget(p); } });
 		child.once('spawn', () => { p.started = true; this.log(`started claude (pid ${child.pid}) in ${cwd}`); p.emit('P', json({ pid: child.pid, proto: PROTO })); });
 		child.stdout.on('data', (d) => p.emit('O', d));
