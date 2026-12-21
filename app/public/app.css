@@ -1992,7 +1992,7 @@ html[data-theme="obsidian"] .tasks { box-shadow: 0 1px 0 rgba(255, 255, 255, .04
 .detail pre.rd .rdn { color: var(--muted); opacity: .7; user-select: none; }
 /* Effort as a horizontal slider, like the CLI (Ben, 2026-11-17): stops on a track, the chosen one a knob; ultracode a switch below */
 .effbox { display: flex; flex-direction: column; gap: 8px; }
-.effslider { --pad: 12px; padding: 8px var(--pad) 2px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); outline: none; }
+.effslider { touch-action: none; user-select: none; cursor: pointer; --pad: 12px; padding: 8px var(--pad) 2px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); outline: none; }
 .effslider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .efftrack { position: relative; height: 22px; margin: 0 6px; }
 .efftrack::before, .efffill { content: ''; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: var(--r-4); background: var(--line); width: 100%; }

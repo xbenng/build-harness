@@ -383,6 +383,16 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 		const slider = s.length ? h('div', { class: 'effslider', role: 'slider', tabindex: '0', 'aria-label': 'Effort', 'aria-valuemin': '0', 'aria-valuemax': String(s.length - 1), 'aria-valuenow': String(i), 'aria-valuetext': effName(s[i]), style: `--n:${s.length - 1};--i:${i}` },
 			h('div', { class: 'efftrack' }, h('i', { class: 'efffill' }), s.map((l, k) => h('button', { type: 'button', tabindex: '-1', class: 'effstop' + (k <= i ? ' lit' : '') + (k === i ? ' on' : ''), title: effName(l), 'aria-label': effName(l), style: `--k:${k}`, onclick: () => { if (pend.model === cur.model) patch({ effort: l }, () => { cur.effort = l; setEff(l); paintEff(); }); else { setEff(l); paintEff(); } } }))),
 			h('div', { class: 'efflabels' }, s.map((l, k) => h('span', { class: k === i ? 'on' : '', style: `--k:${k}` }, effName(l))))) : h('div', { class: 'sub' }, 'This model has no effort setting.');
+		if (s.length > 1) { // drag (or tap) anywhere on the track: the knob follows the pointer, the choice applies on release
+			const track = slider.querySelector('.efftrack'), stopEls = [...track.querySelectorAll('.effstop')];
+			const at = (e) => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(s.length - 1, Math.round((e.clientX - r.left) / Math.max(r.width, 1) * (s.length - 1)))); };
+			let drag = -1;
+			const show = (k) => { drag = k; slider.style.setProperty('--i', k); stopEls.forEach((b, j) => { b.classList.toggle('lit', j <= k); b.classList.toggle('on', j === k); }); slider.querySelectorAll('.efflabels span').forEach((b, j) => b.classList.toggle('on', j === k)); };
+			slider.addEventListener('pointerdown', (e) => { if (e.button) return; slider.setPointerCapture(e.pointerId); slider.focus({ preventScroll: true }); show(at(e)); });
+			slider.addEventListener('pointermove', (e) => { if (drag >= 0 && slider.hasPointerCapture(e.pointerId)) show(at(e)); });
+			slider.addEventListener('pointerup', (e) => { if (drag < 0) return; const l = s[at(e)]; drag = -1; if (pend.model === cur.model) { if (l !== cur.effort) patch({ effort: l }, () => { cur.effort = l; setEff(l); paintEff(); }); else { setEff(l); paintEff(); } } else { setEff(l); paintEff(); } });
+			slider.addEventListener('pointercancel', () => { if (drag >= 0) { drag = -1; paintEff(); } });
+		}
 		const ultra = h('button', { type: 'button', class: 'ultra' + (pend.ultracode ? ' on' : ''), role: 'switch', 'aria-checked': String(pend.ultracode), title: 'U', onclick: (e) => {
 				if (!e.detail) { pend.ultracode = !pend.ultracode; paintEff('ultra'); return; } // Space by keyboard: pending, like U
 				const want = !cur.ultracode; patch({ ultracode: want }, () => { cur.ultracode = pend.ultracode = want; paintEff(); }); } }, // a tap applies at once
