@@ -197,6 +197,7 @@ test('the chat list shows a machine\'s chats from the ends of their transcripts,
 		await fsp.mkdir(folder, { recursive: true });
 		const big = 'x'.repeat(200 << 10); // longer than both ends together: the middle never crosses
 		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'list me', cwd) + botLine('a1', 'u1', big, cwd) + botLine('a2', 'a1', 'the end', cwd));
+		w.m.copies.totalMax = 0; // counting the list's own calls: no full copies for search (the next test)
 		const calls = [];
 		const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { calls.push(method); return orig(method, p, o); };
 		let rows = await w.chat.paired.rows('personal');
@@ -221,6 +222,22 @@ test('the chat list shows a machine\'s chats from the ends of their transcripts,
 		await until(() => !w.machines.online.has(w.st.machine), 5000, 'offline');
 		rows = await w.chat.paired.rows('personal');
 		assert.equal(rows.length, 1); assert.equal(rows[0].offline, true);
+	} finally { await w.done(); }
+});
+
+test('listing a machine\'s chats also copies their whole transcripts here, in the background, for search (issue #31)', async () => {
+	const w = await world();
+	try {
+		const cwd = WIN ? 'C:\\Users\\lab\\proj' : '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')), file = path.join(folder, `${SID}.jsonl`);
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(file, userLine('u1', null, 'find the zebra', cwd) + botLine('a1', 'u1', 'x'.repeat(200 << 10), cwd) + botLine('a2', 'a1', 'the end', cwd));
+		await w.chat.paired.rows('personal'); await w.m.copies.warming;
+		const copy = await w.m.searchFile(SID);
+		assert.ok(copy && !copy.startsWith(w.claudeDir), 'a copy in build\'s cache'); assert.deepEqual(await fsp.readFile(copy), await fsp.readFile(file));
+		const listed = await w.chat.paired.rows('personal'), { ChatManager } = await import('../lib/chat.mjs');
+		const rows = await ChatManager.prototype.searchRows.call({ list: async () => listed.map((r) => ({ id: r.sessionId, machine: r.machine })), pathFor: () => null, paired: w.chat.paired }, false);
+		assert.equal(rows.find((r) => r.id === SID)?.file, copy, 'search reads the copy');
 	} finally { await w.done(); }
 });
 
