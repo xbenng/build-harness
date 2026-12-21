@@ -8,7 +8,7 @@ import { NEW_MS } from '../lib/tunnel-desk.mjs';
 // terminal says so and waits for Enter, so a lost connection (exit 255) is not a tab that silently vanishes.
 const TUNNEL_SHELL = 'tunnel="$1"; "$tunnel" shell "$2"; c=$?; printf \'\\n[%s: the tunnel shell ended (exit %s). Press Enter to close this terminal.]\' "$3" "$c"; read _';
 
-export function termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_NAME, tunnel = null, desktops = null }) {
+export function termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_NAME, tunnel = null, desktops = null, remotes = () => null }) {
 	const where = { name: TERM_NAME };
 	return [
 		['GET', '/api/term', async ({ res }) => json(res, 200, { ok: await terms.available(), terms: await terms.list() })],
@@ -17,10 +17,17 @@ export function termRoutes({ terms, chat, ACCOUNTS, UUID, RESTRICT, HOME, TERM_N
 			let cwd = typeof b.cwd === 'string' ? b.cwd : null, account = typeof b.account === 'string' && ACCOUNTS.some((a) => a.name === b.account) ? b.account : null;
 			let far = null; // a chat on another machine: its shell is there, never here (lib/remote-term.mjs)
 			if (UUID.test(b.session || '')) { const v = await chat.view(b.session).catch(() => null); if (v) { cwd = v.cwd; account = v.account; if (v.machine && v.machine !== 'local') far = chat.machineOf(v); } }
+			// a machine picked for a new terminal ({ machine: id }): its home folder, or `cwd` when that is a full path there
+			else if (b.machine != null && b.machine !== 'local') {
+				far = remotes()?.get(String(b.machine)) || null; if (!far) throw new HttpError(404, `no machine ${String(b.machine).slice(0, 60)}`);
+				if (!far.online) throw new HttpError(409, `${far.label} is offline.`);
+				if (/^win/.test(far.platform || '')) throw new HttpError(409, `A terminal on a Windows machine is not available yet (${far.label}).`);
+				cwd = cwd && cwd.startsWith('/') ? cwd : '~';
+			}
 			if (far) {
 				if (!far.termCommand) throw new HttpError(409, far.online === false ? 'That chat\'s machine is not paired with build any more.' : 'No terminal for that machine.');
 				const command = await far.termCommand(cwd, { cols: Number(b.cols) || 100, rows: Number(b.rows) || 30 });
-				const name = await terms.create({ cwd: RESTRICT || HOME, account, label: `${far.label}: ${cwd}`, cols: Number(b.cols) || 100, rows: Number(b.rows) || 30, command, env: {} });
+				const name = await terms.create({ cwd: RESTRICT || HOME, account, label: cwd === '~' ? far.label : `${far.label}: ${cwd}`, machine: far.id, cols: Number(b.cols) || 100, rows: Number(b.rows) || 30, command, env: {} });
 				return json(res, 201, { name, terms: await terms.list() });
 			}
 			if (cwd) cwd = path.resolve(cwd.replace(/^~(?=\/|$)/, HOME));

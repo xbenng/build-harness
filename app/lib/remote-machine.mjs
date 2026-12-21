@@ -272,6 +272,7 @@ export class RemoteMachine {
 	}
 	get online() { return this.machines.online.has(this.id); }
 	get label() { return this.machines.get(this.id)?.name || this.id; }
+	get platform() { return this.machines.get(this.id)?.platform || ''; }
 	async mux() {
 		try { return await this.machines.connect(this.id); }
 		catch (e) { throw fail(e.status === 404 ? 409 : 503, `${this.label} is not reachable right now (${e.message}). Start build-agent there, or check its network.`, 'EMACHINEOFFLINE'); }
