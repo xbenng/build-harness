@@ -14,6 +14,8 @@
 //   type = "claude"  a real build chat: a new chat in cwd on the job's account and model, sent the prompt. Its reply,
 //                    turns and cost are the run's record, and the chat stays in the sidebar (you can read or answer it).
 //                    A question card waits for you like any chat; timeout interrupts the turn.
+//                    machine = "<name or id>": the chat runs on that paired machine, in a folder of its own. Due while it is offline, the
+//                    run waits (JOBS_STATE/_waiting.json) and starts once when it is back, however many times were missed.
 // Schedules: lib/calendar.mjs (systemd OnCalendar subset or cron), one or a list. Missing schedule = manual only.
 // Pushes: notify = "failure" (default) | "always" | "never", through the server's notification router.
 // Defaults are cjob's (DEFAULTS below, 2026-12-01: Ben, "bring parity to defaults"), so one job.toml means the same thing
@@ -26,6 +28,7 @@ import path from 'node:path';
 import { parse as parseSchedule, next as nextFire, upcoming as calUpcoming } from './calendar.mjs';
 import { NAS_PROBE, JOBS_READ_TIMEOUT_MS, JOBS_RELOAD_MS, JOBS_RUNNER_DEFAULT } from './config.mjs';
 import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastOk, pushArgs, bounded } from './job-exec.mjs';
+import { folderThere } from './machine-projects.mjs';
 export { parseDuration };
 
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
@@ -54,7 +57,8 @@ export const DEFAULTS = Object.freeze({
 	session: null, if_busy: 'queue', if_asking: 'send', if_gone: 'new',
 	runner: JOBS_RUNNER_DEFAULT, // (lib/config.mjs; "cjob" unless set) who owns the job's clock (G14): "cjob" = cjob's timer, "build" = build-job's timer (JOBS_CLOCK=systemd); a job never has both
 });
-const EXTRA_KEYS = ['account', 'effort'];
+const EXTRA_KEYS = ['account', 'effort', 'machine'];
+const isHere = (m) => m == null || String(m).trim().toLowerCase() === 'local';
 const PERMISSION_MODES = ['default', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto'];
 
 // the same rules cjob applies, plus `account` (a build profile name) for claude jobs
@@ -80,6 +84,11 @@ export function checkJob(name, raw, { accounts = [] } = {}) {
 	const scheds = j.schedule == null ? [] : Array.isArray(j.schedule) ? j.schedule : [j.schedule];
 	for (const s of scheds) { if (typeof s !== 'string') throw new Error(`${name}: schedule must be a string or a list of strings`); try { parseSchedule(s); } catch (e) { throw new Error(`${name}: schedule "${s}": ${e.message}`); } }
 	if (j.account != null && accounts.length && !accounts.includes(j.account)) throw new Error(`${name}: unknown account "${j.account}" (have: ${accounts.join(', ')})`);
+	if (j.machine != null) {
+		if (typeof j.machine !== 'string' || !j.machine.trim()) throw new Error(`${name}: machine must be a paired machine's name or id`);
+		if (j.type !== 'claude') throw new Error(`${name}: machine works for claude jobs only; a command runs on build's own computer`);
+		if (!isHere(j.machine) && !/^(~|\/|[A-Za-z]:[\\/])/.test(j.cwd)) throw new Error(`${name}: with machine, cwd must be a full path on that machine, or start with ~`);
+	}
 	if (j.model != null && typeof j.model !== 'string') throw new Error(`${name}: model must be a string`);
 	return { ...j, schedule: scheds.length === 1 ? scheds[0] : scheds.length ? scheds : undefined };
 }
@@ -107,13 +116,14 @@ export class BuiltinJobs {
 		this.gen = 0; this.jw = new Map(); // gen: bumped by a Save and by an abandoned read; a reload from an older generation applies nothing
 		Object.assign(this, { makeDir, dir, state, chat, push, link, accounts, accountDirs, home, projects, onChange, now, tickMs, units, nasProbe, readTimeoutMs, reloadMs });
 		this.rd = { readdir: reader.readdir || fs.readdir, stat: reader.stat || fs.stat }; // injectable so a test can stall the share
-		this.backend = 'builtin';
+		this.backend = 'builtin'; this.bootAt = now();
 		this.jobs = new Map(); // name -> { job, error, toml, mtime }
 		this.running = new Map(); // name -> { id, start, kill(), log }
+		this.waiting = new Map(); // name -> { since, missed }: due while its machine was offline (hold)
 		this.inflight = new Set(); // runs started by the clock or a tap, not awaited by their caller (settle() waits for them)
 		// the jobs folder: made only where its parent exists (DATA_DIR/jobs), never mkdir -p into an absent share's mount path
 		// (a folder named in JOBS_DIR is the user's: never created, so a share that is not mounted cannot grow a local empty one under its mount point)
-		this.loaded = (async () => { if (makeDir) await fs.mkdir(dir).catch(() => {}); await fs.mkdir(state, { recursive: true }); await this.load(); })();
+		this.loaded = (async () => { if (makeDir) await fs.mkdir(dir).catch(() => {}); await fs.mkdir(state, { recursive: true }); for (const [n, w] of Object.entries((await readJson(path.join(state, '_waiting.json'))) || {})) this.waiting.set(n, w); await this.load(); })();
 		if (units) this.loaded.then(() => { this.watch(); return this.syncUnits(); }).catch((e) => console.error('[jobs]', e.message));
 		if (autostart) this.loaded.then(() => { this.watch(); return this.catchUp(); }).catch((e) => console.error('[jobs]', e.message)).finally(() => this.loop());
 	}
@@ -219,6 +229,7 @@ export class BuiltinJobs {
 	// checkJob + the account check as an entry: a claude job whose account resolves to no profile is shown as an error, its checked job kept in `pending`
 	evalJob(name, raw) {
 		let job; try { job = checkJob(name, raw, { accounts: this.accounts }); } catch (x) { return { job: null, error: x.message }; }
+		if (this.units && !isHere(job.machine)) return { job: null, error: `${name}: machine needs build's own clock (JOBS_CLOCK=systemd starts jobs outside build)` };
 		if (job.type === 'claude') try { this.accountOf(job); } catch (x) { return { job: null, error: x.message, pending: job }; }
 		return { job, error: null };
 	}
@@ -275,13 +286,14 @@ export class BuiltinJobs {
 	async tick() {
 		await this.loaded; this.refresh(this.reloadMs); // the schedule check below is in memory; the folder is re-read at most every reloadMs (the watcher drives it in between)
 		const now = this.now(), s = await this.schedState();
-		const from = s.tick ?? now - this.tickMs;
+		const from = s.tick ?? now - this.tickMs, fired = new Set();
 		for (const [name, { job }] of this.jobs) {
 			if (!job || !job.enabled || (await this.paused(name)) || !this.scheds(job).length) continue;
 			const after = Math.max(from, s.last[name] || 0);
 			const due = this.nextOf(job, after);
-			if (due != null && due <= now) { s.last[name] = due; if (!this.running.has(name)) this.launch(name, 'timer'); }
+			if (due != null && due <= now) { s.last[name] = due; fired.add(name); if (!this.running.has(name)) this.launch(name, 'timer'); }
 		}
+		await this.late(fired);
 		s.tick = now; await this.saveSched(s);
 	}
 
@@ -297,6 +309,40 @@ export class BuiltinJobs {
 		s.tick = now; await this.saveSched(s);
 	}
 
+	/* ----- jobs on a paired machine (machine = "...") ----- */
+	// { id, name, online } of the job's machine; null = build's own computer. By exact name or id only: a job must never land on another
+	// machine because its own was removed and a similar name is left
+	machineOf(job) {
+		if (isHere(job?.machine)) return null;
+		const s = job.machine.trim().toLowerCase(), ms = this.chat?.machineProjects?.machines() || [];
+		const m = ms.find((x) => x.id.toLowerCase() === s) || ms.find((x) => x.name.toLowerCase() === s);
+		if (!m) throw fail(422, `No paired machine is named "${job.machine}"${ms.length ? ` (have: ${ms.map((x) => x.name).join(', ')})` : ''}`);
+		return m;
+	}
+	// the machine when it is offline. An unknown one is not away: the run fails and says so, except in the first minutes, when the list may not be read yet
+	away(job) {
+		if (!isHere(job?.machine) && !this.chat?.machineProjects?.machines().length && this.now() - this.bootAt < 120_000) return { name: job.machine, online: false };
+		try { const m = this.machineOf(job); return m && !m.online ? m : null; } catch { return null; }
+	}
+	saveWaiting() { const f = path.join(this.state, '_waiting.json'), text = JSON.stringify(Object.fromEntries(this.waiting)); return (this.waitSave = (this.waitSave || Promise.resolve()).then(async () => { await fs.writeFile(f + '.tmp', text); await fs.rename(f + '.tmp', f); }).catch((e) => console.error('[jobs] waiting', e.message))); }
+	unwait(name) { return this.waiting.delete(name) ? this.saveWaiting().then(() => this.onChange()) : null; }
+	// due, but its machine is offline: remembered as one start, or skipped as persistent = false asks for any missed time
+	async hold(name, job, m) {
+		if (!job.persistent) { console.log(`[jobs] ${name}: ${m.name} is offline; skipping`); return { ok: true, skipped: `${m.name} is offline` }; }
+		const w = this.waiting.get(name); this.waiting.set(name, { since: w?.since || this.now(), missed: (w?.missed || 0) + 1 });
+		await this.saveWaiting(); this.onChange();
+		return { ok: true, waiting: m.name };
+	}
+	// every tick: the held jobs whose machine is back start, once each. One that was paused, disabled or moved to this computer is let go
+	async late(fired) {
+		for (const name of [...this.waiting.keys()]) {
+			const ent = this.jobs.get(name), job = ent?.job;
+			if (ent && !job) continue; // its job.toml has errors for now
+			if (!job || !job.enabled || isHere(job.machine) || (await this.paused(name))) { await this.unwait(name); continue; }
+			if (!fired.has(name) && !this.running.has(name) && !this.away(job)) this.launch(name, 'late');
+		}
+	}
+
 	/* ----- runs ----- */
 	cwdOf(job) { return cwdOf(job, this.home, this.projects); }
 
@@ -306,7 +352,9 @@ export class BuiltinJobs {
 		if (!ent) throw fail(404, 'no such job');
 		if (!ent.job) throw fail(422, ent.error || 'this job.toml has errors');
 		if (this.running.has(name)) throw fail(409, 'already running');
-		const job = ent.job;
+		const job = ent.job, off = this.away(job);
+		if (off && trigger === 'manual') throw fail(409, `${off.name} is offline: this job runs there. Try again when it is back.`);
+		if (off) return this.hold(name, job, off);
 		// hold the slot before anything awaits (the NAS probe can take seconds), so a tick and a tap can't both start it
 		this.running.set(name, { id: null, start: this.now(), trigger, log: null, kill: () => {}, stopped: false });
 		// as cjob: NAS down -> a scheduled run is skipped quietly, no record and no push (the probe is on local disk and is
@@ -319,10 +367,13 @@ export class BuiltinJobs {
 		try { await fs.mkdir(dir, { recursive: true }); logPath = path.join(dir, `${id}.log`); log = createWriteStream(logPath, { flags: 'a' }); }
 		catch (e) { this.running.delete(name); throw e; }
 		const run = { id, start, trigger, log: logPath, kill: () => {}, stopped: false };
-		this.running.set(name, run); this.onChange();
+		this.running.set(name, run); await this.unwait(name); this.onChange();
 		let rec;
 		try { rec = !nas ? (log.write('[build] NAS unreachable (the NAS_PROBE command failed); skipped\n'), { ok: true, rc: 0, summary: 'skipped: NAS unreachable', skipped: true }) : job.type === 'claude' ? await this.runClaude(name, job, run, log) : await this.runCmd(name, job, run, log); }
-		catch (e) { log.write(`\n[build] ${e.message}\n`); rec = { ok: false, rc: -1, summary: e.message }; }
+		catch (e) {
+			const gone = !run.chat && trigger !== 'manual' && this.away(job); // its machine left between the check and the start: nothing ran, so it waits
+			if (gone) { log.end(); await fs.rm(logPath, { force: true }); this.running.delete(name); return this.hold(name, job, gone); }
+			log.write(`\n[build] ${e.message}\n`); rec = { ok: false, rc: -1, summary: e.message }; }
 		const prevOk = await lastOk(dir);
 		const out = await finishRun({ dir, id, logPath, log, trigger, start, end: this.now(), rec });
 		this.running.delete(name);
@@ -342,12 +393,14 @@ export class BuiltinJobs {
 	// a claude job is a build chat: created, named, sent the prompt; done when its turn's result arrives
 	async runClaude(name, job, run, log) {
 		if (!this.chat) throw new Error('claude jobs need the chat manager');
-		const cwd = this.cwdOf(job), account = this.accountOf(job);
-		if (!(await exists(cwd))) throw new Error(`cwd ${cwd} does not exist`);
-		const v = await this.chat.create({ cwd, account });
+		const account = this.accountOf(job), at = this.machineOf(job), m = at && this.chat.paired?.get(at.id);
+		if (at && !m) throw new Error(`${at.name} cannot be reached`);
+		const cwd = m ? await folderThere(this.chat, m, job.cwd) : this.cwdOf(job);
+		if (!m && !(await exists(cwd))) throw new Error(`cwd ${cwd} does not exist`);
+		const v = await this.chat.create({ cwd, account, ...(m ? { machine: m.id } : {}) }); run.chat = v.id;
 		const when = new Date(run.start).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 		this.chat.store.upsertSession(v.id, { title: clip(`${job.description || name} · ${when}`, 80), titleByUser: true, origin: 'job', job: name, mode: job.permission_mode, ...(job.model ? { model: job.model } : {}), ...(job.effort ? { effort: job.effort } : {}) });
-		log.write(`[build] chat ${v.id} (${this.link(v.id)}), account ${account}${job.model ? `, model ${job.model}` : ''}, ${job.permission_mode}, in ${cwd}\n`);
+		log.write(`[build] chat ${v.id} (${this.link(v.id)}), account ${account}${job.model ? `, model ${job.model}` : ''}, ${job.permission_mode}, in ${cwd}${at ? ` on ${at.name}` : ''}\n`);
 		const unapplied = [job.max_turns != null && `max_turns = ${job.max_turns}`, job.allowed_tools.length && `allowed_tools (${job.allowed_tools.length})`].filter(Boolean);
 		if (unapplied.length) log.write(`[build] not applied to a chat run yet: ${unapplied.join(', ')}\n`);
 		log.write('\n');
@@ -396,7 +449,7 @@ export class BuiltinJobs {
 		const ent = this.jobs.get(name) || {}, job = ent.job;
 		const runs = await this.runs(name, hist);
 		const last = runs[0] || null, cur = this.running.get(name), paused = await this.paused(name);
-		const status = !job ? 'unsynced' : cur ? 'running' : paused ? 'paused' : job.enabled === false ? 'disabled' : !last ? 'new' : last.ok ? 'ok' : 'failed';
+		const status = !job ? 'unsynced' : cur ? 'running' : paused ? 'paused' : job.enabled === false ? 'disabled' : this.waiting.has(name) ? 'waiting' : !last ? 'new' : last.ok ? 'ok' : 'failed';
 		const scheds = this.scheds(job);
 		const fails = (() => { let n = 0; for (const r of runs) { if (r.ok) break; n++; } return n; })();
 		return {
@@ -404,6 +457,7 @@ export class BuiltinJobs {
 			type: job?.type || '?', description: job?.description || '', schedule: scheds, manual: Boolean(job) && !scheds.length,
 			model: job?.type === 'claude' ? job.model || null : null, cwd: job?.cwd || null, notify: job?.notify || null, timeout: job?.timeout || null,
 			account: job?.type === 'claude' ? (() => { try { return this.accountOf(job); } catch { return null; } })() : null,
+			...(job && !isHere(job.machine) ? { machine: (() => { try { const m = this.machineOf(job); return { id: m.id, name: m.name, online: m.online }; } catch { return { name: job.machine, missing: true }; } })(), waiting: this.waiting.get(name) || null } : {}),
 			next: job && job.enabled && !paused && scheds.length ? (() => { const t = this.nextOf(job); return t ? Math.round(t / 1000) : null; })() : null,
 			last, fails, history: runs.map((r) => ({ ok: r.ok, rc: r.rc, at: r.start, dur: r.duration, cost: r.cost })).reverse(),
 			current: cur ? { id: cur.id, start: cur.start, log: cur.log } : null,
@@ -415,7 +469,8 @@ export class BuiltinJobs {
 		const names = await this.names();
 		const jobs = await Promise.all(names.map((n) => this.one(n)));
 		const spent = jobs.reduce((s, j) => s + j.history.filter((h) => h.at > this.now() - 7 * 864e5).reduce((a, h) => a + (h.cost || 0), 0), 0);
-		return { jobs, now: this.now(), dir: this.dir, dry: false, backend: 'builtin', help: HELP(this.dir), week: { cost: Math.round(spent * 100) / 100 } };
+		const ms = this.units ? [] : this.chat?.machineProjects?.machines() || []; // where a claude job can run, for the page's picker
+		return { jobs, ...(ms.length ? { machines: ms.map((m) => ({ id: m.id, name: m.name, online: m.online })) } : {}), now: this.now(), dir: this.dir, dry: false, backend: 'builtin', help: HELP(this.dir), week: { cost: Math.round(spent * 100) / 100 } };
 	}
 
 	async detail(name) {
@@ -448,9 +503,9 @@ export class BuiltinJobs {
 		if (!known && action !== 'save') throw fail(404, 'no such job');
 		if (action === 'run' && this.units) { const ent = this.jobs.get(name); if (!ent.job) throw fail(422, ent.error || 'this job.toml has errors'); if (ent.job.runner !== 'build') throw fail(409, 'this job belongs to cjob (runner = "cjob"); its timer is not build\'s'); await this.units.run(name).catch((e) => { throw fail(e.status || 502, e.message); }); }
 		else if (action === 'stop' && this.units) await this.units.stop(name).catch((e) => { throw fail(e.status || 502, e.message); });
-		else if (action === 'run') { if (this.running.has(name)) throw fail(409, 'already running'); const ent = this.jobs.get(name); if (!ent.job) throw fail(422, ent.error || 'this job.toml has errors'); this.launch(name, 'manual'); }
+		else if (action === 'run') { if (this.running.has(name)) throw fail(409, 'already running'); const ent = this.jobs.get(name); if (!ent.job) throw fail(422, ent.error || 'this job.toml has errors'); const off = this.away(ent.job); if (off) throw fail(409, `${off.name} is offline: this job runs there. Try again when it is back.`); this.launch(name, 'manual'); }
 		else if (action === 'stop') { const r = this.running.get(name); if (!r) throw fail(409, 'not running'); r.kill(); }
-		else if (action === 'pause') { await fs.mkdir(path.join(this.state, name), { recursive: true }); await fs.writeFile(path.join(this.state, name, 'paused'), ''); void this.syncUnits(name); }
+		else if (action === 'pause') { await fs.mkdir(path.join(this.state, name), { recursive: true }); await fs.writeFile(path.join(this.state, name, 'paused'), ''); await this.unwait(name); void this.syncUnits(name); }
 		else if (action === 'resume') { await fs.rm(path.join(this.state, name, 'paused'), { force: true }); void this.syncUnits(name); }
 		else if (action === 'save') return this.save(name, b.toml, { create: !known });
 		else throw fail(400, 'unknown action');
@@ -487,7 +542,7 @@ export class BuiltinJobs {
 		try { this.check(name); } catch (e) { return { ok: false, error: e.message }; }
 		const r = await parseToml(String(toml || ''));
 		if (!r.ok) return { ok: false, error: r.error };
-		try { return { ok: true, job: this.checkFull(name, r.data) }; } catch (e) { return { ok: false, error: e.message }; }
+		try { const job = this.checkFull(name, r.data); if (this.chat?.machineProjects) this.machineOf(job); return { ok: true, job }; } catch (e) { return { ok: false, error: e.message }; }
 	}
 }
 
@@ -496,4 +551,4 @@ const runOut = (id, r) => ({ id, ok: Boolean(r.ok), rc: r.rc, trigger: r.trigger
 // the next few times each schedule fires (the page's preview), like lib/jobs.mjs's systemd-analyze version
 export async function upcoming(scheds, n = 3) { return (scheds || []).slice(0, 6).map((s) => calUpcoming(s, n)); }
 
-export const HELP = (dir) => `Jobs are run by build itself: one folder per job under ${dir} with a job.toml (type = "cmd" runs a shell command; type = "claude" starts a build chat with the prompt). Schedules: systemd calendar ("daily", "Mon..Fri 08:00", "*:0/15", "Sat 10:00 Europe/London") or cron ("0 8 * * 1-5"); a list is allowed; none = manual only. Other keys (defaults as in cjob): description, cwd ("~"), timeout ("15min"), notify ("failure" | "always" | "never"), enabled (true), persistent (true: run once after build was down at the time), needs_nas (true: skip quietly while the NAS_PROBE command fails), env, and for claude jobs model ("sonnet"), permission_mode ("bypassPermissions"), effort and account. Unknown keys are refused. Edits are picked up as soon as the file is saved.`;
+export const HELP = (dir) => `Jobs are run by build itself: one folder per job under ${dir} with a job.toml (type = "cmd" runs a shell command; type = "claude" starts a build chat with the prompt). Schedules: systemd calendar ("daily", "Mon..Fri 08:00", "*:0/15", "Sat 10:00 Europe/London") or cron ("0 8 * * 1-5"); a list is allowed; none = manual only. Other keys (defaults as in cjob): description, cwd ("~"), timeout ("15min"), notify ("failure" | "always" | "never"), enabled (true), persistent (true: run once after build was down at the time), needs_nas (true: skip quietly while the NAS_PROBE command fails), env, and for claude jobs model ("sonnet"), permission_mode ("bypassPermissions"), effort, account and machine (a paired machine's name: the chat runs there, cwd is a path there; due while it is offline, it starts once when it is back). Unknown keys are refused. Edits are picked up as soon as the file is saved.`;

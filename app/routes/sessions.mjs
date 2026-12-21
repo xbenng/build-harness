@@ -17,17 +17,13 @@ import { askBtw } from '../lib/btw.mjs';
 import { askChat } from '../lib/askchat.mjs';
 import { setCompact, compactNow } from '../lib/compaction.mjs';
 import { readTail, taskSummary } from '../lib/task-summary.mjs';
+import { folderThere } from '../lib/machine-projects.mjs';
 
 // a new chat on a paired machine (docs/dev/remote-machines.md): the folder is that machine's own path, and it must exist there
 async function createRemote(chat, b, res) {
 	const m = chat.paired?.get(String(b.machine));
 	if (!m) throw new HttpError(404, 'no such machine');
-	let cwd = String(b.cwd ?? '').trim();
-	const home = !cwd || cwd === '~' || /^~[\\/]/.test(cwd) ? await chat.machineProjects?.home(m.id) : null; // no folder: its home; ~/x: in its home
-	if (!cwd) cwd = home || '';
-	else if (home && cwd.startsWith('~')) cwd = home + cwd.slice(1);
-	if (!cwd) throw new HttpError(409, `${m.label} is offline, and build does not know its home folder yet: give a full path`);
-	try { await m.checkCwd(cwd); } catch (e) { throw new HttpError(e.status || 503, e.message); }
+	let cwd; try { cwd = await folderThere(chat, m, b.cwd); } catch (e) { throw new HttpError(e.status || 503, e.message); }
 	const v = await chat.create({ cwd, account: b.account || DEFAULT_ACCOUNT, machine: m.id });
 	return json(res, 201, { id: v.id, status: v.status(), machine: m.id });
 }
