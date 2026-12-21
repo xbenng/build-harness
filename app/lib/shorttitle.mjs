@@ -73,19 +73,8 @@ export function queuedRename(mgr, v, { stale, write, done }) {
 // `on` is the AUTO_RETITLE switch (lib/config.mjs autoRetitle()). The first turn names the chat; later turns only count, and at a
 // checkpoint the title is checked against the whole chat and kept unless the topic changed.
 export function retitleOnce(mgr, v, { on = autoRetitle(), ask, name = nameChat, envFor, home = '', fileOf = transcriptPath } = {}) {
-	try {
-		if (!on) return null;
-		const meta = mgr.store.session(v.id);
-		const first = eligible(meta, v);
-		let keep = false, n = 0, due = false;
-		if (!first) {
-			if (!recheckable(meta, v)) return null;
-			n = (meta.nameTurns || 1) + 1; due = n >= (meta.nameNext || CHECK_FIRST);
-			if (!due) { mgr.store.upsertSession(v.id, { nameTurns: n }); return null; }
-			keep = Boolean(meta.titleAuto); // a failed first naming (nameRetry) is named afresh, not checked
-		}
-		const file = fileOf(v.id, v.cwd, v.account);
-		if (!file) return null; // no transcript yet: nothing counted or marked, the next turn tries again
+	let meta, first, keep = false, n = 0;
+	const nameFrom = (file) => {
 		// set before the call, so a second turn ending meanwhile starts nothing
 		mgr.store.upsertSession(v.id, first ? { autoNamed: true, nameTurns: 1, nameNext: CHECK_FIRST } : { nameTurns: n, nameNext: nextCheck(n) });
 		const stale = staleCheck(mgr, v, file), project = folderOf(v.cwd, home);
@@ -103,6 +92,21 @@ export function retitleOnce(mgr, v, { on = autoRetitle(), ask, name = nameChat, 
 			if (!keep && !mgr.store.session(v.id)?.titleAuto) mgr.store.upsertSession(v.id, { nameRetry: true }); // the first naming failed: its next checkpoint tries again
 			return null;
 		});
+	};
+	try {
+		if (!on) return null;
+		meta = mgr.store.session(v.id);
+		first = eligible(meta, v);
+		if (!first) {
+			if (!recheckable(meta, v)) return null;
+			n = (meta.nameTurns || 1) + 1;
+			if (n < (meta.nameNext || CHECK_FIRST)) { mgr.store.upsertSession(v.id, { nameTurns: n }); return null; }
+			keep = Boolean(meta.titleAuto); // a failed first naming (nameRetry) is named afresh, not checked
+		}
+		const found = fileOf(v.id, v.cwd, v.account); // a chat on a paired machine: a promise of build's copy (lib/transcript-file.mjs)
+		if (!found) return null; // no transcript yet: nothing counted or marked, the next turn tries again
+		if (typeof found.then === 'function') return found.then((f) => (f ? nameFrom(f) : null), () => null);
+		return nameFrom(found);
 	} catch (e) { console.error('[retitle]', v.id.slice(0, 8), e?.message || e); return null; }
 }
 // the chat's folder name for the naming prompt ('' for the home folder)
