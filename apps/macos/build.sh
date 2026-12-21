@@ -24,6 +24,7 @@ fail() { say "BUILD FAILED: $*"; exit 1; }
 if [ "$MODE" = check ]; then
 	swiftc -o /tmp/build-mac-serveraddr Sources/ServerAddress.swift Tests/ServerAddressCheck/main.swift && /tmp/build-mac-serveraddr
 	swiftc -o /tmp/build-mac-keys Sources/LinkPolicy.swift Tests/LinkPolicyCheck/main.swift && /tmp/build-mac-keys
+	swiftc -o /tmp/build-mac-panelplace Sources/PanelPlace.swift Tests/PanelPlaceCheck/main.swift && /tmp/build-mac-panelplace
 	say "CHECK DONE"; exit 0
 fi
 

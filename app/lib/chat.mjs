@@ -490,7 +490,7 @@ export class Live {
 					v.emit({ t: 'note', text: `"${wanted}" mode is not available with this model. Back to ${back === 'bypassPermissions' ? 'running freely with the danger list' : back}.` });
 					this.q.setPermissionMode(back).then(() => { this.mode = back; this.mgr.store.upsertSession(v.id, { mode: back }); v.pushStatus(); }).catch(() => {});
 				}
-				this.model = m.model; this.mode = m.permissionMode; this.commands = m.slash_commands || [];
+				this.model = m.model; this.mode = m.permissionMode; this.commands = m.slash_commands || []; if (this.commands.length && JSON.stringify(this.commands) !== JSON.stringify(this.mgr.store.data.commands)) { this.mgr.store.data.commands = this.commands; this.mgr.store.saveSoon(); } // kept for a chat with no process yet (/api/models)
 				if (this.mode !== 'plan') this.lastNonPlan = this.mode;
 				v.emit({ t: 'init', model: m.model, mode: m.permissionMode, cwd: m.cwd, commands: this.commands, version: m.claude_code_version });
 				// Tools & connectors (lib/tools.mjs): what this chat's MCP servers and connectors really did, once, after they had time to connect

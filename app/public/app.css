@@ -3510,6 +3510,7 @@ html.mac-app:not(.mac-fullscreen) #drawer { padding-top: var(--mac-bar); }
 @media (max-width: 899px) { html.mac-app:not(.mac-fullscreen) #top, html.mac-app:not(.mac-fullscreen) .bd-top { padding-left: var(--mac-lights); } }
 @media (min-width: 900px) { html.mac-app:not(.mac-fullscreen) #app.side-hidden #top, html.mac-app:not(.mac-fullscreen) #app.side-hidden .bd-top { padding-left: var(--mac-lights); } }
 html.mac-app.popout:not(.mac-fullscreen) #top, html.mac-app.popout:not(.mac-fullscreen) .bd-top { padding-left: var(--mac-lights); }
+html.mac-app.standalone:not(.mac-fullscreen) .view-head { padding-left: var(--mac-lights); } /* a file popped out on its own (/#/view): its header is the title bar; room for the lights, same height (Ben, 2026-12-21); a narrow window's sticky first button (left: -8px) sticks inside this padding, so after the lights too */
 /* Remote machines (docs/dev/remote-machines.md): the tag on a chat that runs on another computer, and Settings → Machines */
 .tag.machtag { border-style: solid; color: var(--fg); }
 .tag.machtag.off { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }

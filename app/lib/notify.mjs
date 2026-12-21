@@ -34,6 +34,8 @@ export const COVER_MS = 120_000;
 export const ACTIVE_MS = 120_000; // a page used this recently gets a toast instead of a push
 export const EXPLICIT_MAX = 5, EXPLICIT_MS = 60_000; // explicit sends per chat per minute (the notify tool, the test)
 export const PRESENCE_MS = 75_000; // a page that has not reported for this long is gone (it reports every 45 s while visible)
+export const GONE_GAP_MS = 5_000; // a dismissal echo (the same chat dismissed again this soon, with nothing new shown) is not sent twice
+export const OUT_MS = 24 * 3600_000; // a chat's notification older than this is not cleared by looking at the chat (it was likely swiped away unseen by build)
 export const ESCALATE_MS = 180_000; // a "needs you" or failure shown only as a toast becomes a push if still unseen this much later
 const clip = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -72,8 +74,8 @@ export class Notifier {
 	/* store: the session store (session(id) -> meta); state(id) -> { state, asks } | null; title(id) -> { project, title };
 	   webpush(msg, { skip }) -> number of devices reached (lib/push.mjs: Web Push, APNs, UnifiedPush);
 	   feed.send(ev): the global feed (lib/feed.mjs); excluded(id) -> never notify for this chat (the concierge); askCount() -> chats waiting on him */
-	constructor({ file, store, state, title, webpush, feed, appInUse = () => false, appFailed = () => false, excluded = () => false, askCount = () => 0, now = () => Date.now(), hold = HOLD } = {}) {
-		Object.assign(this, { file, store, stateOf: state, titleOf: title, webpushSend: webpush, feed, appInUse, appFailed, excluded, askCount, now, hold });
+	constructor({ file, store, state, title, webpush, feed, appClear = null, appInUse = () => false, appFailed = () => false, excluded = () => false, askCount = () => 0, now = () => Date.now(), hold = HOLD } = {}) {
+		Object.assign(this, { file, store, stateOf: state, titleOf: title, webpushSend: webpush, feed, appClear, appInUse, appFailed, excluded, askCount, now, hold });
 		this.settings = { level: 'asks', quiet: null };
 		if (file) try { const d = JSON.parse(readFileSync(file, 'utf8')); this.settings = cleanSettings({ ...this.settings, ...d }); } catch {}
 		this.queue = new Map(); // sid -> waiting event
@@ -84,6 +86,8 @@ export class Notifier {
 		this.capped = false; // the "more in build" push went out; quiet until a page is seen
 		this.covered = new Map(); // sid -> until when a board/external push stands for this chat's own events
 		this.log = []; // the last few decisions, for /api/push/state and tests
+		this.outstanding = new Map(); // sid -> { at, app } a toast or push went out for this chat and nobody has dismissed it yet (dismiss below)
+		this.goneAt = new Map(); // sid -> when its last "notice-gone" went out (a second dismissal within GONE_GAP_MS is not sent again)
 	}
 
 	/* ----- settings ----- */
@@ -115,6 +119,7 @@ export class Notifier {
 		if (visible === false) return;
 		this.pages.set(tab, { visible: true, chat: typeof chat === 'string' && chat ? chat.slice(0, 80) : null, at: t, activeAt: active ? t : was?.activeAt || 0, device: String(device || was?.device || '').slice(0, 40) || null });
 		if (active) this.capped = false; // he is using a page: the cap's silence ends (an idle window's keepalive does not count)
+		if (active && this.pages.get(tab).chat) this.dismiss(this.pages.get(tab).chat, 'seen'); // he is using a page on that chat: its notifications elsewhere go
 		if (this.pages.size > 50) this.pages.delete(this.pages.keys().next().value);
 	}
 	livePages() { const t = this.now(); for (const [k, p] of this.pages) if (t - p.at > PRESENCE_MS) this.pages.delete(k); return [...this.pages.values()]; }
@@ -123,6 +128,35 @@ export class Notifier {
 	active() { const t = this.now(); return this.livePages().some((p) => t - p.activeAt < ACTIVE_MS); }
 	// what each open page is doing now (the decision log and GET /api/push/state): device, chat, seconds since input, counts as in use
 	pagesNow() { const t = this.now(); return this.livePages().map((p) => ({ device: p.device || 'a page', chat: p.chat, idleS: p.activeAt ? Math.round((t - p.activeAt) / 1000) : null, inUse: t - p.activeAt < ACTIVE_MS })); }
+
+	/* ----- dismissed in one place, gone everywhere (Ben, 2026-12-21, task board: "Dismissing a notification should dismiss it everywhere
+	   else"). A chat's toast or push is noted as out (shown); dismissing it anywhere (a toast's ✕, swipe or tap on any page: POST
+	   /api/push/dismiss; a browser's system notification swiped away: sw.js notificationclose; using a page on that chat: presence) sends
+	   {t:'notice-gone', sid} to every open page (its toast goes, and that device's system notifications for the chat close: js/notices.js)
+	   and, when a push went out, a quiet background push to the native apps (appClear: { clear: { sid } }) so they can take theirs off the
+	   lock screen. A dismissal by hand also cancels the toast's escalation to a push. Web Push cannot remove a notification on a device
+	   with no page open (every push must show one), so a browser that is closed keeps its copy until it is opened. ----- */
+	// hand: only a dismissal by hand clears it (an explicit push he asked for: a window open on that chat must not take it off his phone)
+	shown(sid, app = false, { hand = false } = {}) {
+		if (!sid) return;
+		const o = this.outstanding.get(sid); this.outstanding.delete(sid); this.outstanding.set(sid, { at: this.now(), app: app || Boolean(o?.app), hand }); // the newest decides how it may be cleared
+		if (this.outstanding.size > 300) this.outstanding.delete(this.outstanding.keys().next().value);
+	}
+	// by: 'dismissed' (✕, swipe, tap), 'closed' (a system notification swiped away), 'seen' (he is using a page on the chat). -> whether it was sent
+	dismiss(sid, by = 'dismissed') {
+		if (typeof sid !== 'string' || !sid) return false;
+		const hand = by !== 'seen', t = this.now(), o0 = this.outstanding.get(sid), o = o0 && t - o0.at < OUT_MS ? o0 : null;
+		if (hand) { const e = this.queue.get(sid); if (e?.toasted) { this.queue.delete(sid); this.schedule(); } } // he saw the toast: no push for it later
+		if (o0 && !o) this.outstanding.delete(sid); // too old to say anything about
+		if (!hand && (!o || o.hand)) return false; // nothing of this chat's is showing anywhere (presence reports this every 45 s), or only a push he asked for
+		this.outstanding.delete(sid);
+		if (!o && t - (this.goneAt.get(sid) || 0) < GONE_GAP_MS) return false; // the echo of one already sent (a page's own close firing again)
+		this.goneAt.set(sid, t); if (this.goneAt.size > 300) this.goneAt.delete(this.goneAt.keys().next().value);
+		if (this.feed) this.feed.send({ t: 'notice-gone', sid });
+		if (o?.app && this.appClear) Promise.resolve().then(() => this.appClear(sid)).catch((e) => console.error('[notify] clear', e?.message || e));
+		this.note(sid, '-', `cleared (${by})`, o?.app ? { apps: true } : {});
+		return true;
+	}
 
 	/* ----- explicit: Ben asked for it (the Settings test, a chat's notify tool) ----- */
 	// No hold, no presence check, no quiet hours or caps: he asked, so it goes to every device now, and says what each one did.
@@ -142,6 +176,7 @@ export class Notifier {
 		try { const out = await this.webpushSend({ ...msg, badge: this.askCount() }, { detail: true }); r = typeof out === 'number' ? { sent: out, results: [] } : { sent: out?.sent || 0, results: out?.results || [] }; }
 		catch (e) { r.error = e.message; console.error('[notify] explicit', e.message); }
 		const toast = (!r.sent || this.appBad()) && this.toastTo([{ ...msg, sid, kind: 'ask' }]); // he asked for it and nothing reached him: it stays on the page like a question
+		if (sid && (r.sent || toast)) this.shown(sid, Boolean(r.sent), { hand: true });
 		this.note(sid, 'explicit', r.sent ? `sent (${why})` : `nothing reached (${why})`, { devices: r.results.filter((x) => x.ok).map((x) => x.device), toast });
 		return { ...r, toast };
 	}
@@ -150,6 +185,7 @@ export class Notifier {
 	toastTo(items) {
 		if (!this.feed || !items.length) return false;
 		this.feed.send({ t: 'notice', items: items.map((it) => ({ sid: it.sid || null, kind: it.kind || 'done', title: it.title, body: clip(it.body, 300), url: it.url })) });
+		for (const it of items) this.shown(it.sid);
 		return true;
 	}
 	// the iPhone app is the device he is using and Apple refused its push just now: another device (a Mac's Web Push) may still have counted as
@@ -249,7 +285,7 @@ export class Notifier {
 			for (const it of items) if (it.ev?.toasted) this.note(it.sid, it.kind, 'toasted already');
 			if (!fresh.length) return 0;
 			if (this.feed) this.feed.send({ t: 'notice', items: fresh.map(({ sid, kind, title, body, url }) => ({ sid, kind, title, body: clip(body, 300), url })) });
-			for (const it of fresh) this.note(it.sid, it.kind, 'toast');
+			for (const it of fresh) { this.note(it.sid, it.kind, 'toast'); this.shown(it.sid); }
 			delivered(fresh);
 			// a toast he may not see (he walks away right after): "needs you" and failures come back as a push if still unseen and true
 			for (const it of fresh) if (it.ev && (it.kind === 'ask' || it.kind === 'failed') && !this.queue.has(it.sid)) this.queue.set(it.sid, { ...it.ev, toasted: true, due: t + ESCALATE_MS });
@@ -280,6 +316,7 @@ export class Notifier {
 		// push.send leaves an iPhone's Web Push copy out when the native app was reached (one buzz per phone)
 		try { reached = await this.webpushSend({ title: msg.title, body: msg.body.slice(0, 900), url: msg.url, tag: msg.tag, renotify: msg.renotify, badge: this.askCount(), ...(msg.rich ? { rich: msg.rich } : {}) }); }
 		catch (e) { console.error('[notify] web push', e.message); }
+		if (reached && msg.sid) this.shown(msg.sid, true); // one chat's push (a summary's tag is not one chat's: dismissing a chat leaves it)
 		// nothing took it: a toast on whatever page is open (it may be idle; a push-less install has only that)
 		const appBad = this.appBad(), toast = (!reached || appBad) && this.toastTo(items);
 		for (const it of items) this.note(it.sid, it.kind, reached ? (appBad ? 'push, app failed' : 'push') : toast ? 'toast fallback' : 'nothing reached', { devices: reached, ...(appBad ? { appFailed: true, toast } : {}) });

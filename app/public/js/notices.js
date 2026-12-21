@@ -48,8 +48,8 @@ let APP_SEND = null, APP_SEND_ANDROID = null;
 const appPost = (m) => { try { window.webkit?.messageHandlers?.build?.postMessage(m); } catch {} };
 async function nativePushIn(o = {}) {
 	NP.replies++;
-	Object.assign(NP, { install: typeof o.install === 'string' ? o.install : null, p256dh: typeof o.p256dh === 'string' ? o.p256dh : null, auth: typeof o.auth === 'string' ? o.auth : null, replaces: typeof o.replaces === 'string' ? o.replaces : null, status: o.status || null, token: o.token || null, env: o.env || null, error: o.error || null, tries: Number.isInteger(o.tries) ? o.tries : null });
-	if (NP.token && NP.posted !== NP.token) { try { await api('POST', '/api/push/app', { token: NP.token, env: NP.env, device: appName(), install: NP.install || undefined, replaces: NP.replaces || undefined, p256dh: NP.p256dh || undefined, auth: NP.auth || undefined } /* the Android app's install id and its previous endpoint (undefined: left out of the JSON, the iPhone body is unchanged) */); NP.posted = NP.token; NP.postError = null; } catch (e) { NP.postError = e.message; } }
+	Object.assign(NP, { install: typeof o.install === 'string' ? o.install : null, p256dh: typeof o.p256dh === 'string' ? o.p256dh : null, auth: typeof o.auth === 'string' ? o.auth : null, replaces: typeof o.replaces === 'string' ? o.replaces : null, caps: Array.isArray(o.caps) ? o.caps : null, status: o.status || null, token: o.token || null, env: o.env || null, error: o.error || null, tries: Number.isInteger(o.tries) ? o.tries : null });
+	if (NP.token && NP.posted !== NP.token) { try { await api('POST', '/api/push/app', { token: NP.token, env: NP.env, device: appName(), install: NP.install || undefined, replaces: NP.replaces || undefined, p256dh: NP.p256dh || undefined, auth: NP.auth || undefined, caps: NP.caps || undefined } /* the Android app's install id and its previous endpoint; caps: what the app says it can do (['clear'], lib/notify.mjs dismiss). undefined: left out of the JSON, the iPhone body is unchanged */); NP.posted = NP.token; NP.postError = null; } catch (e) { NP.postError = e.message; } }
 	// a tap waits for the outcome: the token registered, or iOS said no (the first report after "granted" has no token yet)
 	if (NP.status === 'denied' || NP.status === 'nodistributor' || (NP.token && NP.posted === NP.token)) for (const w of NP.waiters.splice(0)) w(NP);
 }
@@ -159,8 +159,18 @@ lastInput = document.visibilityState === 'visible' ? Date.now() : 0;
 
 /* ----- the chat's notifications on this device: closed once it is open ----- */
 async function closeFor(sid) {
-	try { const reg = await swReady(); if (!reg?.getNotifications) return; for (const n of await reg.getNotifications()) if (n.tag === sid) n.close(); } catch {}
+	try { const reg = await swReady(); if (!reg?.getNotifications) return; for (const n of await reg.getNotifications()) if (n.tag === sid || n.tag?.startsWith(sid + ':')) n.close(); } catch {} // <sid>:said: a chat's notify tool
 }
+// dismissed anywhere (lib/notify.mjs dismiss: Ben, 2026-12-21, "Dismissing a notification should dismiss it everywhere else"): this page's toast
+// for the chat goes, and so do this device's system notifications for it
+function gone(sid) {
+	if (!sid) return;
+	for (const el of stack.querySelectorAll('.notice')) if (el.dataset.sid === sid) el.remove();
+	closeFor(sid);
+}
+// he dismissed a chat's toast here (✕, swipe, or tapped it open): tell build, which clears it everywhere else. A finished toast fading by
+// itself, or one replaced by a newer card, is not a dismissal.
+const dismissed = (sid) => { if (sid) api('POST', '/api/push/dismiss', { sid }).catch(() => {}); };
 function badge() {
 	if (!('setAppBadge' in navigator)) return;
 	const n = S.sessions.filter((r) => !r.archived && (r.state === 'requires_action' || r.asks > 0)).length;
@@ -172,13 +182,13 @@ const stack = h('div', { id: 'notices', class: 'notices', role: 'region', 'aria-
 document.body.append(stack);
 const KIND_WORD = { ask: 'Needs you', failed: 'Stopped', done: 'Finished' };
 function card(it) {
-	const open = () => { el.remove(); if (it.url) { if (it.url.startsWith('/#')) go(it.url.slice(1)); else location.href = it.url; } };
+	const open = () => { el.remove(); dismissed(it.sid); if (it.url) { if (it.url.startsWith('/#')) go(it.url.slice(1)); else location.href = it.url; } };
 	// the chat's own colour (Ben, 2026-12-04: "the notification toasts should be the color of the chat they come from"): its identicon's, as the open chat's accent
 	const el = h('div', { class: `notice k-${it.kind || 'done'}${it.sid ? ' chat' : ''}`, 'data-sid': it.sid || '', style: it.sid ? `--nc:${identColor(it.sid)}` : null },
 		h('button', { class: 'nmain', type: 'button', onclick: open, title: 'Open' },
 			h('span', { class: 'nkind' }, KIND_WORD[it.kind] || ''), h('b', null, it.title || 'Build'), it.body ? h('span', { class: 'nbody' }, it.body.replace(/^(Needs you|Stopped):\s*/, '')) : null), // the label already says it
-		h('button', { class: 'nclose', type: 'button', 'aria-label': 'Dismiss', onclick: () => el.remove() }, icon('close', 18)));
-	swipeAway(el, () => el.remove()); // swipe right: the same as the X
+		h('button', { class: 'nclose', type: 'button', 'aria-label': 'Dismiss', onclick: () => { el.remove(); dismissed(it.sid); } }, icon('close', 18)));
+	swipeAway(el, () => { el.remove(); dismissed(it.sid); }); // swiped away: the same as the X
 	return el;
 }
 function showNotices(items = []) {
@@ -264,5 +274,5 @@ $('bell')?.addEventListener('click', () => bellSheet().catch(fail));
 loadSettings().then(() => paintBell(S.status));
 setTimeout(() => report(true), 0); // after app.js has finished starting
 
-return { showNotices, paintBell, bellSheet, badge, report, loadSettings, get settings() { return settings; }, offer };
+return { showNotices, gone, paintBell, bellSheet, badge, report, loadSettings, get settings() { return settings; }, offer };
 }

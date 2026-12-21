@@ -300,7 +300,7 @@ const notifier = new Notifier({ file: path.join(DATA, 'notify.json'), store,
 	state: (id) => { const v = chat.views.get(id); return { state: v?.live ? v.live.state() : 'asleep', asks: chat.openAsks(id) }; },
 	title: (id) => { const m = store.session(id) || {}, v = chat.views.get(id); return { project: projectName(m.cwd || v?.cwd || '') || null, title: m.title || v?.sdkTitle || null }; },
 	webpush: (msg, opts) => push.send(msg, opts),
-	feed: chat.feed,
+	feed: chat.feed, appClear: (sid) => push.sendBackground({ clear: { sid } }, { only: 'apns', need: 'clear', collapse: `clear-${sid}` }), // a dismissed chat: apps that say they can (caps) take theirs off the lock screen
 	appInUse: () => appInUse(),
 	appFailed: () => Boolean(push.lastAppFailed),
 	excluded: (id) => id === findConcierge(store),

@@ -30,7 +30,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-stub', 'e2e-sections', 'e2e-group-more', 'e2e-shortcuts']],
 	[/^app\/(public\/js\/whats-new\.js|test\/e2e-whats-new\.mjs|lib\/release-notes(-core)?\.mjs|routes\/release-notes\.mjs)$/, ['e2e-whats-new', 'shell-*', 'sheets-more-stub']], // What's new: the page, the toast, the Settings rows (the check starts its own instance)
 	[/^app\/public\/js\/win-chrome\.js$/, []], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
-	[/^app\/public\/js\/mac-chrome\.js$/, []], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
+	[/^app\/public\/js\/mac-chrome\.js$/, ['e2e-mac-popout-bar']], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
 	[/^app\/(public\/js\/qt-panel\.js|test\/e2e-qt-panel\.mjs)$/, ['e2e-qt-panel', 'sheets-stub']], // the Mac app's Quick thought panel page (?panel=thought)
 	[/^app\/(public\/js\/speech-vol\.js|public\/voice\/(voice\.js|index\.html)|test\/e2e-speech-vol\.mjs)$/, ['e2e-speech-vol']], // Claude's voice volume and mute (Settings, keys, Read aloud, the voice page)
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
@@ -79,7 +79,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/search-all\.js$/, ['e2e-search-all']],
 	[/^app\/(public\/js\/quick-find\.js|lib\/(find|outbox|search|search-worker)\.mjs|routes\/(search|outbox)\.mjs)$/, ['e2e-quick-find', 'e2e-quick-find-refs']],
 	[/^app\/(public\/js\/quick-find-refs\.js|lib\/(find-refs|refs)\.mjs)$/, ['e2e-quick-find-refs', 'e2e-quick-find']],
-	[/^app\/public\/js\/notices\.js$/, ['sheets-more-stub', 'cards-stub', 'notice-swipe-stub', 'gesture-conflicts-stub']],
+	[/^app\/public\/js\/notices\.js$/, ['sheets-more-stub', 'cards-stub', 'notice-swipe-stub', 'gesture-conflicts-stub', 'e2e-notice-dismiss']],
 	[/^app\/public\/js\/chatterbox-voice\.js$/, ['chatterbox-voice-stub']], // Chatterbox voices in App Settings (loaded on first use; the /voice/ page's sheet loads it too)
 	[/^app\/(public\/(js\/devices\.js|pair\/[\w.-]+)|lib\/(devices|remote-access|host-check|qr|local-ca|cf-access)\.mjs|routes\/devices\.mjs)$|^docker\/Caddyfile\.lan$/, ['e2e-remote-access', 'e2e-remote-lan']], // remote access: pairing page, Settings → Phones and other devices (the checks start their own instance with a remote port; -lan also a real Caddy with docker/Caddyfile.lan)
 	[/^app\/public\/js\/(settings|apicost|tools-sheet)\.js$/, ['chatterbox-voice-stub', 'sheets-more-stub', 'cards-stub', 'e2e-wall-power', 'usage-pace-stub']],

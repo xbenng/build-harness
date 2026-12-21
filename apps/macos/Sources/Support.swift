@@ -36,6 +36,11 @@ enum Prefs {
 	/// reload the page while its window is hidden once its process passes the limit (off by default)
 	static var memoryReload: Bool { get { d.bool(forKey: "memoryReload") } set { d.set(newValue, forKey: "memoryReload") } }
 	static var memoryLimitGB: Double { get { let v = d.double(forKey: "memoryLimitGB"); return v > 0 ? v : 3 } set { d.set(newValue, forKey: "memoryLimitGB") } }
+	/// the Quick thought panel's top-left corner where it was last dragged to (QuickThought.swift); nil = the first place
+	static var qtTopLeft: NSPoint? {
+		get { (d.array(forKey: "qtPanelTopLeft") as? [Double]).flatMap { $0.count == 2 ? NSPoint(x: $0[0], y: $0[1]) : nil } }
+		set { if let v = newValue { d.set([Double(v.x), Double(v.y)], forKey: "qtPanelTopLeft") } else { d.removeObject(forKey: "qtPanelTopLeft") } }
+	}
 	/// a Quick thought typed but not sent, kept until it is
 	static var draft: String { get { d.string(forKey: "thoughtDraft") ?? "" } set { d.set(newValue, forKey: "thoughtDraft") } }
 

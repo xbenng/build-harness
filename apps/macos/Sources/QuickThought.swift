@@ -10,6 +10,10 @@ import WebKit
 /// refocus the sheet each time the key is pressed (`window.buildQtPanel.show(text)`).
 /// The page is loaded a few seconds after the main one and kept (hidden, with whatever was typed), so the key shows it at once. That is
 /// a second page process: about the main page's footprint while idle (see Settings' memory line for the main one).
+/// It can be dragged anywhere (Ben, 2026-12-21: "make the mac quick thought pop-up draggable around screen. it should remember last
+/// position"): by the sheet's title row (QTPanel, at once, from the rectangle the page reports) or by any empty part of the sheet (the
+/// page's `drag`); a double-click on the title row puts it back in the first place. The last place is kept across launches
+/// (Prefs.qtTopLeft) and checked against the screens on every show and every display change (PanelPlace).
 @MainActor
 final class QuickThought: WebWindow {
 	static let shared = QuickThought()
@@ -19,6 +23,8 @@ final class QuickThought: WebWindow {
 	private var pageReady = false, loading = false, wantShow = false, failed = false
 	private var fullFrame = NSRect.zero
 	private var note: NSView?
+	private var placing = false // our own setFrame: not a move to remember
+	private var panel: QTPanel? { window as? QTPanel }
 
 	private init() {
 		let web = WebShell.shared.makeWebView()
@@ -30,11 +36,15 @@ final class QuickThought: WebWindow {
 		p.isFloatingPanel = true
 		p.hidesOnDeactivate = false
 		p.becomesKeyOnlyIfNeeded = false
-		p.isMovable = false
+		p.isMovable = true // performDrag needs it; a borderless panel has no title bar for the system to drag by
 		p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 		p.isReleasedWhenClosed = false
 		p.contentView = web
 		super.init(web: web, window: p)
+		p.onGrip = { [weak self] e in self?.grabbed(e) }
+		NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+			MainActor.assumeIsolated { guard let self, self.visible, let p = self.window, p.frame.height > Self.strip else { return }; self.place(full: true) }
+		}
 	}
 	required init?(coder: NSCoder) { fatalError() }
 
@@ -116,19 +126,55 @@ final class QuickThought: WebWindow {
 		}
 	}
 
-	/// The panel's place: centred on the screen the mouse is on, at the top (the sheet sits 12% down the window, as in the page); a toast
-	/// alone shrinks it to a strip at the window's bottom edge, where the toast is.
+	/// The panel's place: where it was last dragged to (kept on a screen that still exists), else centred at the top of the screen the
+	/// mouse is on (the sheet sits 12% down the window, as in the page); a toast alone shrinks it to a strip at the window's bottom edge,
+	/// where the toast is.
 	private func place(full: Bool) {
 		guard let p = window else { return }
+		placing = true; defer { placing = false }
 		if full {
 			let scr = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
 			let f = scr?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-			let w = min(Self.full.width, f.width), h = min(Self.full.height, f.height)
-			fullFrame = NSRect(x: f.midX - w / 2, y: f.maxY - h, width: w, height: h)
+			let fit = { (s: NSRect) in NSSize(width: min(Self.full.width, s.width), height: min(Self.full.height, s.height)) }
+			let screens = NSScreen.screens.map(\.visibleFrame), z = web.pageZoom
+			if let tl = Prefs.qtTopLeft {
+				// the remembered place (on whichever screen it is), sized for the screen it lands on
+				var r = PanelPlace.restore(topLeft: tl, size: fit(f), screens: screens, fallback: f, zoom: z)
+				if let on = screens.max(by: { $0.intersection(r).width * $0.intersection(r).height < $1.intersection(r).width * $1.intersection(r).height }), fit(on) != r.size {
+					r = PanelPlace.restore(topLeft: tl, size: fit(on), screens: screens, fallback: f, zoom: z)
+				}
+				fullFrame = r
+			} else {
+				fullFrame = PanelPlace.centred(fit(f), on: f)
+			}
 			p.setFrame(fullFrame, display: true)
 		} else if fullFrame != .zero {
 			p.setFrame(NSRect(x: fullFrame.minX, y: fullFrame.minY, width: fullFrame.width, height: Self.strip), display: true)
 		}
+	}
+
+	// MARK: dragging
+
+	/// A press on the title row (QTPanel) or on an empty part of the sheet (the page's `drag`): the system moves the panel while the
+	/// button is down; a double-click puts it back in the first place.
+	private func grabbed(_ e: NSEvent) {
+		guard let p = window, p.frame.height > Self.strip else { return }
+		if e.clickCount >= 2 { Prefs.qtTopLeft = nil; place(full: true); return }
+		p.makeKey() // a press on the title row never reaches AppKit's own click handling
+		p.performDrag(with: e) // returns once the button is up
+		if p.frame.height > Self.strip, p.frame != fullFrame { remember(p.frame) } // the last step, in case it moved after the release
+	}
+	func windowDidMove(_ n: Notification) {
+		// only the user's own drags (the button is down): not our setFrame, nor AppKit moving it off a display that went away
+		guard !placing, NSEvent.pressedMouseButtons & 1 != 0, let p = window, p.isVisible, p.frame.height > Self.strip else { return }
+		remember(p.frame)
+	}
+	private func remember(_ f: NSRect) { fullFrame = f; Prefs.qtTopLeft = NSPoint(x: f.minX, y: f.maxY) }
+	/// The page's rectangles (CSS pixels from the top left) in the window's own coordinates.
+	private func rect(_ v: Any?) -> NSRect? {
+		guard let a = v as? [Double], a.count == 4 else { return nil }
+		let z = web.pageZoom, h = web.bounds.height
+		return NSRect(x: a[0] * z, y: h - (a[1] + a[3]) * z, width: a[2] * z, height: a[3] * z)
 	}
 
 	// MARK: the panel's page asks (WebShell's bridge)
@@ -141,6 +187,11 @@ final class QuickThought: WebWindow {
 			(NSApp.delegate as? AppDelegate)?.main.open(link: h)
 		case "idle": hide()
 		case "toast": if visible { place(full: false) }
+		case "rect": // the title row to drag by and the ✕ inside it (js/qt-panel.js; the Windows app clips its window to the same report)
+			panel?.grip = rect(o["g"]) ?? .zero
+			panel?.closeBox = rect(o["c"])?.insetBy(dx: -4, dy: -4) ?? .zero
+		case "drag": // a press on an empty part of the sheet; it arrives after the press, so only while the button is still down
+			if let e = panel?.lastDown, e.clickCount >= 2 || NSEvent.pressedMouseButtons & 1 != 0 { grabbed(e) }
 		case "open-sheet":
 			// a failed send brings the sheet back: show it, but leave the keyboard where it is
 			guard let p = window else { return }
@@ -166,7 +217,15 @@ final class QuickThought: WebWindow {
 private final class QTPanel: NSPanel {
 	override var canBecomeKey: Bool { true }
 	override var canBecomeMain: Bool { false }
+	var grip = NSRect.zero, closeBox = NSRect.zero // window coordinates, from the page (QuickThought.handle "rect")
+	var onGrip: ((NSEvent) -> Void)?
+	private(set) var lastDown: NSEvent?
 	override func sendEvent(_ e: NSEvent) {
+		if e.type == .leftMouseDown {
+			lastDown = e
+			let p = e.locationInWindow
+			if grip.contains(p), !closeBox.contains(p) { onGrip?(e); return } // the title row drags at once: the page never sees the press
+		}
 		if e.type == .keyDown, e.modifierFlags.intersection([.command, .option, .control]) == .command, let k = e.charactersIgnoringModifiers?.lowercased() {
 			let shift = e.modifierFlags.contains(.shift)
 			var sel: Selector?

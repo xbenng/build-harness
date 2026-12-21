@@ -241,7 +241,7 @@ function paintSlash() {
 	if (S.rw) return; // the Esc Esc picker has the spot
 	const m = /^\/([\w:-]*)$/.exec($input.value);
 	if (!m) return hideSlash();
-	const all = [...new Set([...PINNED, 'rename', 'btw', 'compact-note', ...S.commands])].filter((c) => c.startsWith(m[1]));
+	const all = [...new Set([...PINNED, 'rename', 'btw', 'compact-note', ...(S.commands.length ? S.commands : S.cmdKnown)])].filter((c) => c.startsWith(m[1]));
 	if (!all.length) return hideSlash();
 	const prev = S.slash?.list[S.slash.sel];
 	S.slash = { list: all, sel: prev ? all.indexOf(prev) : -1 };

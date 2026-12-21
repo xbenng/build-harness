@@ -114,6 +114,7 @@ export const FEED_TYPES = {
 	usage: { meaning: "a profile's plan usage moved: a chat's rate_limit_event, a limit hit or cleared (lib/usage-live.mjs); the sidebar bar redraws from rows", fields: 'account rows' },
 	board: { meaning: 'the task board changed', fields: '' },
 	notice: { meaning: 'in-app toasts from the notification router (lib/notify.mjs): a page in use shows them instead of a push', fields: 'items[{sid,kind,title,body,url}]' },
+	'notice-gone': { meaning: "a chat's notification was dismissed somewhere (lib/notify.mjs dismiss): every page drops its toast and this device's system notifications for it", fields: 'sid' },
 	jobs: { meaning: 'a scheduled job started or ended', fields: '' },
 	prefs: { meaning: 'a shared preference was saved (the sender ignores its own, matched by tab)', fields: 'tab accent draft working newModel newModels acctColors restartHold hideScratch showJobs showTunnel pinnedProjects followDefault minutesModel keepAudio keepVoiceAudio meetingInsights powerRate' },
 };
