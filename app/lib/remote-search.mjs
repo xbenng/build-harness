@@ -6,14 +6,14 @@
 // are still found by what was said in them.
 import fs from 'node:fs';
 import path from 'node:path';
+import { machineSearchBytes } from './config.mjs';
 
 export const FILE_MAX = 64 << 20, WARM_EVERY_MS = 60_000;
-export const totalMax = (env = process.env) => { const n = env.MACHINE_SEARCH_MB === undefined || env.MACHINE_SEARCH_MB === '' ? NaN : Number(env.MACHINE_SEARCH_MB); return (Number.isFinite(n) && n >= 0 ? n : 1024) * (1 << 20); };
 
 export class SearchCopies {
 	// cache: the machine's TranscriptCache (pull(id), local(rel), root)
-	constructor(cache, { fileMax = FILE_MAX, totalMax = totalMax(), everyMs = WARM_EVERY_MS, now = Date.now } = {}) {
-		Object.assign(this, { cache, fileMax, totalMax, everyMs, now }); this.warming = null; this.lastWarm = 0; this.map = null;
+	constructor(cache, { fileMax = FILE_MAX, totalMax = machineSearchBytes(), everyMs = WARM_EVERY_MS, now = Date.now } = {}) {
+		Object.assign(this, { cache, fileMax, totalMax, everyMs, now }); this.warming = null; this.lastWarm = -Infinity; this.map = null;
 	}
 	// id -> the full copy here, read from the cache folder (so it also answers after a restart while the machine is offline); a few seconds old at most
 	copies() {

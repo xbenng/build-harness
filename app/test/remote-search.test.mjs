@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SearchCopies, totalMax } from '../lib/remote-search.mjs';
+import { SearchCopies } from '../lib/remote-search.mjs';
+import { machineSearchBytes as totalMax } from '../lib/config.mjs';
 import { ChatManager } from '../lib/chat.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rsearch-'));
