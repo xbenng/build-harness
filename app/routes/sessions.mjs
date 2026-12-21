@@ -18,6 +18,7 @@ import { askChat } from '../lib/askchat.mjs';
 import { setCompact, compactNow } from '../lib/compaction.mjs';
 import { readTail, taskSummary } from '../lib/task-summary.mjs';
 import { folderThere } from '../lib/machine-projects.mjs';
+import { USER_NAME } from '../lib/site.mjs';
 
 // a new chat on a paired machine (docs/dev/remote-machines.md): the folder is that machine's own path, and it must exist there
 async function createRemote(chat, b, res) {
@@ -329,15 +330,15 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// desktops on the link (lib/share-desk.mjs): Show desktops, Pause, and his confirmation of one tunnel machine or RDP/VNC session
 			if (typeof b.desk === 'boolean' || typeof b.paused === 'boolean' || typeof b.deskOk === 'string') {
 				// showing more is Ben's own act (review, 2026-12-03): a chat may hide or pause, never show, resume or confirm a machine
-				if (who.ctl && (b.desk === true || b.paused === false || (typeof b.deskOk === 'string' && b.on === true))) throw new HttpError(403, 'Only Ben can show desktops on a public link, from his page.');
+				if (who.ctl && (b.desk === true || b.paused === false || (typeof b.deskOk === 'string' && b.on === true))) throw new HttpError(403, `Only ${USER_NAME} can show desktops on a public link, from their page.`);
 				if (!shares.of(v.id)) throw new HttpError(409, 'Make a public link first.');
 				if (typeof b.desk === 'boolean') shares.setDesk(v.id, b.desk);
 				if (typeof b.paused === 'boolean') shares.setPaused(v.id, b.paused);
 				if (typeof b.deskOk === 'string') { if (typeof b.on !== 'boolean' || !shares.okDesk(v.id, b.deskOk, b.on)) throw new HttpError(400, 'deskOk needs on: true or false'); }
 				console.log(`[share] ${v.id} desktops ${JSON.stringify({ desk: b.desk, paused: b.paused, deskOk: b.deskOk, on: b.on })} (${who.ip})`);
-			} else if (typeof b.suggest === 'boolean') { if (who.ctl && b.suggest) throw new HttpError(403, 'Only Ben can allow suggestions, from his page.'); if (!shares.setSuggest(v.id, b.suggest)) throw new HttpError(409, 'Make a public link first.'); console.log(`[share] ${v.id} suggestions ${b.suggest ? 'on' : 'off'} (${who.ip})`); }
+			} else if (typeof b.suggest === 'boolean') { if (who.ctl && b.suggest) throw new HttpError(403, `Only ${USER_NAME} can allow suggestions, from their page.`); if (!shares.setSuggest(v.id, b.suggest)) throw new HttpError(409, 'Make a public link first.'); console.log(`[share] ${v.id} suggestions ${b.suggest ? 'on' : 'off'} (${who.ip})`); }
 			else if (b.on === false) { shares.unshare(v.id); console.log(`[share] ${v.id} unshared (${who.ip})`); }
-			else { if (who.ctl) throw new HttpError(403, 'Only Ben can make a public link, from his page.'); /* a chat may stop sharing, never start (2026-12-10) */ shares.share(v.id, { fresh: Boolean(b.fresh) }); console.log(`[share] ${v.id} shared${b.fresh ? ' (new link)' : ''} (${who.ip})`); }
+			else { if (who.ctl) throw new HttpError(403, `Only ${USER_NAME} can make a public link, from their page.`); /* a chat may stop sharing, never start (2026-12-10) */ shares.share(v.id, { fresh: Boolean(b.fresh) }); console.log(`[share] ${v.id} shared${b.fresh ? ' (new link)' : ''} (${who.ip})`); }
 			return json(res, 200, shareOf(v.id));
 		}), { where }],
 		// suggestions sent from this chat's public link: {id, action: send|dismiss, text?}; send = his own message, as he left it

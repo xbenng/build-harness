@@ -3,6 +3,7 @@
 // A subagent's call goes through the same server, so it sets the hook on the parent chat.
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { USER_NAME } from './site.mjs';
 
 export const WAKE_TOOLS = ['mcp__build__wake_me', 'mcp__build__cancel_wake', 'mcp__build__list_wakes', 'mcp__build__notify'];
 // Claude Code's own PushNotification is off in build chats (2026-12-14): it counts any input in the last 60 s (every message, a
@@ -44,8 +45,8 @@ export function wakeTools(live) {
 				wakes().cancel(v.id, String(id)); return text(`Wake-up ${id} cancelled.`);
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		tool('notify', `Send Ben a notification NOW through build: his iPhone app (Apple push), the browsers he signed up (Web Push), or a toast on an open page if no device is reached. Use it when he asked for one (a test, "tell me when X finishes") or when something needs him and he may be away. It always goes out: build's own rules for automatic notifications (nothing while he is using a page, quiet hours, caps) do not apply to it, so do not use it for routine progress. Tapping it opens this chat. Keep the message under 200 characters. The result says which devices it reached.`, {
-			message: z.string().min(1).max(600).describe('What to tell him, under 200 characters'),
+		tool('notify', `Send ${USER_NAME} a notification NOW through build: their iPhone app (Apple push), the browsers they signed up (Web Push), or a toast on an open page if no device is reached. Use it when they asked for one (a test, "tell me when X finishes") or when something needs them and they may be away. It always goes out: build's own rules for automatic notifications (nothing while they are using a page, quiet hours, caps) do not apply to it, so do not use it for routine progress. Tapping it opens this chat. Keep the message under 200 characters. The result says which devices it reached.`, {
+			message: z.string().min(1).max(600).describe('What to tell them, under 200 characters'),
 			title: z.string().max(120).optional().describe('Optional title; default "<project>: <this chat\'s name>"')
 		}, async ({ message, title }) => {
 			if (!live.mgr.notifyNow) return text('Notifications are not available on this server.', true);
@@ -54,7 +55,7 @@ export function wakeTools(live) {
 				if (r.limited) return text('Not sent: this chat already sent 5 notifications in the last minute. Wait, or put it all in one.', true);
 				const lines = (r.results || []).map((x) => `${x.device || 'a device'}${x.env ? ` (${x.env})` : ''}: ${x.ok ? 'reached' : x.skipped ? `skipped (${x.skipped})` : `not reached (${[x.status, x.reason].filter(Boolean).join(' ') || 'no reason given'}${x.removed ? '; its registration was dead and is removed' : ''})`}`);
 				const head = r.sent ? `Sent: ${r.sent} device${r.sent === 1 ? '' : 's'} reached.` : 'No device was reached.';
-				return text([head, ...lines, r.error ? `Error: ${r.error}` : '', r.toast ? 'No device took it, so it was shown as a toast on open pages.' : '', !r.sent && !(r.results || []).length ? 'No device is signed up: Ben can turn notifications on in Settings > Notifications (in the iPhone app: Turn on for this iPhone).' : ''].filter(Boolean).join('\n'), !r.sent);
+				return text([head, ...lines, r.error ? `Error: ${r.error}` : '', r.toast ? 'No device took it, so it was shown as a toast on open pages.' : '', !r.sent && !(r.results || []).length ? `No device is signed up: ${USER_NAME} can turn notifications on in Settings > Notifications (in the iPhone app: Turn on for this iPhone).` : ''].filter(Boolean).join('\n'), !r.sent);
 			} catch (e) { return text(`Could not send: ${e.message}`, true); }
 		}, { alwaysLoad: true }),
 		tool('list_wakes', 'List this chat\'s wake-ups that are waiting (id, what it waits for, deadline).', {}, async () => {

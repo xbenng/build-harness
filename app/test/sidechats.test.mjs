@@ -63,6 +63,8 @@ test('open: a fresh chat in the same folder with the side Q&A as its first messa
 	const r = await sides.open(sv);
 	assert.deepEqual(r, { id: 'new1' });
 	assert.equal(created[0].cwd, '/w'); assert.equal(created[0].account, 'personal');
+	assert.equal(created[0].machine, undefined, 'a chat here stays here');
+	await sides.open({ ...sv, machine: 'lab-pc' }); assert.equal(created[1].machine, 'lab-pc', 'a side chat of a chat on a paired machine opens there (#29)');
 	assert.equal(created[0].meta.model, 'm1'); assert.equal(created[0].meta.mode, 'default'); assert.equal(created[0].meta.sideFrom, 's');
 	const [[to, text]] = mgr.sent;
 	assert.equal(to, 'new1');

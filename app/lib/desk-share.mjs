@@ -4,6 +4,7 @@
    What never comes here: text typed there. Over VNC, RDP or a tunnel the viewer sees pixels only and cannot tell a password field from any
    other, so no printable key is ever recorded, only that something was typed ({k:'text'}); named keys (Enter, Tab, arrows) and shortcuts
    (ctrl+c) are. Clipboard text put on the desktop is recorded as {k:'paste'} without its content. */
+import { USER_NAME } from './site.mjs';
 export const SHARE_MAX = 120;          // events in one post
 export const SHARE_MIN_GAP_MS = 1500;  // one post per desktop per this long (the page sends a burst after ~4 s of quiet)
 const BUTTONS = new Set(['left', 'middle', 'right']);
@@ -45,7 +46,7 @@ const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false }
 
 /* The note Claude gets, as a turn of its own when the chat is idle (Ben's pick: live); the screenshot sentence is added on delivery
    (withShot). d: the desktop (Desktops.pub). Kept well under noteFollow's 4000-character cap: at most 50 lines. */
-export function shareText(d, events, { start, end, user = 'Ben' } = {}) {
+export function shareText(d, events, { start, end, user = USER_NAME } = {}) {
 	const name = d.kind === 'tunnel' ? `the tunnel machine "${d.display}"` : `desktop ${d.display}${d.label ? ` (${d.label})` : ''}${d.remote ? `, an ${d.remote.protocol.toUpperCase()} session to ${d.remote.host}` : ''}`;
 	const lines = events.map(line).filter(Boolean);
 	const shown = lines.slice(0, 50).map((l) => `- ${l}`);

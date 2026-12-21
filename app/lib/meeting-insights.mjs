@@ -32,6 +32,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { stripGenerated, UNFILED } from './meeting-records.mjs';
 import { meetingInsights, SITE_DOMAIN } from './config.mjs';
+import { USER_NAME } from './site.mjs';
 
 export const IT = {
 	BRIEF_CAP: 3000, NOTES_CAP: 40_000, DIGEST_CAP: 1200, PAST: 3, ITEMS_TTL_MS: 60_000, FS_MS: 4000, DIGEST_MS: 25_000,
@@ -78,7 +79,7 @@ const DIGEST_SYSTEM = `You condense a project's notes into a briefing for someon
 export class Brief {
 	/* records: MeetingRecords. where(session) -> placeFor(...). about(project) -> a short description or null (the projects file).
 	   glossary: {block(project)} or null. client: injectable. me: his name. cfg: lib/config.mjs meetingInsights(). */
-	constructor({ records, where, about = async () => null, glossary = null, client = null, me = 'Ben', cfg = meetingInsights(), now = () => Date.now(), log = null }) {
+	constructor({ records, where, about = async () => null, glossary = null, client = null, me = USER_NAME, cfg = meetingInsights(), now = () => Date.now(), log = null }) {
 		Object.assign(this, { records, where, about, glossary, client, me, cfg, now });
 		this.log = log || fileLog(path.join(records.dir, 'insights.log'));
 		this.b = new Map(); // session -> {text, at, flight, items, itemsAt, itemsFlight}

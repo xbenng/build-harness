@@ -15,6 +15,7 @@
 // Every one is refused on the control socket and for any request physically made on this machine (a chat's own curl must not manage
 // the vault: the same rule as granting a secret, routes/vault.mjs; VAULT_LOCAL_APPROVE=1 lifts it for test instances only).
 import { json, body, HttpError } from '../lib/http.mjs';
+import { USER_NAME } from '../lib/site.mjs';
 import { VAULT_LOCAL_APPROVE } from '../lib/config.mjs';
 import { vaultCall, vaultChallenge, validName, VaultError, fromThisMachine, KINDS, faceOptions, assertionShape } from '../lib/vault.mjs';
 import { secretBody } from '../lib/secrets.mjs';
@@ -150,7 +151,7 @@ defs.report = (b) => {
 	const name = needName(b);
 	if (!SITE_NAME.test(name)) throw bad('name: a generated website password (sites/<host>/<account>)');
 	if (!['accepted', 'rejected'].includes(b.outcome)) throw bad('outcome: accepted or rejected');
-	return { req: { op: 'report', name, outcome: b.outcome, reason: 'settled by Ben on the Vault page' }, timeoutMs: 60_000, reply: (r) => ({ ok: true, state: r.state || null }) };
+	return { req: { op: 'report', name, outcome: b.outcome, reason: `settled by ${USER_NAME} on the Vault page` }, timeoutMs: 60_000, reply: (r) => ({ ok: true, state: r.state || null }) };
 };
 defs.rollback = (b) => {
 	const name = needName(b);
