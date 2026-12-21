@@ -87,6 +87,17 @@ export class MachineProjects {
 	}
 }
 
+// the folder a new chat on machine `m` starts in: that machine's own path, which must exist there. None = its home, ~/x = in its home
+export async function folderThere(chat, m, given) {
+	let cwd = String(given ?? '').trim();
+	const home = !cwd || cwd === '~' || /^~[\\/]/.test(cwd) ? await chat.machineProjects?.home(m.id) : null;
+	if (!cwd) cwd = home || '';
+	else if (home && cwd.startsWith('~')) cwd = home + cwd.slice(1);
+	if (!cwd) throw Object.assign(new Error(`${m.label} is offline, and build does not know its home folder yet: give a full path`), { status: 409 });
+	await m.checkCwd(cwd);
+	return cwd;
+}
+
 // prefs.newMachines: { <account>: machine id | 'local' }. Validated against the accounts and the paired machines.
 export function putNewMachine(P, b, ev, { accounts, machineIds }) {
 	if (!b.newMachine || typeof b.newMachine !== 'object') return false;

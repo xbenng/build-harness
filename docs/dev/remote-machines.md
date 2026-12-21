@@ -242,6 +242,14 @@ Two ways, chosen per machine in Settings, Machines, VS Code (`lib/machine-code.m
 
 Automatic uses the tunnel while it runs, else SSH. A phone gets the tunnel in vscode.dev.
 
+## Scheduled jobs
+
+`machine = "<name or id>"` in a claude job's job.toml (or "Runs on" on the Jobs page) starts its chat on that machine; `cwd` is a path there (`lib/jobs-builtin.mjs`).
+
+- The name must match exactly. A machine that is no longer paired makes the run fail and say so; another one is never used instead.
+- Due while the machine is offline: the run waits (`jobs-state/_waiting.json`, so a restart of build keeps it) and starts within a tick of its return, once, however many times were missed. `persistent = false` skips instead. Pausing the job lets a waiting start go.
+- Run now on an offline machine is refused. Commands (`type = "cmd"`) run on build's own computer only, and with `JOBS_CLOCK=systemd` the key is refused, since those runs start outside build.
+
 ## Tools and plugins
 
 Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `public/js/tools-sheet.js`), beside this server's profiles:

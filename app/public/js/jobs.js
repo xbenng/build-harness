@@ -1,6 +1,7 @@
 // Scheduled-jobs view of the page (#/jobs): the JB state, its painters and the job sheet. Moved verbatim out of app.js as the first
 // ES module; the pure helpers come from core.js and the app-level pieces it needs are handed in by app.js (ctx) so there is no import cycle, and it hands back what app.js calls.
 import { cardKeys } from '/js/tabkeys.js';
+import { machinePick, tomlMachine } from '/js/jobs-machine.js';
 import { emptyState, h, $, api, toast, fail, ago, trunc, lsGet, lsSet } from '/js/core.js';
 export function initJobs(ctx) {
 const { openSheet, closeSheet, S, $app, $input, go, md, syncViewSel, saveDraft, loadSessions, openViewer } = ctx;
@@ -34,19 +35,22 @@ function soon(ts) {
 }
 const dur = (s) => (s == null ? '' : s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}` : `${(s / 3600).toFixed(1)}h`);
 const usd = (c) => (c == null ? '' : `$${c < 0.995 ? c.toFixed(2) : c.toFixed(c < 10 ? 2 : 0)}`);
-const JB_WORD = { ok: 'ok', failed: 'failing', running: 'running', paused: 'paused', disabled: 'disabled', new: 'never run', unsynced: 'not synced', skipped: 'skipped' };
+const JB_WORD = { ok: 'ok', failed: 'failing', running: 'running', paused: 'paused', disabled: 'disabled', new: 'never run', unsynced: 'not synced', skipped: 'skipped', waiting: 'waiting' };
 // a job that wakes an existing chat (cjob session = "<id>", 2026-12-01): its title, or the start of its id
 const wakeName = (w) => w.title || `chat ${w.session.slice(0, 8)}`;
 function jbTicks(j) {
 	return h('div', { class: 'jb-ticks', 'aria-label': `last ${j.history.length} runs` }, j.history.map((r) => h('i', { class: r.skipped ? 'skip' : r.ok ? 'ok' : 'bad', title: `${new Date(r.at).toLocaleString()} · ${r.skipped ? 'skipped' : r.ok ? 'ok' : 'exit ' + r.rc} · ${dur(r.dur)}${r.cost ? ' · ' + usd(r.cost) : ''}` })));
 }
+// due while its machine was offline (lib/jobs-builtin.mjs hold): one start when it is back
+const waitText = (j) => { const t = ago(j.waiting.since); return `starts when ${j.machine.name} is back · due ${/\d[mhd]$/.test(t) ? t + ' ago' : t}${j.waiting.missed > 1 ? `, missed ${j.waiting.missed} times: it runs once` : ''}`; };
 function jbCard(j) {
 	const el = h('div', { class: `jb-card s-${j.status}`, tabindex: 0, role: 'button' });
 	const tags = [h('span', { class: 'bd-tag', title: j.wake ? `wakes the chat "${wakeName(j.wake)}" with its prompt` : null }, j.wake ? `wakes · ${trunc(wakeName(j.wake), 28)}` : j.type === 'claude' ? `claude · ${j.model}` : 'cmd')];
 	if (j.account && j.account !== 'personal') tags.push(h('span', { class: 'bd-tag a-w' }, j.account));
+	if (j.machine) tags.push(h('span', { class: 'bd-tag', title: 'the machine it runs on' }, j.machine.name));
 	el.append(h('div', { class: 'jb-h' }, h('span', { class: `jb-dot ${j.status}` }), h('b', { class: 'jb-n' }, j.name), ...tags, h('span', { class: 'jb-st' }, jbWord(j.status), j.fails > 1 ? ` ×${j.fails}` : '')));
 	if (j.description) el.append(h('div', { class: 'jb-d' }, j.description));
-	const when = j.status === 'running' ? ['running ', j.current ? `for ${dur((Date.now() - j.current.start) / 1000)}` : ''] : j.paused ? ['paused'] : j.manual ? ['manual only'] : j.next ? [`next ${soon(j.next)}`] : ['no next run'];
+	const when = j.status === 'running' ? ['running ', j.current ? `for ${dur((Date.now() - j.current.start) / 1000)}` : ''] : j.paused ? ['paused'] : j.status === 'waiting' ? [waitText(j)] : j.manual ? ['manual only'] : j.next ? [`next ${soon(j.next)}`] : ['no next run'];
 	el.append(h('div', { class: 'bd-m' }, j.status === 'running' ? h('span', { class: 'tspin' }) : null, h('span', null, ...when), j.schedule.length ? h('code', { class: 'jb-cal' }, j.schedule.join(' · ')) : null, j.history.length ? jbTicks(j) : null));
 	if (j.last) el.append(h('div', { class: 'jb-last' + (j.last.ok ? '' : ' bad') }, h('span', { class: 'jb-r' }, `${j.last.skipped ? '↷' : j.last.ok ? '✓' : '✗ ' + j.last.rc} ${ago(j.last.start)}${j.last.duration != null ? ' · ' + dur(j.last.duration) : ''}${j.last.cost ? ' · ' + usd(j.last.cost) : ''}`), ' ', trunc(j.last.summary.split('\n')[0], 140)));
 	const open = () => jobSheet(j.name);
@@ -62,6 +66,7 @@ function paintJobs() {
 	const groups = [
 		['Needs a look', vis.filter((j) => j.status === 'failed' || j.status === 'unsynced')],
 		['Running', vis.filter((j) => j.status === 'running')],
+		['Waiting for a machine', vis.filter((j) => j.status === 'waiting')],
 		['Scheduled', vis.filter((j) => ['ok', 'new', 'skipped'].includes(j.status) && !j.manual).sort((a, b) => (a.next || 9e15) - (b.next || 9e15))],
 		['Manual', vis.filter((j) => ['ok', 'new', 'skipped'].includes(j.status) && j.manual)],
 		['Paused', vis.filter((j) => j.status === 'paused' || j.status === 'disabled')],
@@ -99,6 +104,12 @@ async function jobSheet(name, { tab = 'runs', run = null } = {}) {
 		if (d.wake) row('Wakes', h('a', { href: `#/s/${d.wake.session}`, onclick: (e) => { e.preventDefault(); closeSheet(); go(`#/s/${d.wake.session}`); } }, wakeName(d.wake)),
 			h('div', { class: 'dim' }, `an existing chat, sent the prompt through build · busy: ${d.wake.ifBusy} · asking you: ${d.wake.ifAsking} · gone: ${d.wake.ifGone}`));
 		else row('Type', d.type === 'claude' ? `Claude, ${d.model}${d.account && d.account !== 'personal' ? ` on the ${d.account} account` : ''}` : 'command');
+		if (BUILTIN() && d.type === 'claude' && (JB.data.machines || d.machine)) {
+			row('Runs on', machinePick(JB.data.machines || [], d.machine || null, async (to) => {
+				try { await jbAct(name, 'save', { toml: tomlMachine(d.toml, to) }); toast(to ? 'Saved. The folder must exist on that machine.' : 'Saved'); } catch (e) { fail(e); }
+				refresh(); loadJobs();
+			}), d.machine?.missing ? h('div', { class: 'bad' }, 'No paired machine has this name.') : d.status === 'waiting' ? h('div', { class: 'dim' }, `Waiting: ${waitText(d)}.`) : null);
+		}
 		row('Folder', h('code', null, d.cwd || '~'));
 		row('Notify', `${d.notify} · timeout ${d.timeout}`);
 		row('File', h('a', { href: '#', onclick: (e) => { e.preventDefault(); closeSheet(); openViewer(d.tomlPath); } }, d.tomlPath));
@@ -182,7 +193,8 @@ function newJobSheet() {
 		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # systemd OnCalendar; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\nneeds_nas = true\n`
 		: `description = ""\ntype = "cmd"\nschedule = "daily"             # systemd OnCalendar: hourly, *:0/15, Mon..Fri 08:00 …; delete = manual only\ncommand = "echo hello"\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\nneeds_nas = true\n`;
 	const ta = h('textarea', { class: 'jb-toml', spellcheck: 'false', rows: 14 }); ta.value = tpl();
-	const seg = h('div', { class: 'bd-seg' }, ['cmd', 'claude'].map((k) => h('button', { type: 'button', class: k === kind.v ? 'on' : '', onclick: (e) => { kind.v = k; for (const b of seg.children) b.classList.toggle('on', b === e.currentTarget); ta.value = tpl(); } }, k === 'cmd' ? 'Command' : 'Claude prompt')));
+	const where = h('div', { class: 'bd-opts' }), paintWhere = () => { where.replaceChildren(...(BUILTIN() && kind.v === 'claude' && JB.data.machines ? ['Runs on', machinePick(JB.data.machines, null, (to) => { ta.value = tomlMachine(ta.value, to); })] : [])); };
+	const seg = h('div', { class: 'bd-seg' }, ['cmd', 'claude'].map((k) => h('button', { type: 'button', class: k === kind.v ? 'on' : '', onclick: (e) => { kind.v = k; for (const b of seg.children) b.classList.toggle('on', b === e.currentTarget); ta.value = tpl(); paintWhere(); } }, k === 'cmd' ? 'Command' : 'Claude prompt')));
 	const msg = h('div', { class: 'sub jb-msg' }, '');
 	const create = async () => {
 		const n = name.value.trim();
@@ -194,7 +206,7 @@ function newJobSheet() {
 	openSheet(h('div', { class: 'jb-sheet' }, h('h2', null, 'New job'),
 		h('div', { class: 'bd-sep' }, 'Describe it to Claude'), desc,
 		h('div', { class: 'bd-opts' }, h('button', { class: 'bd-btn pri', type: 'button', onclick: () => jobChat(`Make a new job: ${desc.value.trim() || '…'}\n\n(${jobHelp()} Look at a few existing jobs first and follow their style. Test the command once by hand before scheduling it, then show me the job.toml.)`, 'New job') }, 'Open a chat with this')),
-		h('div', { class: 'bd-sep' }, 'Or write the job.toml'), name, seg, ta, msg,
+		h('div', { class: 'bd-sep' }, 'Or write the job.toml'), name, seg, where, ta, msg,
 		h('div', { class: 'bd-opts' }, h('button', { class: 'bd-btn pri', type: 'button', onclick: create }, 'Create'), h('button', { class: 'bd-btn', type: 'button', onclick: async () => { const v = await api('POST', '/api/jobs/check', { name: name.value.trim() || 'new-job', toml: ta.value }).catch((e) => ({ ok: false, error: e.message })); msg.className = 'sub jb-msg ' + (v.ok ? 'good' : 'bad'); msg.textContent = v.ok ? 'Valid.' : v.error; } }, 'Check'))));
 	setTimeout(() => desc.focus(), 50);
 }

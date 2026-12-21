@@ -1275,6 +1275,7 @@ html.qt-panel #sheet-scrim { background: transparent !important; -webkit-backdro
 .jb-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; background: var(--ok); }
 .jb-dot.failed, .jb-dot.unsynced { background: var(--bad); } .jb-dot.running { background: var(--warn); animation: pvpulse 1.2s ease-in-out infinite; }
 .jb-dot.paused, .jb-dot.disabled { background: none; border: 1.5px solid var(--muted); } .jb-dot.new { background: var(--muted); }
+.jb-dot.waiting { background: none; border: 1.5px solid var(--warn); }
 .jb-dot.skipped { background: none; border: 1.5px dashed var(--muted); }
 .jb-d { font-size: var(--fs-13); color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jb-cal { font: 11px var(--mono, ui-monospace, monospace); color: var(--muted); }
