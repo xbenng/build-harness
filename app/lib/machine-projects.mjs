@@ -4,7 +4,9 @@
 // offline machine still shows what it had (marked offline) and nothing waits on a slow one.
 // Which machine a new chat of a profile starts on when nothing says otherwise: prefs newMachines { <account>: machine id | 'local' }.
 
+import path from 'node:path';
 import { HttpError } from './http.mjs';
+import { Kept } from './machine-kept.mjs';
 
 const TTL_MS = 60_000;
 const RECENT_MAX = 40;
@@ -14,9 +16,19 @@ const tilde = (p, home) => (home && (p === home || p.startsWith(home + '/') || p
 
 export class MachineProjects {
 	// remotes(): RemoteMachines or null (feature off); machines(): Machines or null
-	constructor({ remotes, machines, ttlMs = TTL_MS, now = Date.now }) {
-		this.remotes = remotes; this.machinesOf = machines; this.ttl = ttlMs; this.now = now;
+	// dir: the machines' cache folder, where each one's projects are kept for after a restart (DIR/<id>/projects.json, lib/machine-kept.mjs)
+	constructor({ remotes, machines, ttlMs = TTL_MS, now = Date.now, dir = null }) {
+		this.remotes = remotes; this.machinesOf = machines; this.ttl = ttlMs; this.now = now; this.dir = dir;
 		this.cache = new Map(); // id -> { at, home, roots, dirs, platform, flight }
+		this.kept = new Map(); // id -> Kept; loadKept() runs once the machine list is read (lib/machines-wire.mjs)
+	}
+	keptOf(id) { let k = this.kept.get(id); if (!k && this.dir) this.kept.set(id, k = new Kept(path.join(this.dir, id, 'projects.json'))); return k || null; }
+	// what each machine had when build last saw it: listed (marked offline) until it is asked again; at 0, so an online one is asked at once
+	async loadKept() {
+		for (const id of this.ids()) {
+			const v = await this.keptOf(id)?.load();
+			if (v && !this.cache.has(id)) this.cache.set(id, { at: 0, home: v.home || null, roots: Array.isArray(v.roots) ? v.roots : [], dirs: Array.isArray(v.dirs) ? v.dirs : [] });
+		}
 	}
 	ids() { return this.machinesOf?.()?.list().map((m) => m.id) || []; }
 	// paired machines with what New chat and the concierge need: [{ id, name, online, platform, profile, email, home }]
@@ -59,6 +71,7 @@ export class MachineProjects {
 		const m = this.remotes?.()?.get(id); if (!m?.online) return null;
 		c.flight = m.call('projects.list', {}).then((r) => {
 			Object.assign(c, { at: this.now(), home: r?.home || c.home || null, roots: Array.isArray(r?.roots) ? r.roots : [], dirs: Array.isArray(r?.dirs) ? r.dirs.filter((d) => d && typeof d.path === 'string') : [] });
+			this.keptOf(id)?.save({ home: c.home, roots: c.roots, dirs: c.dirs });
 		}, () => { c.at = this.now(); /* an older agent (no projects.list) or a dropped link: home and recent folders only, asked again later */ })
 			.finally(() => { c.flight = null; });
 		this.cache.set(id, c);

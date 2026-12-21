@@ -23,6 +23,7 @@ import { lastMessageAt } from './transcripts.mjs';
 import { ctlTokens } from './ctl-tokens.mjs';
 import { remoteTermCommand } from './remote-term.mjs';
 import { SearchCopies } from './remote-search.mjs';
+import { Kept } from './machine-kept.mjs';
 import { ClaudeLogin } from './login.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
@@ -242,6 +243,8 @@ export class RemoteMachine {
 		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id)); this.copies = new SearchCopies(this.cache); // full copies for search (lib/remote-search.mjs)
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
+		this.keptRows = new Kept(path.join(cacheRoot, id, 'rows.json')); // the last list, for after a restart while the machine is offline (lib/machine-kept.mjs)
+		this.rowsLoaded = this.keptRows.load().then((rows) => { if (!this.lastRows && Array.isArray(rows)) this.lastRows = rows; });
 		this.procs = new Set(); // claude processes running there for this server (RemoteProcess), named to the agent at every new link
 		this.auth = null; this.profile = null; this.profileOf = profileOf; this.authGen = 0; this.asking = null; // whoami(): its Claude account and the profile here that uses it
 		this.index = new SessionIndex({
@@ -258,9 +261,9 @@ export class RemoteMachine {
 		});
 	}
 	// This machine's chats for the chat list, each with `machine` and the profile it is listed under. Offline: the rows it had, marked
-	// offline (so its chats stay findable, and opening one says the machine is away); never listed yet: none.
+	// offline (so its chats stay findable, and opening one says the machine is away), also after a restart of build (rows.json); never listed yet: none.
 	async rows(account) {
-		const off = () => (this.lastRows || []).map((r) => ({ ...r, offline: true }));
+		const off = async () => { await this.rowsLoaded; return (this.lastRows || []).map((r) => ({ ...r, offline: true })); };
 		if (!this.online) return off();
 		try {
 			const rows = await this.index.rows(account, (fn) => this.inAccount(account, fn, this.listRoot));
@@ -269,6 +272,7 @@ export class RemoteMachine {
 			const msgAt = (r) => { const f = this.listFiles?.get(r.sessionId); return (f && lastMessageAt(f)) || r.lastModified; };
 			this.lastRows = rows.map((r) => ({ ...r, lastModified: msgAt(r), machine: this.id, account: this.profile || account })); // listed under the profile its account is
 			this.copies.warm(this.listed).catch(() => {});
+			this.keptRows.save(this.lastRows);
 			return this.lastRows;
 		} catch { return off(); }
 	}
