@@ -39,6 +39,23 @@ test('a Mac: the agent\'s own Node, not the one on PATH; run again from the inst
 		assert.ok(await read(path.join(r.prefix, 'app/agent/build-agent.mjs')), 'its files are still there'); assert.equal(await read(state), '{"cert":"kept"}');
 	} finally { await r.done(); }
 });
+
+// 2026-12-22: tools/ joined agent/FILES (#86) but not the installers' copy, so a fresh install could not read its own bundle id and
+// Settings → Machines called it "an agent too old to update itself"
+test('a fresh install has every file agent/FILES lists, so it reports the same bundle id as its server', { skip }, async () => {
+	const { readBundle } = await import('../../agent/bundle-id.mjs');
+	const r = await rig();
+	try {
+		await r.sh();
+		const mine = await readBundle(path.join(r.prefix, 'app')).catch((e) => e), want = await readBundle(ROOT);
+		assert.ok(mine && !(mine instanceof Error), `the install reads its bundle: ${mine?.message || mine}`); assert.equal(mine.id, want.id);
+	} finally { await r.done(); }
+});
+test('install.ps1 copies every folder agent/FILES names, like install.sh', async () => {
+	const dirs = [...new Set((await read(path.join(ROOT, 'agent/FILES'))).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split('/')[0]))];
+	const ps = /foreach \(\$d in ([^)]*)\)/.exec(await read(path.join(ROOT, 'agent/install.ps1')))?.[1] || '', sh = /for d in ([^;]*);/.exec(await read(path.join(ROOT, 'agent/install.sh')))?.[1] || '';
+	for (const d of dirs) { assert.ok(ps.includes(`'${d}'`), `install.ps1 copies ${d}/`); assert.ok(sh.split(/\s+/).includes(d), `install.sh copies ${d}/`); }
+});
 test('a Mac: run from a chat there, the new agent starts although the old one takes the installer down with it', { skip }, async () => {
 	const r = await rig();
 	try {
