@@ -64,7 +64,7 @@ try {
 	page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 	page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
 	await page.goto(BASE + '/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: path.join(SHOTS, 'login-expiry-boot.png') });
-	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 	await page.waitForFunction(() => document.querySelectorAll('#claude-account .acct').length >= 2 && /@example\.com/.test(document.getElementById('claude-account').textContent), null, { timeout: 20000 });
 	const rows = await page.locator('#claude-account .acct').allInnerTexts();
 	check('each profile row says when its sign-in ends (the window) and offers Renew', rows.length === 2 && rows.every((r) => /sign-in ends .* at the latest, possibly from .* \(in \d+ to \d+ days\)|ends any time now/.test(r) && /Renew/.test(r)), rows.join(' || ').replace(/\s+/g, ' '));

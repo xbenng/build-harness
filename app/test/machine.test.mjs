@@ -45,11 +45,13 @@ test('ChatManager: views pick their machine from the store; unknown machines are
 	await fsp.rm(d, { recursive: true, force: true });
 });
 
-test('a chat on another machine is not offered build\'s tools that act on this server (run_script, request_secret, the vault)', async () => {
+test('a chat on another machine is offered run_script and request_secret (done there) but not the vault, which acts on this server', async () => {
 	const { scriptServer } = await import('../lib/script.mjs');
 	const { vaultTools } = await import('../lib/vaulttools.mjs');
 	const names = (machine) => { const live = { view: { machine, id: 'x', cwd: os.tmpdir() }, mgr: {} }; return Object.keys(scriptServer(live, [...vaultTools(live)]).instance._registeredTools || {}); };
 	const local = names('local'), far = names('lab-pc-123456');
 	assert.ok(local.includes('run_script') && local.includes('vault_run'), 'a local chat keeps them');
-	for (const t of ['run_script', 'request_secret', 'vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']) assert.ok(!far.includes(t), `${t} is not offered remotely`);
+	assert.ok(far.includes('run_script'), 'run_script works there (issue #40: agent/script.mjs)');
+	assert.ok(far.includes('request_secret'), 'request_secret writes on that machine (issue #40: agent/secret.mjs)');
+	for (const t of ['vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']) assert.ok(!far.includes(t), `${t} is not offered remotely`);
 });

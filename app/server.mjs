@@ -492,7 +492,7 @@ const runningBy = () => { const n = {}; for (const v of chat.views.values()) if 
 
 /* ---------- routes ---------- */
 const ROUTES = new Routes([
-	...memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live: SP_LINK, projects, projectName, chat, store, SP, SP_EDIT, projectsFile: board.projectsFile }), // the memory explorer (#/projects): only the live instance writes real profiles
+	...memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live: SP_LINK, projects, projectName, chat, store, SP, SP_EDIT, projectsFile: board.projectsFile, remotes: () => chat.paired, machineProjects: () => chat.machineProjects }), // the memory explorer (#/projects): only the live instance writes real profiles
 	...jobsRoutes({ jobs, jobTimes, JOB_NAME, chat, notifier, accounts: ACCOUNTS.map((a) => a.name) }), ...releaseNotesRoutes({ notes: releaseNotes }), ...recapRoutes({ DATA, board, store, chat, jobs, notifier, link: (week) => `${PUSH_ORIGIN}/?recap=${week}#/projects` }), // weekly recap: lib/recap.mjs
 	...authRoutes({ auth, unlockedBy, ORIGINS, originOk: (req, who) => (who.remote ? who.https && RA.wsOk(req, who) : ORIGINS.has(req.headers.origin)), mayManage: (req, who) => !who.remote || Boolean(auth.verifyCookie(req.headers.cookie)) }), // remote: https only; passkeys added or removed only after Face ID there (never the first: it would lock the PC's own browser out)
 	...pushRoutes({ push, notifier, chat }), ...widgetRoutes({ widget }),
@@ -509,7 +509,7 @@ const ROUTES = new Routes([
 	...meRoutes({ auth }),
 	...usageRoutes({ chat, DEFAULT_ACCOUNT }),
 	...projectsRoutes({ projects, root: PROJECTS, home: HOME, defaults, nested: nestedProjects, paired: () => chat.machineProjects && { machines: chat.machineProjects.machines(), projects: chat.machineProjects.list(), newMachines: Object.fromEntries(ACCOUNTS.map((a) => [a.name, null])), newMachineFor: chat.newMachineFor } }),
-	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects, code: () => chat.machineCode }),
+	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects, code: () => chat.machineCode, updater: () => chat.agentUpdater }),
 	...restartRoutes({ chat, restartSelf }), ...updatesRoutes({ updates }),
 	...shareRoutes({ setShareEnabled: (on) => shares.setEnabled(on), shareInfo, chat }), ...shareItemRoutes({ items: () => SHI, chat, HOME, DATA, FILE_ROOTS, FILE_RULES, base: () => SHARE_BASE, isOn: () => shares.enabled }), ...shareUploadRoutes({ chat, board, defaults, DATA, HOME, PROJECTS, SCRATCH, ACCOUNTS, DEFAULT_ACCOUNT, UUID }), // phone share: lib/share-upload.mjs
 	...outboxRoutes({ DATA, chat, UUID }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)

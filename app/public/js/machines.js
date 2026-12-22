@@ -24,13 +24,33 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			if (!(await askConfirm({ title: `Remove “${m.name}”?`, body: 'build stops trusting it at once and the relay refuses it. Its chats stay on that computer; to use it again, pair it again.', ok: 'Remove', danger: true }))) return;
 			try { await api('DELETE', `/api/machines/${m.id}`); toast(`“${m.name}” removed.`); again(); } catch (e) { fail(e); }
 		};
+		// a new name, kept by build only: no pairing again, its chats keep their machine (issue #43)
+		const rename = (m) => {
+			const field = h('input', { class: 'field', type: 'text', value: m.name, maxlength: 64, 'aria-label': `New name for ${m.name}` });
+			const go = h('button', { class: 'btn go', type: 'button' }, 'Rename');
+			const save = async () => { go.disabled = true; try { await api('POST', `/api/machines/${m.id}/rename`, { name: field.value }); closeSheet(); toast(`Renamed to “${field.value.trim()}”.`); again(); } catch (e) { go.disabled = false; fail(e); } };
+			go.addEventListener('click', save); field.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+			openSheet(h('div', null, h('h2', null, `Rename “${m.name}”`), h('div', { class: 'sub mb-3' }, 'What build calls this computer. Up to 64 letters, digits, spaces and . _ ( ) -. Nothing changes on the machine itself.'), field, h('div', { class: 'row' }, go)));
+			setTimeout(() => field.select(), 50);
+		};
 		// its Claude sign-in, asked of the machine after the row is drawn (a `claude auth status` there)
+		// Claude Code there older than this build expects (issue #42): said under the sign-in, with `claude update` run there on a tap
+		const updateClaude = async (m, btn) => {
+			btn.disabled = true; btn.textContent = 'Updating\u2026';
+			try { const r = await api('POST', `/api/machines/${m.id}/claude/update`); if (r.ok && r.claude?.state !== 'older') toast(`Claude Code on ${m.name} is now ${r.claude?.have || 'updated'}.`); else fail(new Error(`Claude Code on ${m.name} did not update${r.out ? `: ${r.out.split('\n').pop()}` : '.'}`)); again(); }
+			catch (e) { btn.disabled = false; btn.textContent = 'Update Claude Code'; fail(e); }
+		};
+		const ccLine = (m, c) => (c?.state === 'older' ? h('span', { class: 'mach-cc bad' }, c.text, ' ', h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Update Claude Code on ${m.name}`, onclick: (e) => updateClaude(m, e.currentTarget) }, 'Update Claude Code')) : null);
+		// build's other profiles: each may sign in on its own Claude folder there, so its chats there stay its own (issue #41)
+		const folderLine = (m, f) => h('span', { class: `mach-folder${f.loggedIn && !f.mine ? ' bad' : ''}` }, `${f.name} profile: `,
+			f.none ? 'uses this machine\u2019s sign-in. ' : f.loggedIn ? `its own sign-in, as ${f.email || 'an account'}${f.mine ? '. ' : ', which is not that profile\u2019s account. '}` : 'its own folder, signed out. ',
+			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign the ${f.name} profile in on ${m.name}`, onclick: () => signIn(m, f.name) }, f.none ? 'Give it its own sign-in' : 'Sign in again'));
 		const loginLine = (m) => {
-			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : '');
+			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : ''), cc = h('span', { class: 'mach-ccbox' }), pf = h('span', { class: 'mach-profiles' });
 			// which of build's profiles that account is: its chats share that profile's usage limits, spare logins and fallback model
 			const prof = (st) => (!st.loggedIn || !st.email ? '' : st.profile ? ` · ${st.profile} profile` : ' · not one of build\u2019s profiles: its limits are tracked on their own, with no spare logins');
-			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); }, () => { el.textContent = ''; });
-			return el;
+			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st) + (st.claude?.have ? ` \u00b7 Claude Code ${st.claude.have}` : ''); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); cc.replaceChildren(...[ccLine(m, st.claude)].filter(Boolean)); pf.replaceChildren(...(st.folders || []).map((f) => folderLine(m, f))); }, () => { el.textContent = ''; });
+			return [el, cc, pf];
 		};
 		// macOS permissions (agent/install.sh says the same): a prompt nobody answers holds whatever asked
 		const macHint = () => h('details', { class: 'mach-mac' }, h('summary', null, 'Mac permissions'),
@@ -39,12 +59,14 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			h('p', null, 'For its desktop: allow Screen Recording and Accessibility for the same program, and turn on Screen Sharing for a smooth live view.'));
 		const row = (m) => h('div', { class: 'kv' },
 			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
-				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m)),
+				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m),
+				m.agent ? h('span', { class: `mach-agent${['current', 'updating', 'busy'].includes(m.agent.state) ? '' : ' bad'}` }, m.agent.text) : null), // which agent it runs, and an update waiting for its chats (issue #43)
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign ${m.name} in to Claude`, title: m.online ? `Sign Claude Code in on ${m.name}` : `${m.name} is offline`, onclick: () => signIn(m) }, 'Sign in'),
 			m.online ? h('a', { class: 'pill-btn', href: '/#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'data-route': '#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'aria-label': `Files on ${m.name}`, title: `Browse the files on ${m.name} (read-only)` }, 'Files') // the viewer's own click handler opens it (js/viewer.js)
 				: h('button', { class: 'pill-btn', type: 'button', disabled: true, 'aria-label': `Files on ${m.name}`, title: `${m.name} is offline` }, 'Files'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `VS Code on ${m.name}`, title: `How folders on ${m.name} open in VS Code, and its tunnel`, onclick: () => import('/js/machine-code.js').then((c) => c.codeSheet(m, { openSheet }), fail) }, 'VS Code'),
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
+			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Rename ${m.name}`, onclick: () => rename(m) }, 'Rename'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
 		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),
 			h('div', { class: 'sub mb-3' }, 'Other computers build can run chats on, through build-agent and your relay. A chat there uses that computer’s files, tools and Claude login; build only shows it.'),
@@ -72,23 +94,23 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 	}
 
 	// Sign a machine in to Claude: the same two steps as signing this server in (js/signin.js), with `claude auth login` running on the
-	// machine (lib/remote-machine.mjs login()). m: { id, name }
-	function signIn(m) {
-		const box = h('div', { id: 'mach-signin' });
-		openSheet(h('div', null, h('h2', null, `Sign in to Claude on ${m.name}`), box));
+	// machine (lib/remote-machine.mjs login()). m: { id, name }; profile: that build profile's own Claude folder there (issue #41)
+	function signIn(m, profile) {
+		const box = h('div', { id: 'mach-signin' }), who = profile ? { profile } : {};
+		openSheet(h('div', null, h('h2', null, profile ? `Sign in the ${profile} profile on ${m.name}` : `Sign in to Claude on ${m.name}`), box));
 		const open = () => box.isConnected && !box.closest('[hidden]');
 		const show = (...kids) => box.replaceChildren(h('div', null, kids));
 		const bad = (text) => (text ? h('div', { class: 'note bad ta-l' }, text) : null);
 		const begin = async (problem) => {
 			show(bad(problem), h('div', { class: 'sub' }, `Getting a sign-in link from ${m.name}\u2026`));
-			let url; try { url = (await api('POST', `/api/machines/${m.id}/login/start`, {})).url; } catch (e) { if (open()) show(bad(e.message), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => begin() }, 'Try again'))); return; }
-			if (!open()) { api('POST', `/api/machines/${m.id}/login/cancel`, {}).catch(() => {}); return; }
+			let url; try { url = (await api('POST', `/api/machines/${m.id}/login/start`, who)).url; } catch (e) { if (open()) show(bad(e.message), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => begin() }, 'Try again'))); return; }
+			if (!open()) { api('POST', `/api/machines/${m.id}/login/cancel`, who).catch(() => {}); return; }
 			const code = h('input', { class: 'field', type: 'text', placeholder: 'Paste the code here', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Code from the sign-in page' });
 			const go = h('button', { class: 'btn go', type: 'button', disabled: true }, 'Finish signing in');
 			code.addEventListener('input', () => { go.disabled = !code.value.trim(); });
 			go.addEventListener('click', async () => {
 				go.disabled = true; code.disabled = true; go.textContent = 'Signing in\u2026';
-				try { const st = await api('POST', `/api/machines/${m.id}/login/code`, { code: code.value }); if (open()) closeSheet(); toast(`${m.name} is signed in${st.email ? ` as ${st.email}` : ''}. Send your message again.`); }
+				try { const st = await api('POST', `/api/machines/${m.id}/login/code`, { ...who, code: code.value }); if (open()) closeSheet(); toast(profile ? `The ${profile} profile is signed in on ${m.name}${st.email ? ` as ${st.email}` : ''}. Its new chats there run on that login.` : `${m.name} is signed in${st.email ? ` as ${st.email}` : ''}. Send your message again.`); }
 				catch (e) { if (open()) begin(e.message); else fail(e); } // a refused code ends that attempt: start over with a new link
 			});
 			show(bad(problem),
@@ -96,7 +118,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 				h('div', { class: 'row' }, h('a', { class: 'btn go', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the sign-in page'), h('button', { class: 'btn', type: 'button', onclick: () => copy(url) }, 'Copy link')),
 				h('div', { class: 'sub signin-step' }, h('b', null, '2. '), 'Copy the code, come back here and paste it.'),
 				code, h('div', { class: 'row' }, go),
-				h('div', { class: 'sub mt-3' }, `This signs in Claude Code on ${m.name}, for every chat there and in its terminal. The login is stored on ${m.name}; build only passes the link and the code. The link works for 10 minutes.`));
+				h('div', { class: 'sub mt-3' }, profile ? `This signs in a separate Claude folder on ${m.name} for the ${profile} profile: sign in with that profile\u2019s account, and its chats there stay ${profile}\u2019s, with its usage limits and spare logins. The machine\u2019s own sign-in is not changed. The link works for 10 minutes.` : `This signs in Claude Code on ${m.name}, for every chat there and in its terminal. The login is stored on ${m.name}; build only passes the link and the code. The link works for 10 minutes.`));
 		};
 		begin();
 	}

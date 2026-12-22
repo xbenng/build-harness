@@ -107,19 +107,42 @@ try {
 		await waitFor(() => page.locator('#tools-summary .acct').count().then((n) => n > 0));
 		await waitFor(() => page.locator('#voice-settings #voice-speed').count().then((n) => n > 0));
 		await waitFor(() => page.locator('#share-settings .optc').count().then((n) => n > 0));
-		// Ben 2026-12-02 design review P2-1: eight groups in order, Chats and Look open on first use, the rest folded, Danger last
-		const gnames = await page.locator('#app-settings .sgroup > summary').allTextContents();
-		check(`${run}: the groups come in order`, JSON.stringify(gnames) === JSON.stringify(['Chats', 'Look', 'Voice & meetings', 'Notifications & security', 'Accounts & usage', 'Prompts', 'This device', 'Danger']), JSON.stringify(gnames));
-		check(`${run}: Chats and Look start open, the others folded`, JSON.stringify(await page.locator('#app-settings .sgroup').evaluateAll((l) => l.map((g) => g.open))) === JSON.stringify([true, true, false, false, false, false, false, false]));
-		check(`${run}: no Safety or Sleep heading; the permission line sits under Chats`, (await page.locator('#app-settings h3', { hasText: /^(Safety|Sleep)$/ }).count()) === 0 && /Chats run without permission prompts\./.test(await page.locator('.sgroup[data-g=chats]').innerText()) && !/danger list/i.test(await page.locator('#app-settings').innerText()));
-		check(`${run}: Danger is last and holds Restart`, (await page.locator('.sgroup').last().getAttribute('data-g')) === 'danger' && (await page.locator('.sgroup[data-g=danger] #restart-now').count()) === 1);
-		// the filter: matches open their groups, a miss says so, Esc clears (and does not close the sheet)
+		// #52 (groups since Ben's 2026-12-02 design review P2-1): eight pages in order, Danger last. Desktop: a tree on the left, Chats open on
+		// first use, one page at a time, the last page remembered. Phone: the page titles are the list, a tapped one opens alone with Back.
+		const gnames = await page.locator('#app-settings .sgroup > summary .sgt').allTextContents();
+		check(`${run}: the pages come in order`, JSON.stringify(gnames) === JSON.stringify(['Chats', 'Machines', 'Look', 'Voice & meetings', 'Notifications', 'Security & sharing', 'Claude accounts', 'Tools & prompts', 'This device', 'About & updates']), JSON.stringify(gnames));
+		const opens = () => page.locator('#app-settings .sgroup').evaluateAll((l) => JSON.stringify(l.map((g) => g.open)));
+		const shown = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.getClientRects().length).map((g) => g.dataset.g).join());
+		const first = Array.from({ length: 10 }, (_, i) => kind === 'desktop' && i === 0);
+		check(`${run}: ${kind === 'desktop' ? 'Chats is the open page' : 'the sheet opens at the list of pages'}`, (await opens()) === JSON.stringify(first), await opens());
+		check(`${run}: no Safety or Sleep heading; the permission line sits under Chats`, (await page.locator('#app-settings h3', { hasText: /^(Safety|Sleep)$/ }).count()) === 0 && /Chats run without permission prompts\./.test(await page.locator('.sgroup[data-g=chats]').textContent()) && !/danger list/i.test(await page.locator('#app-settings').textContent()));
+		check(`${run}: About & updates is last and holds Restart`, (await page.locator('.sgroup').last().getAttribute('data-g')) === 'about' && (await page.locator('.sgroup[data-g=about] #restart-now').count()) === 1);
+		if (kind === 'desktop') {
+			check('desktop: the tree lists every page and marks Chats', (await page.locator('#app-settings .stree .stn').count()) === 8 && (await page.locator('.stn[aria-current=page]').textContent()) === 'Chats' && (await shown()) === 'chats');
+			await page.locator('.stn', { hasText: 'Voice & meetings' }).click(); await sleep(100);
+			check('desktop: a tree entry shows its page alone', (await shown()) === 'voice' && (await page.locator('.stn[aria-current=page]').textContent()) === 'Voice & meetings');
+			await page.keyboard.press('ArrowDown'); await sleep(100);
+			check('desktop: ↓ in the tree moves to the next page and shows it', (await shown()) === 'notify' && (await page.evaluate(() => document.activeElement?.dataset.g)) === 'notify');
+			await page.keyboard.press('ArrowUp'); await sleep(100);
+			await close(); await openBy('gear');
+			check('desktop: the sheet opens again at the last page', (await shown()) === 'voice');
+			await page.locator('.stn', { hasText: 'Chats' }).click(); await sleep(100);
+		} else {
+			check('phone: the list shows every page title and no tree', (await shown()).split(',').length === 8 && (await page.locator('#app-settings .stree').isVisible()) === false);
+			await page.locator('.sgroup[data-g=voice] > summary').tap(); await sleep(150);
+			check('phone: a tapped title opens that page alone, with Back', (await shown()) === 'voice' && (await page.locator('.sgroup[data-g=voice] .sgback').isVisible()) && (await page.locator('#voice-settings').count()) === 1);
+			await page.locator('.sgroup[data-g=voice] > summary').tap(); await sleep(150);
+			check('phone: Back returns to the list', (await opens()) === JSON.stringify(first) && (await shown()).split(',').length === 8);
+		}
+		if (process.env.SHOTS && !blocked) { if (kind === 'phone') { await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(150); await page.screenshot({ path: `${process.env.SHOTS}/settings-phone-page.jpg`, quality: 70 }); await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(150); } await page.screenshot({ path: `${process.env.SHOTS}/settings-${kind}.jpg`, quality: 70 }); }
+		// the filter: matches across pages, a miss says so, Esc clears (and does not close the sheet)
 		await page.locator('#settings-filter').fill('microphone');
-		check(`${run}: filtering shows only the matching section and opens its group`, (await page.locator('#app-settings .sset:visible').count()) === 1 && (await page.locator('.sgroup[data-g=voice]').evaluate((g) => g.open && !g.hidden)) && (await page.locator('.sgroup[data-g=chats]').evaluate((g) => g.hidden)));
+		check(`${run}: filtering shows only the matching section, under its page title`, (await page.locator('#app-settings .sset:visible').count()) === 1 && (await page.locator('.sgroup[data-g=voice]').evaluate((g) => g.open && !g.hidden)) && (await page.locator('.sgroup[data-g=chats]').evaluate((g) => g.hidden)) && (await page.locator('.sgroup[data-g=voice] > summary .sgt').isVisible()));
+		if (kind === 'desktop') check('desktop: the tree dims pages with no match', (await page.locator('.stn.none').count()) === 7 && (await page.locator('.stn[data-g=voice]:not(.none)').count()) === 1);
 		await page.locator('#settings-filter').fill('zzqq');
 		check(`${run}: a filter with no match says so`, await page.locator('.sset-none').isVisible());
 		await page.locator('#settings-filter').press('Escape');
-		check(`${run}: Esc clears the filter, keeps the sheet and restores the folds`, (await page.locator('#settings-filter').inputValue()) === '' && (await sheetOpen()) && JSON.stringify(await page.locator('#app-settings .sgroup').evaluateAll((l) => l.map((g) => g.open))) === JSON.stringify([true, true, false, false, false, false, false, false]));
+		check(`${run}: Esc clears the filter, keeps the sheet and brings the page back`, (await page.locator('#settings-filter').inputValue()) === '' && (await sheetOpen()) && (await opens()) === JSON.stringify(first), await opens());
 		const openAll = () => page.evaluate(() => document.querySelectorAll('#app-settings .sgroup').forEach((g) => { g.open = true; }));
 		await openAll(); await sleep(150);
 		const heads = await page.locator('#app-settings h3').allTextContents();

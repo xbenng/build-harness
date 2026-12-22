@@ -12,6 +12,8 @@ for (const kind of ['desktop', 'phone']) {
 	await page.route('**/api/machines/pair', (r) => { asked.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { key: 'k', tag: 't', name: 'Lab PC', replace: 'lab-pc-1a2b3c', expires: new Date(Date.now() + 6e5).toISOString(), command: 'build-agent pair --key k', commands: { pair: 'build-agent pair --key k', unix: 'curl … | sh', windows: 'irm … | iex' } } }); });
 	await page.goto(`${BASE}/#/`); await page.waitForSelector('#open-settings', { state: 'attached' });
 	await page.evaluate(() => document.getElementById('open-settings').click());
+	await page.locator('.sgroup[data-g=machines]').waitFor({ state: 'attached' }); // its own page (#52): the tree on a desktop, the list on a phone
+	if (kind === 'phone') await page.locator('.sgroup[data-g=machines] > summary').tap(); else await page.locator('.stn[data-g=machines]').click();
 	const add = page.getByRole('button', { name: 'Add a machine' }); await add.waitFor(); await add.click();
 	const as = page.getByLabel('Pair as'); await as.waitFor();
 	check(`${kind}: Pair as offers a new machine or the paired one again`, (await as.locator('option').allTextContents()).join('|') === 'A new machine|Lab PC again (reinstalled)');

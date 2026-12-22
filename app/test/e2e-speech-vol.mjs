@@ -23,7 +23,7 @@ const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 0.01;
 let browser;
 const openSettings = async (page) => {
 	await page.evaluate(() => document.getElementById('open-settings').click());
-	await page.waitForSelector('#app-settings h3'); await openAllSettings(page); await page.waitForSelector(`${SEC} input[type=range]`);
+	await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page); await page.waitForSelector(`${SEC} input[type=range]`);
 };
 const closeSheet = (page) => page.evaluate(() => document.querySelector('#sheet .sheet-close, #sheet .close')?.click());
 try {
@@ -33,7 +33,7 @@ try {
 		await c.addInitScript(() => { window.__svl = 0; const add = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (t, ...a) { if (t === 'build-speech-vol') window.__svl++; return add.call(this, t, ...a); }; });
 		await page.goto(base + '/#/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await sleep(600);
 		await openSettings(page);
-		check(`${kind}: Spoken replies, this browser, 100 % and not muted by default`, await page.locator(`${SEC} h3`, { hasText: 'Spoken replies (this browser)' }).count() === 1
+		check(`${kind}: Spoken replies, this browser, 100 % and not muted by default`, await page.locator(`${SEC} h3`, { hasText: 'Spoken replies' }).filter({ has: page.locator('.sscope', { hasText: 'This browser' }) }).count() === 1
 			&& (await page.$eval(`${SEC} input[type=range]`, (e) => e.value)) === '100' && !(await page.$eval(`${SEC} input[type=checkbox]`, (e) => e.checked)) && (await page.textContent(`${SEC} output`)) === '100 %');
 		const box = await page.$eval(`${SEC} input[type=range]`, (e) => { const r = e.getBoundingClientRect(); return { w: r.width, inView: r.right <= innerWidth }; });
 		check(`${kind}: the slider is usable (${Math.round(box.w)} px wide, inside the screen)`, box.w >= 120 && box.inView);

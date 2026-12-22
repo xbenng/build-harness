@@ -561,17 +561,18 @@ async function appSettingsSheet(o) {
 		h('button', { class: 'pill-btn', id: 'prompts-edit', type: 'button', onclick: promptsSheet }, 'Edit'))),
 	(e) => { if (e.message !== 'Locked') promptsSum.replaceChildren(h('div', { class: 'sub' }, `Could not read them (${e.message}).`)); });
 
-	/* Grouped and filterable (Ben, 2026-12-02 design review P2-1): the groups, sections and filter box come from js/settings-groups.js;
+	/* Pages in a tree, filterable (#52; groups since Ben's 2026-12-02 design review P2-1): pages, tree and filter box come from js/settings-groups.js;
 	   below, only which section goes in which group. Every control keeps its id and behaviour; only where it sits changed. */
-	const { root, sec, group, none, fq, applyFilter } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; } });
+	const { root, sec, group, none, fq, applyFilter, layout } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; }, fresh: o?.again !== true, page: o?.page });
 	// Phones and other devices (remote access, js/devices.js): the module loads only when the server has a remote port or paired devices; else the section goes
 	const devSec = sec('devices', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/devices').then((st) => (st.remote || st.devices.length ? dvMod().then((m) => devSec.replaceChildren(m.devicesBox(st, again))) : devSec.remove())).catch((e) => { if (e.message !== 'Locked') devSec.remove(); });
 	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => (st.enabled || st.machines.length ? mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again))) : machSec.remove())).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // only where MESH_RELAY is set (docs/dev/remote-machines.md)
-	root.append(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
+	layout(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
 		group('chats', 'Chats', true,
-			sec('model', newModel), sec('new-mode', newModePref), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), machSec, sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
+			sec('model', newModel), sec('new-mode', newModePref), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
 			sec('chat-info', h('div', { class: 'sub' }, `A chat goes to sleep ${me.sleepAfterMin ?? 30} minutes after its last turn, never while something is running in the background. The next message wakes it in about two seconds.`),
-				h('div', { class: 'sub mt-2' }, 'New chats start in the permission mode chosen above; each chat can change its own.'))),
+				h('div', { class: 'sub mt-2' }, 'New chats start in the permission mode chosen above; each chat can change its own.')),
+			sec('scratch', scratchPref), sec('jobs', jobsPref)), group('machines', 'Machines', false, machSec),
 		group('look', 'Look', true,
 			sec('accent', h('h3', null, 'Accent colour (this browser)'), accentBox()),
 			S.accounts.length > 1 && sec('profile-colours', h('h3', null, 'Profile colours (all browsers)'), acctColorBox()),
@@ -579,22 +580,21 @@ async function appSettingsSheet(o) {
 			sec('font', h('h3', null, 'Font (this browser)'), fontBox()),
 			sec('messages', h('h3', null, 'Your messages (this browser)'), msgStyleBox()),
 			sec('marks', h('h3', null, 'Sidebar marks (this browser)'), markFxBox()),
-			sec('background', h('h3', null, 'Chat background (this browser)'), vizBgBox()),
-			sec('scratch', scratchPref), sec('jobs', jobsPref)),
+			sec('background', h('h3', null, 'Chat background (this browser)'), vizBgBox())),
 		group('voice', 'Voice & meetings', false, sec('voice', voicePref), sec('speech-vol', speechPrefBox()), sec('mic', sensPref), sec('headset', headsetPref), sec('cues', cuePrefBox()), sec('lexicon', lexPrefBox()), sec('minutes', minutesPref), sec('keep-audio', keepAudioPref({ prefs, radioList, TAB, again })), sec('insights', insightsPref({ prefs, radioList, TAB, again }))),
-		group('notify', 'Notifications & security', false, sec('notifications', notifications), sec('faceid', faceId), devSec, sec('public', h('h3', null, 'Public links'), sharePrefs())),
-		group('accounts', 'Accounts & usage', false, sec('accounts', h('h3', null, 'Claude accounts'), account), sec('usage', h('h3', null, 'Usage'), usage), sec('spares', h('h3', null, 'Spare logins'), spares), WP.seen() && sec('power', powerRatePref({ prefs, TAB, again })), sec('tools', h('h3', null, 'Tools & connectors'), toolsSummary()), sec('vault', h('h3', null, 'Vault'), vaultSummary())),
-		group('prompts', 'Prompts', false, sec('shared', h('h3', null, 'Shared prompt (every profile)'), shared), sec('system', h('h3', null, 'System prompts'), promptsSum)),
-		group('device', 'This device', false, iphone && sec('iphone', iphone), appWindow && sec('window', appWindow), fine && sec('media-open', mediaOpenPref()), keys && sec('keys', keys),
-			sec('address', h('h3', null, 'Address and version'), h('div', { class: 'sub' }, `Tailnet address ${me.ip || 'unknown'} · build ${window.BUILD_VERSION}`),
-				updatesBox(), wnRow,
+		group('notify', 'Notifications', false, sec('notifications', notifications)),
+		group('security', 'Security & sharing', false, sec('faceid', faceId), devSec, sec('public', h('h3', null, 'Public links'), sharePrefs()), sec('vault', h('h3', null, 'Vault'), vaultSummary())),
+		group('accounts', 'Claude accounts', false, sec('accounts', h('h3', null, 'Claude accounts'), account), sec('usage', h('h3', null, 'Usage'), usage), sec('spares', h('h3', null, 'Spare logins'), spares), WP.seen() && sec('power', powerRatePref({ prefs, TAB, again }))),
+		group('tools', 'Tools & prompts', false, sec('tools', h('h3', null, 'Tools & connectors'), toolsSummary()), sec('shared', h('h3', null, 'Shared prompt (every profile)'), shared), sec('system', h('h3', null, 'System prompts'), promptsSum)),
+		group('device', 'This device', false, iphone && sec('iphone', iphone), appWindow && sec('window', appWindow), fine && sec('media-open', mediaOpenPref()), keys && sec('keys', keys)),
+		group('about', 'About & updates', false,
+			sec('address', h('h3', null, 'Address and version'), h('div', { class: 'sub' }, `Tailnet address ${me.ip || 'unknown'} · build ${window.BUILD_VERSION}`), updatesBox(), wnRow,
 				h('div', { class: 'sub', id: 'about-version' }, `Version ${SITE.version || 'dev'}${SITE.channel ? ` · channel ${SITE.channel}` : ''}`),
 				h('button', { class: 'pill-btn mt-3', type: 'button', onclick: reloadApp }, 'Reload app'), h('button', { class: 'pill-btn mt-3', type: 'button', onclick: () => { ctx.resetHints?.(); toast('Gesture hints will show again.'); } }, 'Show gesture hints again')),
-			sec('hold', restartHold)),
-		group('danger', 'Danger', false, sec('restart', restartNow)),
+			sec('hold', restartHold), sec('restart', restartNow)),
 		none);
 	openSheet(root);
 	if (SQ) applyFilter();
 }
-return { appSettingsSheet, toolsSoon, usageIn, PK, openVault: () => vpMod().then((m) => m.vaultPage(), fail) }; // ⌥⇧V (js/shortcuts.js)
+return { appSettingsSheet, toolsSoon, usageIn, PK, openVault: () => vpMod().then((m) => m.vaultPage(), fail), pageLink: (hs) => { const m = /^#\/settings\/([a-z]{2,20})$/.exec(hs || ''); return m ? () => appSettingsSheet({ page: m[1] }) : null; } }; // ⌥⇧V (js/shortcuts.js); #/settings/<page> (#52)
 }

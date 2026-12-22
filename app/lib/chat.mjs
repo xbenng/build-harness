@@ -27,7 +27,7 @@ import { parseNote as parseFollowNote, followNote } from './follows.mjs'; import
 import { SECRET_TOOL, SECRET_NOTE, sweepRam } from './secrets.mjs';
 import { MCP_SCRIPT } from './concierge.mjs'; import { CommandMemory } from './commands.mjs'; import { retitleOnce, staleCheck, queuedRename, folderOf } from './shorttitle.mjs';
 import { MemLog, isMemoryPath } from './memlog.mjs';
-import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
+import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { applyProgress, expireBars, pollRemote } from './remote-progress.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, noLocalThere, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
 import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
 import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from './voice-heard.mjs';
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
@@ -106,7 +106,7 @@ export const ASK_ANSWER = new RegExp(`^${reEsc(cap(USER_NAME))} (?:answered|decl
 export async function secretHook(live, input) {
 	if (input.tool_name === SECRET_TOOL && input.tool_use_id) { live.secretCalls.set(input.tool_use_id, { agent: input.agent_id || null }); if (live.secretCalls.size > 50) live.secretCalls.delete(live.secretCalls.keys().next().value); }
 	const file = input.tool_name === 'Read' ? input.tool_input?.file_path : input.tool_name === 'Grep' ? input.tool_input?.path : null;
-	if (file && await live.mgr.isSecretFile(file, live.view.cwd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `That file holds a secret ${USER_NAME} entered through a secret form, and reading it would put the value into this chat. Use it by its path instead (a program or option that reads the file, or "$(cat <path>)" inside a command whose output does not include it).` } };
+	if (file && await live.mgr.isSecretFile(file, live.view.cwd, live.view)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `That file holds a secret ${USER_NAME} entered through a secret form, and reading it would put the value into this chat. Use it by its path instead (a program or option that reads the file, or "$(cat <path>)" inside a command whose output does not include it).` } };
 	return null;
 }
 // the card event of a secret form; meta never holds the value, so neither does this
@@ -221,7 +221,7 @@ export class Live {
 		this.turnStart = null; // when the current turn began (the working line's timer)
 		this.activity = null; // the phase the CLI reports between tokens: { kind: 'requesting' | 'compacting' | 'retry' | 'hook', since, … }
 		const meta = this.mgr.store.session(view.id) || {};
-		this.model = meta.model || process.env.DEFAULT_MODEL || null; // unset = Claude Code's own default
+		this.model = noLocalThere(view, meta.model || process.env.DEFAULT_MODEL || null); // unset = Claude Code's own default; a paired machine's chat never runs a local model (lib/local-llm.mjs)
 		this.mode = meta.mode || 'bypassPermissions'; // Sean, round 2: skip permissions + danger list
 		// where to go back to when a plan is approved: never assume "run freely" for a session that was asking first
 		this.lastNonPlan = this.mode !== 'plan' ? this.mode : meta.modeBeforePlan || 'bypassPermissions';
@@ -1972,6 +1972,7 @@ export class ChatManager {
 		const now = Date.now();
 		for (const v of this.views.values()) {
 			if (!v.bars || (!v.live && !v.bars.size)) continue;
+			if (isRemote(v.machine)) { pollRemote(this, v, now); continue; } // its file is on the machine (lib/remote-progress.mjs, issue #44)
 			let changed = false;
 			try {
 				const file = this.progressFile(v.id), size = statSync(file).size;
@@ -1979,24 +1980,11 @@ export class ChatManager {
 				if (size > (v.progOff || 0)) {
 					const from = Math.max(v.progOff || 0, size - (256 << 10)), buf = Buffer.alloc(size - from), fd = openSync(file, 'r');
 					try { readSync(fd, buf, 0, buf.length, from); } finally { closeSync(fd); }
-					v.progOff = size;
-					for (const line of buf.toString('utf8').split('\n')) {
-						if (!line.startsWith('{')) continue;
-						let r; try { r = JSON.parse(line); } catch { continue; }
-						const id = String(r.id || 'main').slice(0, 40); let b = v.bars.get(id);
-						if (!b || b.done) { if (v.bars.size >= 8 && !b) continue; b = { id, t0: now, n0: null, label: '' }; v.bars.set(id, b); }
-						if (typeof r.label === 'string' && r.label) b.label = r.label.slice(0, 80);
-						if (Number.isFinite(r.n)) { if (b.n0 == null) { b.n0 = r.n; b.t0 = now; } b.n = r.n; }
-						if (Number.isFinite(r.total) && r.total > 0) b.total = r.total;
-						if (Number.isFinite(r.pct)) { b.pct = Math.max(0, Math.min(100, r.pct)); if (b.p0 == null) { b.p0 = b.pct; b.t0 = now; } }
-						if (r.done) { b.done = true; b.ok = r.ok !== false; b.doneAt = now; }
-						b.at = now; changed = true;
-					}
+					v.progOff = size; changed = applyProgress(v, buf.toString('utf8'), now);
 					if (size > 1 << 20 && ![...v.bars.values()].some((b) => !b.done)) { writeFileSync(file, ''); v.progOff = 0; } // nothing running: start the file over
 				}
 			} catch {}
-			for (const [id, b] of v.bars) if ((b.done && now - b.doneAt > 6000) || now - b.at > 30 * 60_000) { v.bars.delete(id); changed = true; }
-			if (changed) v.emit({ t: 'status', status: v.status() }, { store: false });
+			if (expireBars(v, now) || changed) v.emit({ t: 'status', status: v.status() }, { store: false });
 		}
 	}
 

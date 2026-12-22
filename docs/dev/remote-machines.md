@@ -128,9 +128,16 @@ In order of what a usable remote chat needs:
    semantic index. Word and meaning search read a full copy of each listed transcript, kept in the machine's cache
    (`lib/remote-search.mjs`): fetched in the background, newest first, one at a time, only what changed; up to `MACHINE_SEARCH_MB`
    per machine (default 1024; 0 = title only), skipping transcripts over 64 MB. The copies stay while the machine is offline.
-4. **Tools that act on the server's disk are off for remote chats** until they are proxied: `run_script`, `request_secret`,
-   `vault_file`/`vault_run`. Claude's own tools already act on the remote machine, so nothing is lost but the extras.
-   (Silently acting on the server's disk is the failure to prevent.)
+4. **Tools that act on the server's disk are off for remote chats**: the vault tools (`vault_file`, `vault_run` …). Claude's own tools already act on the remote machine, so nothing is lost but the extras.
+   (Silently acting on the server's disk is the failure to prevent.) **`run_script` works there** (issue #40): the script runs in
+   the server's sandbox and each call is checked and carded here as for a local chat, while what the call is (its paths, against
+   that machine's home and real paths) and doing it (read, write, edit, glob, grep, bash, fetch) happen on the machine
+   (`agent/script.mjs` over `lib/script-ops.mjs`, the code the server uses for its own chats); MCP calls go to the chat's claude.
+   **`request_secret` works there** too: the card shows here as usual, and the value goes over the encrypted link to the agent,
+   which checks the path against that machine's home with the server's rules and writes the 0600 file there (`agent/secret.mjs`
+   over `lib/secret-file.mjs`; `secret.check`, `secret.write`, `secret.remove`). Read and run_script refuse those files as
+   they do here: they are recorded per machine (`m:<id>:<path>`) and a path is resolved on the machine (`secret.real`). A vault
+   `name` and RAM-only (`ephemeral`, card) forms are refused for a remote chat, with a message saying why.
 5. **Terminal** → `m.pty`; **file viewer** → `m.fs` (PDF/office previews fetch the file first); **memory explorer**, **Move**,
    **fork/rewind** → `m.fs` plus the SDK through the cache; **progress bars** → a `ctl` call instead of a server file; viz CPU/RAM
    → the agent reports its scope's usage.
@@ -172,6 +179,15 @@ personal one). So build tracks limits per account, through its profiles:
 - **An account no profile uses** is tracked on its own (`account:<email>`): its limits never touch a profile, no spare login is used for
   it, and when it runs out the chat moves to the fallback model (a one-model cap) or stops with a note and a wake at the reset
   (lib/failover.mjs machineLimit). Signing that machine in to a profile's account (milestone 9) gives it the profile's spares.
+- **A profile's own Claude folder on a machine** (issue #41, step 2). Settings → Machines lists build's other profiles under each
+  machine; "Give it its own sign-in" signs that profile in on the machine in a separate Claude folder, `~/.claude-build-<key>`
+  (`agent/folders.mjs`; key = `profileKey(name)`, the server only ever sends the key). A new chat of that profile there then runs with
+  that folder as `CLAUDE_CONFIG_DIR` (the claude stream's header `profile`) and stays the profile's chat, provided the folder is signed in
+  to that profile's account; otherwise the rule above applies. A chat stays in the folder its transcript is in (`bindAccount` asks
+  `session.find` first), so a resume always finds it. The agent lists, reads, moves and shelves transcripts across all its Claude
+  folders; a profile folder's rels start `@<key>/`, and its rows are listed under that profile. Build's cache keeps one layout (session
+  ids are unique) and writes a fork back into the folder of the chat it came from. Memory and tools on the machine still read only its
+  own folder.
 
 ## Choosing a machine
 
@@ -267,6 +283,30 @@ Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `pu
 - A running chat keeps what it started with. **Restart Claude** (`/restart`, the chat's settings, or all running chats of a profile or
   machine from Tools & connectors; `lib/restart-chat.mjs`) gives it a new process on the same conversation, never cutting work off.
 - On a Mac, `.mcp.json` files of projects in folders macOS asks about are not looked for (next section).
+
+## Claude Code version
+
+Settings → Machines shows which Claude Code each machine runs, beside its sign-in (issue #42). The agent asks its own `claude
+--version` (`agent/claude-update.mjs`: `claude.version`); the server compares it with the claude this build's Agent SDK bundles
+(`lib/claude-version.mjs` `machineVerdict`, asked at most every 10 minutes). An older one is the risky pairing (the SDK may pass a
+flag it does not know) and the row says so, with **Update Claude Code**, which runs Claude Code's own `claude update` there
+(`claude.update`, `ctl: 'never'`). Newer is fine. A running chat keeps its process; the next one starts the new claude.
+
+## Memory
+
+Each paired machine's Claude Code memory shows in the Projects page (`#/projects`) beside this server's, as one more profile named
+`m:<machine id>` whose chip is the machine's name (`lib/machine-memory.mjs`, issue #39):
+
+- **Where it runs.** The agent runs the server's own `lib/memory.mjs` over that machine's Claude folder (`agent/memory.mjs`:
+  `memory.list`, `.folder`, `.note`, `.save`, `.remove`, `.undo`, `.move`, `.fix`, `.drop`, `.merge`). Each call carries the names
+  this server knows for that machine's folders (its projects there, its chats' folders), so folders are named as on the server.
+- **Changes** are the same as for this server's notes: edit, delete (to `memory-trash` in the agent's folder; Undo brings it back,
+  its id is `m:<machine id>:<id>`), move between that machine's folders, index fixes, a leftover folder's merge or removal. Notes
+  do not move between computers, and Promote (the shared notes) is for this server's notes only.
+- **Offline**, a machine keeps the folders it had when last asked, marked offline and read-only; a machine never asked is left out.
+  An agent from before this shows a note that it updates itself when it next connects.
+- **Ask Claude** on a machine's folder starts the chat on that machine.
+- On a Mac, folders macOS asks about are never looked in (next section): their CLAUDE.md is not listed and they are never called gone.
 
 ## macOS permissions
 

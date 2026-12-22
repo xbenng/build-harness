@@ -24,13 +24,14 @@ export async function readBundle(root) {
 }
 // writes files ([{ path, data: Buffer }]) as the new contents of `root`, keeping the old one beside it until the new one is in place.
 // Only paths the new list names, never outside root. The caller restarts the agent afterwards.
+export const EXEC = /\.sh$|^tools\/build-progress$/; // run directly: the installers and build-progress (agent/progress.mjs)
 export async function replaceBundle(root, files) {
 	const listFile = files.find((f) => f.path === LIST); if (!listFile) throw new Error('the update has no file list');
 	const allowed = new Set(parseList(listFile.data.toString('utf8')));
 	if (files.some((f) => !allowed.has(f.path))) throw new Error('the update names a file outside its list');
 	const next = `${root}.new`, old = `${root}.old`;
 	await fsp.rm(next, { recursive: true, force: true });
-	for (const f of files) { const p = path.join(next, f.path); await fsp.mkdir(path.dirname(p), { recursive: true }); await fsp.writeFile(p, f.data, { mode: f.path.endsWith('.sh') ? 0o755 : 0o644 }); }
+	for (const f of files) { const p = path.join(next, f.path); await fsp.mkdir(path.dirname(p), { recursive: true }); await fsp.writeFile(p, f.data, { mode: EXEC.test(f.path) ? 0o755 : 0o644 }); }
 	await fsp.rm(old, { recursive: true, force: true });
 	await fsp.rename(root, old);
 	try { await fsp.rename(next, root); } catch (e) { await fsp.rename(old, root).catch(() => {}); throw e; }
