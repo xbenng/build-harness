@@ -11,7 +11,7 @@ const browser = await launch();
 for (const kind of ['desktop', 'phone']) {
 	const page = await (await ctx(browser, kind)).newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message));
 	const open = async () => { await page.evaluate(() => document.getElementById('open-settings').click()); await page.locator('#app-settings').waitFor(); await sleep(300); };
-	const close = async () => { await page.keyboard.press('Escape'); await page.locator('#app-settings').waitFor({ state: 'detached' }); };
+	const close = async () => { await page.keyboard.press('Escape'); await page.locator('#sheet').waitFor({ state: 'hidden' }); }; // the sheet hides; its content stays until the next one
 	const shown = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.getClientRects().length).map((g) => g.dataset.g).join());
 	const opens = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.open).map((g) => g.dataset.g).join());
 	// a Look control that saves to the server and repaints the sheet (job runs in the list): the new sheet must stay on the same page
