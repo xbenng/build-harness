@@ -23,6 +23,7 @@ import { spawn, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
+import { folderOf } from './folders.mjs';
 
 const WIN = process.platform === 'win32';
 export const PROTO = 3; // the runner protocol level this speaks (3: over a build-agent channel, resumable)
@@ -186,7 +187,12 @@ export class ClaudeProcs {
 		this.byKey.set(p.key, p);
 		p.attach(stream);
 		let child;
-		try { child = spawn(bin, args, { cwd, env: childEnv(header.env), stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true }); }
+		const env = childEnv(header.env);
+		if (header.profile) { // a build profile's own Claude folder here (folders.mjs, issue #41), made on first use (its sign-in)
+			try { env.CLAUDE_CONFIG_DIR = folderOf(String(header.profile)); await fsp.mkdir(env.CLAUDE_CONFIG_DIR, { recursive: true, mode: 0o700 }); }
+			catch (e) { this.forget(p); return fail(`no Claude folder for that profile: ${e.message}`); }
+		}
+		try { child = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: !WIN, windowsHide: true }); }
 		catch (e) { this.forget(p); return fail(`could not start claude: ${e.message}`); }
 		p.child = child; stream.off('data', keep); for (const d of early.splice(0)) p.input(d);
 		child.once('error', (e) => { if (!p.started) { p.done = true; p.emit('F', json({ error: `could not start claude in ${cwd}: ${e.code === 'ENOENT' ? 'the folder or the claude binary is missing' : e.message}` })); p.stream?.end(); this.forget(p); } });

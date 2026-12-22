@@ -179,6 +179,15 @@ personal one). So build tracks limits per account, through its profiles:
 - **An account no profile uses** is tracked on its own (`account:<email>`): its limits never touch a profile, no spare login is used for
   it, and when it runs out the chat moves to the fallback model (a one-model cap) or stops with a note and a wake at the reset
   (lib/failover.mjs machineLimit). Signing that machine in to a profile's account (milestone 9) gives it the profile's spares.
+- **A profile's own Claude folder on a machine** (issue #41, step 2). Settings → Machines lists build's other profiles under each
+  machine; "Give it its own sign-in" signs that profile in on the machine in a separate Claude folder, `~/.claude-build-<key>`
+  (`agent/folders.mjs`; key = `profileKey(name)`, the server only ever sends the key). A new chat of that profile there then runs with
+  that folder as `CLAUDE_CONFIG_DIR` (the claude stream's header `profile`) and stays the profile's chat, provided the folder is signed in
+  to that profile's account; otherwise the rule above applies. A chat stays in the folder its transcript is in (`bindAccount` asks
+  `session.find` first), so a resume always finds it. The agent lists, reads, moves and shelves transcripts across all its Claude
+  folders; a profile folder's rels start `@<key>/`, and its rows are listed under that profile. Build's cache keeps one layout (session
+  ids are unique) and writes a fork back into the folder of the chat it came from. Memory and tools on the machine still read only its
+  own folder.
 
 ## Choosing a machine
 
