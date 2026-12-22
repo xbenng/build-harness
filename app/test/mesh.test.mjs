@@ -208,6 +208,38 @@ test('end to end: pair a machine, see it online, call it over the channel, then 
 	} finally { loop?.stop(); await w.done(); }
 });
 
+test('pairing again as an existing machine (a reinstall, issue #38): same id and name, a new key; the old key is refused', async () => {
+	const w = await world();
+	let loop, loop2;
+	try {
+		const st = await pair({ dir: w.agentDir, relay: w.url, pairingKey: (await w.machines.startPairing({ name: 'Lab PC' })).key, name: 'Lab PC', platform: 'linux-x64' });
+		const serve = (mux) => mux.handle('ping', (x) => ({ pong: x.n }));
+		loop = (await AgentLoop.open(w.agentDir, { serve, minBackoffMs: 20, maxBackoffMs: 200 })).start();
+		await until(() => w.machines.list()[0]?.online, 5000, 'presence');
+		const before = w.machines.list()[0];
+		await assert.rejects(w.machines.startPairing({ replace: 'nope-000000' }), /no such machine/);
+		const p = await w.machines.startPairing({ replace: st.machine });
+		assert.equal(p.replace, st.machine); assert.equal(p.name, 'Lab PC', 'its name, when none is given');
+		// the reinstalled agent: a new folder, so a new key
+		loop.stop();
+		const dir2 = path.join(w.root, 'agent-reinstalled');
+		const st2 = await pair({ dir: dir2, relay: w.url, pairingKey: p.key, name: 'whatever-host', platform: 'linux-arm64' });
+		assert.equal(st2.machine, st.machine, 'the same id');
+		const after = w.machines.list();
+		assert.equal(after.length, 1); assert.equal(after[0].name, 'Lab PC'); assert.equal(after[0].platform, 'linux-arm64');
+		assert.notEqual(after[0].fingerprint, before.fingerprint, 'a new key'); assert.notEqual(after[0].paired, before.paired);
+		loop2 = (await AgentLoop.open(dir2, { serve, minBackoffMs: 20, maxBackoffMs: 200 })).start();
+		await until(async () => { try { return (await (await w.machines.connect(st.machine)).call('ping', { n: 3 })).pong === 3; } catch { return false; } }, 8000, 'the new agent answers');
+		loop2.stop(); await until(() => !w.machines.list()[0].online, 5000, 'offline');
+		// the old install (old key, same id) is refused by this server
+		let refused = null;
+		const old = (await AgentLoop.open(w.agentDir, { serve, minBackoffMs: 20, maxBackoffMs: 200 })); old.on('error', (e) => { refused = e; });
+		old.start(); await new Promise((r) => setTimeout(r, 1500));
+		await assert.rejects(w.machines.connect(st.machine).then((m) => m.call('ping', { n: 1 }, { timeoutMs: 1500 })));
+		old.stop();
+	} finally { loop?.stop(); loop2?.stop(); await w.done(); }
+});
+
 test('pairing: the name chosen in build wins, goes into every command, and must be shell-safe', async () => {
 	const w = await world();
 	try {

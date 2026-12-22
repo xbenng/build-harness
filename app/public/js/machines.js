@@ -114,7 +114,8 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 		inp.focus();
 	}
 
-	// Add a machine: its name first, then the one-line install commands (or the pair command) with a one-time key, then the wait for it
+	// Add a machine: its name first, then the one-line install commands (or the pair command) with a one-time key, then the wait for it.
+	// "Pair as" (issue #38, only with machines paired): a new machine, or one already paired again after a reinstall: same id, new key
 	function pairSheet(st, again) {
 		const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,63}$/; // as lib/machines.mjs MACHINE_NAME
 		const inp = h('input', { class: 'field', type: 'text', placeholder: 'e.g. Lab PC', maxlength: '64', 'aria-label': 'Name for the new machine', autocomplete: 'off', spellcheck: 'false' });
@@ -122,22 +123,30 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 		const hint = h('div', { class: 'sub mt-2' });
 		const ok = () => NAME.test(inp.value.trim());
 		inp.addEventListener('input', () => { go.disabled = !ok(); hint.textContent = inp.value.trim() && !ok() ? 'Letters, digits, spaces and . _ ( ) - only, up to 64.' : ''; });
+		const as = h('select', { class: 'field mb-2', 'aria-label': 'Pair as' }, h('option', { value: '' }, 'A new machine'), ...st.machines.map((m) => h('option', { value: m.id }, `${m.name} again (after reinstalling build-agent there)`)));
+		const asNote = h('div', { class: 'sub mb-3' });
+		as.addEventListener('change', () => {
+			const m = st.machines.find((x) => x.id === as.value);
+			asNote.textContent = m ? `It keeps “${m.name}”’s id, so its chats, jobs and projects stay with it. It gets a new key: the agent installed there before stops working.${m.online ? ` “${m.name}” is online now; pairing again disconnects it.` : ''}` : '';
+			if (m) inp.value = m.name; inp.dispatchEvent(new Event('input'));
+		});
 		const next = async () => {
 			if (!ok()) return;
 			go.disabled = true;
-			let p; try { p = await api('POST', '/api/machines/pair', { name: inp.value.trim() }); } catch (e) { go.disabled = false; fail(e); return; }
+			let p; try { p = await api('POST', '/api/machines/pair', { name: inp.value.trim(), ...(as.value ? { replace: as.value } : {}) }); } catch (e) { go.disabled = false; fail(e); return; }
 			showPair(st, again, p);
 		};
 		go.addEventListener('click', next);
 		inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } });
 		openSheet(h('div', { id: 'mach-pair-sheet' }, h('h2', null, 'Add a machine'),
+			...(st.machines.length ? [h('div', { class: 'sub mb-2' }, 'Pair as'), as, asNote] : []),
 			h('div', { class: 'sub mb-3' }, 'What should build call it? It shows on the machine’s chats.'), inp, hint,
 			h('div', { class: 'row mt-3 gap-2' }, go, h('button', { class: 'btn', type: 'button', onclick: closeSheet }, 'Cancel'))));
 		inp.focus();
 	}
 
 	function showPair(st, again, p) {
-		const known = new Set(st.machines.map((m) => m.id));
+		const known = new Map(st.machines.map((m) => [m.id, m.paired])); // a machine paired again keeps its id: its pairing time changes
 		const left = h('span'), status = h('div', { class: 'sub mt-2', role: 'status', 'aria-live': 'polite' });
 		const until = Date.parse(p.expires), c = p.commands || { pair: p.command };
 		const block = (title, note, cmd) => [
@@ -151,7 +160,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 				h('details', { class: 'mt-3' }, h('summary', null, 'build-agent already installed there'), ...block('Pair only', null, c.pair))]
 			: [h('div', { class: 'sub' }, 'On the computer to add, install build-agent, then run this there. (This server does not have the agent\u2019s files for a one-line install: its image or checkout lacks agent/.)'),
 				...block('Pair', null, c.pair)];
-		const node = h('div', { id: 'mach-pair-sheet' }, h('h2', null, `Add “${p.name || 'a machine'}”`), ...blocks,
+		const node = h('div', { id: 'mach-pair-sheet' }, h('h2', null, p.replace ? `Pair “${p.name}” again` : `Add “${p.name || 'a machine'}”`), ...blocks,
 			h('div', { class: 'sub mt-3' }, 'The key works once. ', left),
 			status,
 			h('div', { class: 'sub mt-3' }, `The machine prints this server’s key when it pairs: ${st.fingerprint}. If it shows another, stop: something between them is not your relay.`),
@@ -165,7 +174,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			if (!paired) left.textContent = ms > 0 ? `It runs out in ${Math.ceil(ms / 60000)} min.` : 'It ran out: close this and add the machine again for a new one.';
 			if ((paired || ms > 0) && !document.hidden) {
 				try {
-					const r = await api('GET', '/api/machines'), m = paired ? r.machines.find((x) => x.id === paired) : r.machines.find((x) => !known.has(x.id));
+					const r = await api('GET', '/api/machines'), m = paired ? r.machines.find((x) => x.id === paired) : r.machines.find((x) => !known.has(x.id) || (x.id === p.replace && x.paired !== known.get(x.id)));
 					if (m && !paired) { paired = m.id; left.textContent = ''; toast(`Paired “${m.name}”.`); }
 					if (m) status.textContent = m.online ? `“${m.name}” is paired and online.` : `Paired “${m.name}”. It shows as online once build-agent is running there.`;
 					if (m?.online) return;
