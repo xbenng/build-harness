@@ -34,7 +34,7 @@ const SMOKE_MAP = [
 	[/^app\/(public\/js\/qt-panel\.js|test\/e2e-qt-panel\.mjs)$/, ['e2e-qt-panel', 'sheets-stub']], // the Mac app's Quick thought panel page (?panel=thought)
 	[/^app\/(public\/js\/speech-vol\.js|public\/voice\/(voice\.js|index\.html)|test\/e2e-speech-vol\.mjs)$/, ['e2e-speech-vol']], // Claude's voice volume and mute (Settings, keys, Read aloud, the voice page)
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
-	[/^app\/(public\/js\/turn-cards\.js|test\/turnplan-fold-stub\.mjs)$/, ['turnplan-fold-stub', 'transcript-stub']], // the turn's checklist and recap cards (update_plan / wrap_up), the checklist's fold
+	[/^app\/(public\/js\/turn-cards\.js|test\/turnplan-fold-stub\.mjs)$/, ['turnplan-fold-stub', 'transcript-stub']], // the turn's checklist and recap cards (TodoWrite / task tools / wrap_up), the checklist's fold
 	[/^app\/public\/js\/keys\.js$/, ['e2e-keys-platform', 'shell-*', 'stash-stub', 'sheets-stub']], // keys on every platform, layout and IME
 	[/^app\/public\/js\/row-menu-key\.js$/, ['e2e-shortcuts', 'sidebar-stub']], // a sidebar row's menu from the keyboard
 	[/^app\/public\/js\/(shortcuts|chat-sheets|tabkeys)\.js$/, ['e2e-shortcuts', 'e2e-link-rclick', 'sheets-stub']], // the shortcut list and the keys it adds (docs/features/keyboard-shortcuts.md)
