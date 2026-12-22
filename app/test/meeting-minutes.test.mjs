@@ -403,8 +403,9 @@ test('model choice: pref, then MEETING_MINUTES_MODEL, then Sonnet; the final pas
 
 test('thinking off is said the way each model accepts it; a 400 about thinking moves to the next form and is remembered', async () => {
 	// what the API answered on 2026-12-01: Haiku 5.5 takes disabled, Sonnet 5.5 only between_tools, Opus 5.5 neither (no field)
-	const accepts = { 'claude-haiku-5-5': 'disabled', 'claude-sonnet-5-5': 'between_tools', 'claude-opus-5-5': null, 'claude-new-model': 'between_tools' };
-	assert.deepEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'x'].map((m) => NO_THINK[noThinkFirst(m)]), ['disabled', 'between_tools', null, 'disabled']);
+	// and the 5.6 models (2026-12-22) take no thinking field, like Opus 5.5
+	const accepts = { 'claude-haiku-5-5': 'disabled', 'claude-sonnet-5-5': 'between_tools', 'claude-opus-5-5': null, 'claude-sonnet-5-6': null, 'claude-opus-5-6': null, 'claude-new-model': 'between_tools' };
+	assert.deepEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'x'].map((m) => NO_THINK[noThinkFirst(m)]), ['disabled', 'between_tools', null, null, null, 'disabled']);
 	const r = await rig({ answer: (req) => {
 		const th = req.thinking?.type ?? null;
 		if (th !== accepts[req.model]) throw Object.assign(new Error(`400 "thinking.type.${th}" is not supported for this model`), { status: 400 });
