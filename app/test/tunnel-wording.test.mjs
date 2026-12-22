@@ -6,7 +6,8 @@ import { desktopTools } from '../lib/desktoptools.mjs';
 
 const text = (tunnel) => {
 	const live = { view: { id: 'x' }, mgr: { desktops: { tunnel, list: () => [] } } };
-	return desktopTools(live).map((t) => [t.description, JSON.stringify(t.inputSchema ?? t.schema ?? {})].join(' ')).join('\n');
+	const args = (t) => Object.values(t.inputSchema || {}).map((z) => z?.description || z?._def?.innerType?.description || '');
+	return desktopTools(live).map((t) => [t.description, ...args(t)].join(' ')).join('\n');
 };
 
 test('no tunnel command: no tool says "tunnel"', () => {
