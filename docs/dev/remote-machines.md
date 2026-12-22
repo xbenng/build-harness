@@ -271,6 +271,14 @@ Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `pu
   machine from Tools & connectors; `lib/restart-chat.mjs`) gives it a new process on the same conversation, never cutting work off.
 - On a Mac, `.mcp.json` files of projects in folders macOS asks about are not looked for (next section).
 
+## Claude Code version
+
+Settings → Machines shows which Claude Code each machine runs, beside its sign-in (issue #42). The agent asks its own `claude
+--version` (`agent/claude-update.mjs`: `claude.version`); the server compares it with the claude this build's Agent SDK bundles
+(`lib/claude-version.mjs` `machineVerdict`, asked at most every 10 minutes). An older one is the risky pairing (the SDK may pass a
+flag it does not know) and the row says so, with **Update Claude Code**, which runs Claude Code's own `claude update` there
+(`claude.update`, `ctl: 'never'`). Newer is fine. A running chat keeps its process; the next one starts the new claude.
+
 ## Memory
 
 Each paired machine's Claude Code memory shows in the Projects page (`#/projects`) beside this server's, as one more profile named

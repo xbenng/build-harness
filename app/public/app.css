@@ -3548,6 +3548,7 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .mach-warn { color: var(--warn); }
 .kv .ol .mach-login { display: block; }
 .kv .ol .mach-login.bad { color: var(--bad); }
+.kv .ol .mach-cc { display: block; margin-top: 4px; color: var(--bad); } /* Claude Code older than build expects (js/machines.js, issue #42) */
 .mach-mac { margin: var(--sp-2) 0; font-size: var(--fs-13); color: var(--muted); }
 @media (max-width: 899px) { #machines-box > .kv { flex-wrap: wrap; } #machines-box > .kv > .ol { flex: 1 1 100%; } } /* four buttons left its name a sliver on a phone */
 .mach-mac summary { cursor: pointer; padding: var(--sp-1) 0; }

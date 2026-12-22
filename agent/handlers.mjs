@@ -34,6 +34,7 @@
 //   memory.list / .folder / .note / .save / .remove / .undo / .move / .fix / .drop / .merge {args, places, cwds}: this machine's Claude
 //                                   Code memory for the Projects page; the same calls as the server's /api/memory routes (memory.mjs)
 //   script.prepare / script.op / script.stop: run_script's calls for a chat here (script.mjs over app/lib/script-ops.mjs)
+//   claude.version / claude.update   which Claude Code runs here, and `claude update` (claude-update.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty and pty.resume (pty.mjs: the in-app terminal, which outlives a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
@@ -58,6 +59,7 @@ import * as code from './code.mjs';
 import { machineTools } from './tools.mjs';
 import { machineMemory } from './memory.mjs';
 import { scriptOps } from './script.mjs';
+import { claudeUpdate } from './claude-update.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
@@ -185,6 +187,9 @@ let procs = null;
 export const resetProcs = () => { procs?.stopAll(); procs = null; }; // the agent is stopping (and tests: a fresh agent)
 export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () => {}, procOpts = {} } = {}) {
 	const claudeBin = bin === undefined ? findClaude() : Promise.resolve(bin);
+	const cu = claudeUpdate(claudeBin);
+	mux.handle('claude.version', () => cu.version());
+	mux.handle('claude.update', () => cu.update());
 	procs ||= new ClaudeProcs({ bin: claudeBin, log, ...procOpts }); // one per agent process: chats outlive the channel they started on
 	bridge.mux = mux;
 	const port = ctlBridge(log);

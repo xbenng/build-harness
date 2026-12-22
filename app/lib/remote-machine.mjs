@@ -25,6 +25,7 @@ import { remoteTermCommand } from './remote-term.mjs';
 import { SearchCopies } from './remote-search.mjs';
 import { Kept } from './machine-kept.mjs';
 import { ClaudeLogin } from './login.mjs';
+import { sdkClaudeVersion, machineVerdict } from './claude-version.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
@@ -423,6 +424,19 @@ export class RemoteMachine {
 			if (was && was !== this.profile) view.emit?.({ t: 'note', text: `This chat runs under the “${this.profile}” profile, not “${was}”: ${this.label} is signed in to Claude as ${a?.email || 'the account'} “${this.profile}” uses, and a machine has one Claude login. Its usage limits and spare logins are “${this.profile}”’s.` });
 		}
 		else view.payKey = a?.email ? `account:${a.email.toLowerCase()}` : `machine:${this.id}`;
+	}
+	// Which Claude Code runs there, against what this build expects (issue #42): asked at most every 10 minutes; update() runs
+	// `claude update` there and asks again. An agent from before this answers ENOMETHOD: unknown, nothing to offer.
+	async claudeVersion({ fresh = false } = {}) {
+		if (!fresh && this.claudeV && Date.now() - this.claudeV.at < 10 * 60_000) return this.claudeV.v;
+		const [{ claude: expect }, r] = await Promise.all([sdkClaudeVersion(), this.call('claude.version', {}, { timeoutMs: 30_000 }).catch((e) => (e?.code === 'ENOMETHOD' ? { old: true } : Promise.reject(e)))]);
+		const v = { ...machineVerdict({ have: r.version || null, expect, label: this.label }), ...(r.old ? { oldAgent: true } : {}) };
+		this.claudeV = { at: Date.now(), v }; return v;
+	}
+	async updateClaude() {
+		const r = await this.call('claude.update', {}, { timeoutMs: 11 * 60_000 }).catch((e) => { throw e?.code === 'ENOMETHOD' ? fail(409, `${this.label} has an older build agent; it updates itself when no chat is running there, then this works.`) : e; });
+		this.claudeV = null; const v = await this.claudeVersion({ fresh: true }).catch(() => null);
+		return { ok: r.ok, out: r.out, claude: v };
 	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
 	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }

@@ -27,8 +27,9 @@ export function machinesRoutes({ machines, remotes = () => null, projects = () =
 		['GET', '/api/machines/:id/login', async ({ res, params }) => {
 			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');
 			if (!m.online) return json(res, 200, { known: false, offline: true });
-			const st = await m.login().status(), profile = st.email ? await m.profileOf(st.email) : null; // the profile whose account it is: limits and spares are shared with it
-			return json(res, 200, { ...st, profile });
+			const [st, claude] = await Promise.all([m.login().status(), m.claudeVersion().catch(() => null)]); // claude: which Claude Code runs there (issue #42)
+			const profile = st.email ? await m.profileOf(st.email) : null; // the profile whose account it is: limits and spares are shared with it
+			return json(res, 200, { ...st, profile, claude });
 		}, { where: { id: ID } }],
 		['POST', '/api/machines/:id/login/:step', async ({ req, res, params }) => {
 			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');
@@ -39,6 +40,12 @@ export function machinesRoutes({ machines, remotes = () => null, projects = () =
 				login.cancel(); return json(res, 200, { ok: true });
 			} catch (e) { const err = asHttp(e); if (e.restart) err.restart = true; throw err; }
 		}, { ctl: 'never', where: { id: ID, step: /^(start|code|cancel)$/ } }],
+		// Claude Code there is older than this build expects: `claude update` on it (issue #42). The person's, never a chat's
+		['POST', '/api/machines/:id/claude/update', async ({ res, params }) => {
+			const m = remotes()?.get(params.id); if (!m) throw new HttpError(404, 'no such machine');
+			if (!m.online) throw new HttpError(409, `${m.label} is offline.`);
+			try { return json(res, 200, await m.updateClaude()); } catch (e) { throw asHttp(e); }
+		}, { ctl: 'never', where: { id: ID } }],
 		// VS Code on a machine (lib/machine-code.mjs): how a folder there opens, and its tunnel. Changing either is the person's, never a chat's
 		['GET', '/api/machines/:id/code', async ({ res, params, url }) => { try { return json(res, 200, await vs().view(params.id, { fresh: url.searchParams.get('fresh') === '1' })); } catch (e) { throw asHttp(e); } }, { where: { id: ID } }],
 		['PUT', '/api/machines/:id/code', async ({ req, res, params }) => { const b = await body(req); try { await vs().set(params.id, b); return json(res, 200, await vs().view(params.id)); } catch (e) { throw asHttp(e); } }, { ctl: 'never', where: { id: ID } }],
