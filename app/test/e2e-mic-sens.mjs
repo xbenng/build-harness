@@ -26,7 +26,7 @@ try {
 	await page.waitForSelector(LIST);
 	const opt = page.locator(`${LIST} .optc`);
 	check('settings: five steps, Normal on', (await opt.count()) === 5 && (await opt.nth(2).getAttribute('aria-checked')) === 'true');
-	check('settings: heading says this browser', await page.locator('#app-settings h3', { hasText: 'Microphone sensitivity (this browser)' }).count() === 1);
+	check('settings: heading says this browser', await page.locator('#app-settings h3', { hasText: 'Microphone sensitivity' }).filter({ has: page.locator('.sscope', { hasText: 'This browser' }) }).count() === 1);
 	await opt.nth(3).click(); await page.waitForTimeout(600);
 	check('pick Less sensitive: stored', (await page.evaluate(() => localStorage.voiceSens)) === 'low');
 	check('sheet repainted with it on', (await page.locator(`${LIST} .optc`).nth(3).getAttribute('aria-checked')) === 'true');

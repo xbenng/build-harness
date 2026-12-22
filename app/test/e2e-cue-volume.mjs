@@ -28,7 +28,7 @@ try {
 		const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message));
 		await page.goto(BASE + '/#/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await page.waitForTimeout(800);
 		await openSheet(page);
-		check(`${tag}: heading says this browser`, await page.locator(`${SEC} h3`, { hasText: 'Conversation sounds (this browser)' }).count() === 1);
+		check(`${tag}: heading says this browser`, await page.locator(`${SEC} h3`, { hasText: 'Conversation sounds' }).filter({ has: page.locator('.sscope', { hasText: 'This browser' }) }).count() === 1);
 		check(`${tag}: default 50 %, on`, (await page.$eval(`${SEC} input[type=range]`, (e) => e.value)) === '50' && await page.$eval(`${SEC} input[type=checkbox]`, (e) => e.checked) && (await page.textContent(`${SEC} output`)) === '50 %');
 		const box = await page.$eval(`${SEC} input[type=range]`, (e) => { const r = e.getBoundingClientRect(); return { w: r.width, inView: r.right <= innerWidth }; });
 		check(`${tag}: the slider is usable (${Math.round(box.w)} px wide, inside the screen)`, box.w >= 120 && box.inView);

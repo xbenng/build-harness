@@ -56,7 +56,7 @@ export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, page
 		oninput: (e) => { setQ(e.target.value); applyFilter(); },
 		onkeydown: (e) => { if (e.key === 'Escape' && fq.value) { e.preventDefault(); e.stopPropagation(); fq.value = ''; setQ(''); applyFilter(); } } });
 	nav.addEventListener('keydown', (e) => {
-		const bs = [...nav.children].filter((b) => !b.classList.contains('none')), i = bs.indexOf(document.activeElement); if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+		const bs = [...nav.children].filter((b) => b.getClientRects().length), i = bs.indexOf(document.activeElement); if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
 		if (e.key === 'ArrowRight' || e.key === 'Enter') { const g = groups.find((x) => x.dataset.g === bs[i].dataset.g); if (!g.open || groups.some((x) => x.open && x !== g)) show(g.dataset.g); const f = [...g.querySelectorAll(FOCUS)].find((x) => x.getClientRects().length); if (f) { e.preventDefault(); f.focus(); } return; }
 		const j = { ArrowDown: Math.min(i + 1, bs.length - 1), ArrowUp: Math.max(i - 1, 0), Home: 0, End: bs.length - 1 }[e.key]; if (j === undefined) return;
 		e.preventDefault(); bs[j].focus(); show(bs[j].dataset.g);
