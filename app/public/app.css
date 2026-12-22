@@ -1150,10 +1150,12 @@ html.standalone .vmd > .prose { max-width: calc(864px * var(--mdz)); margin-left
 .qf-row.qf-top.blank { opacity: .55; } .qf-row.qf-top.blank.on { background: transparent; box-shadow: none; } .qf-row.qf-top.blank.on::before { content: none; } /* nothing typed: the starter set (js/quick-find.js starter()) is the point; the top row only says what typing does */
 @media (pointer: coarse) { .qf-mode .qf-acts { display: none; } } /* touch: the row's send button, swipes and the hold preview do it; the line stays one line */
 .qf-wrap { position: relative; flex: 1; min-height: 140px; margin: 4px -8px 0; }
-.qf-bar { position: absolute; left: 8px; right: 8px; top: 0; height: 2px; border-radius: 1px; z-index: 1; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat; transition: opacity var(--dur-2); }
-.qf-bar.on { opacity: .9; animation: qf-scan 1.1s linear infinite; }
-@keyframes qf-scan { from { background-position: -40% 0; } to { background-position: 140% 0; } }
-@media (prefers-reduced-motion: reduce) { .qf-bar.on { animation: none; background: color-mix(in srgb, var(--accent) 50%, transparent); } }
+.qf-bar { position: absolute; left: 8px; right: 8px; top: 0; height: 2px; border-radius: 1px; z-index: 1; opacity: 0; pointer-events: none; overflow: hidden; transition: opacity var(--dur-2); }
+.qf-bar::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--accent), transparent); transform: translateX(-100%); }
+.qf-bar.on { opacity: .9; } .qf-bar.on::before { animation: qf-scan 1.1s linear infinite; }
+/* endless animations move only transform or opacity: WebKit composites those without repainting (a moving background, margin or shadow repaints every frame) */
+@keyframes qf-scan { to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .qf-bar.on::before { animation: none; display: none; } .qf-bar.on { background: color-mix(in srgb, var(--accent) 50%, transparent); } }
 .qf-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; box-sizing: border-box; }
 .qf-row.qf-chatrow { height: 78px; } .qf-row.qf-one { height: 58px; } .qf-row.qf-top { height: 44px; min-height: 0; }
 .qf-row.holding { background: var(--surface); transition: background var(--dur-4) var(--ease-out); }
@@ -1557,9 +1559,9 @@ html[data-theme="obsidian"] .stchip .active i { --wk: var(--working); }
 .stchip .stn.zero { opacity: .45; }
 .stchip:not(.on) .stn:not(.zero) { color: var(--fg); }
 .pinmark { flex: none; display: grid; place-items: center; color: var(--accent); }
-.convomark { flex: none; position: relative; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--accent); background: var(--accent-soft); }
-.convomark::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); animation: convoping 2.4s ease-out infinite; }
-@keyframes convoping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.convomark { flex: none; position: relative; isolation: isolate; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--accent); background: var(--accent-soft); }
+.convomark::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: color-mix(in srgb, var(--accent) 55%, transparent); opacity: 0; animation: convoping 2.4s ease-out infinite; }
+@keyframes convoping { 0% { transform: scale(1); opacity: 1; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
 /* the pin's one place, left of the time, and the time's place that the ✕ takes on hover (2026-12-01, sidebar.js pinSlot/timeSlot) */
 .srow .pslot { flex: none; width: 22px; height: 20px; display: grid; place-items: center; margin-right: -4px; }
 .row-pin { width: 22px; height: 20px; border-radius: var(--r-4); opacity: 0; display: grid; place-items: center; color: var(--muted); }
@@ -1801,7 +1803,7 @@ html[data-theme="obsidian"] .user.fromchat .bubble::before { content: none; }
 .ptrack i { display: block; height: 100%; border-radius: var(--r-4); background: var(--accent); transition: width var(--dur-4) linear; }
 .prow.ok .ptrack i { background: var(--ok); } .prow.bad .ptrack i { background: var(--bad); }
 .prow.unknown .ptrack i { width: 30%; animation: pslide 1.4s ease-in-out infinite alternate; }
-@keyframes pslide { from { margin-left: 0; } to { margin-left: 70%; } }
+@keyframes pslide { to { transform: translateX(233.33%); } }
 html[data-theme="obsidian"] .prow .pnum { font-family: var(--mono); font-size: var(--fs-11); }
 
 /* ---------- files previewed in the transcript (Ben, 2026-11-16) ---------- */
