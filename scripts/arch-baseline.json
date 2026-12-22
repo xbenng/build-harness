@@ -22,7 +22,7 @@
 		"app/lib/push.mjs": 4,
 		"app/lib/restart-hold.mjs": 7,
 		"app/lib/scope.mjs": 1,
-		"app/lib/script.mjs": 5,
+		"app/lib/script.mjs": 4,
 		"app/lib/search.mjs": 9,
 		"app/lib/secrets.mjs": 2,
 		"app/lib/share.mjs": 8,
