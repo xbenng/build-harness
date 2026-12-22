@@ -27,7 +27,7 @@ import { parseNote as parseFollowNote, followNote } from './follows.mjs'; import
 import { SECRET_TOOL, SECRET_NOTE, sweepRam } from './secrets.mjs';
 import { MCP_SCRIPT } from './concierge.mjs'; import { CommandMemory } from './commands.mjs'; import { retitleOnce, staleCheck, queuedRename, folderOf } from './shorttitle.mjs';
 import { MemLog, isMemoryPath } from './memlog.mjs';
-import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
+import { LIST_CACHE_MS, hostHistoryConfig } from './config.mjs'; import { hostHistoryFrom, mapCwd, hostCwd } from './host-history.mjs'; import { LOCAL_OPTIONS, noLocalThere, isLocal, wantsLocal, startLocal, localMismatch, switchLater, withLocal } from './local-llm.mjs'; import { searchTools, SEARCH_TOOLS } from './searchtool.mjs';
 import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
 import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from './voice-heard.mjs';
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
@@ -221,7 +221,7 @@ export class Live {
 		this.turnStart = null; // when the current turn began (the working line's timer)
 		this.activity = null; // the phase the CLI reports between tokens: { kind: 'requesting' | 'compacting' | 'retry' | 'hook', since, … }
 		const meta = this.mgr.store.session(view.id) || {};
-		this.model = meta.model || process.env.DEFAULT_MODEL || null; // unset = Claude Code's own default
+		this.model = noLocalThere(view, meta.model || process.env.DEFAULT_MODEL || null); // unset = Claude Code's own default; a paired machine's chat never runs a local model (lib/local-llm.mjs)
 		this.mode = meta.mode || 'bypassPermissions'; // Sean, round 2: skip permissions + danger list
 		// where to go back to when a plan is approved: never assume "run freely" for a session that was asking first
 		this.lastNonPlan = this.mode !== 'plan' ? this.mode : meta.modeBeforePlan || 'bypassPermissions';

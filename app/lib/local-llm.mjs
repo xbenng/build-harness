@@ -11,6 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import { localLlm } from './config.mjs';
+import { isRemote } from './machine.mjs';
 
 export const LOCAL = localLlm();
 // tools that cannot work against a local server (WebSearch is Anthropic's server tool) or only spend its context
@@ -56,11 +57,20 @@ export function startLocal(live, env, view, cfg = LOCAL) {
 	loadLocalKey(cfg).catch(() => {}); // a key changed on disk is picked up by the next local chat
 	return true;
 }
+// A chat on a paired machine (issue #46) runs Claude, never a local model: the local server is this computer's (often 127.0.0.1, which
+// the machine cannot reach), and the agent passes no API address or token to its claude on purpose. A local pick for such a chat runs on
+// Claude Code's default model there, and the chat says so once per process; the picker does not offer local rows for it.
+export function noLocalThere(view, model, cfg = LOCAL) {
+	if (!isRemote(view?.machine) || !isLocal(model, cfg)) return model;
+	view.emit?.({ t: 'note', text: `${cfg.models.find((m) => m.id === model)?.name || model} runs on this server only, so this chat on another computer uses Claude's default model instead.` });
+	return null;
+}
 // Does a live process run on the wrong server for the chat's stored model (null = the default)? A local process runs one local
 // model (its subagents are mapped to it in the env), so moving between two local models needs a fresh process too.
 export function localMismatch(live, model, cfg = LOCAL) {
 	if (!live) return false;
 	const want = model || cfg.defaultModel || null;
+	if (isRemote(live.view?.machine)) return false; // a paired machine's chat stays on Claude (noLocalThere)
 	return (isLocal(want, cfg) ? want : null) !== (live.localModel || null);
 }
 // The model sheet picked `model` for a chat with a live process. A process can't change servers, so a pick to or from a local model
