@@ -13,9 +13,12 @@ const HELLO = { t: 'hello', version: 'test', epoch: 'ep1', reset: true, older: 0
 const EV = `/api/sessions/${A}/events`;
 const LONG = 'Write the stubbed page check for the fold with a step name long enough to need an ellipsis on a phone screen';
 const items = (n) => ['Read the card code', LONG, 'Ship it'].map((content, i) => ({ content, status: i < n ? 'completed' : i === n ? 'in_progress' : 'pending' }));
-const plan = (id, n, intro) => ({ t: 'assistant', uuid: 'p-' + id, blocks: [{ type: 'tool_use', id, name: 'mcp__build__update_plan', input: { ...(intro ? { intro } : {}), items: items(n) } }] });
-const planRes = (id, n) => ({ t: 'tool_result', id, text: `Checklist updated.\n<plan>${JSON.stringify({ intro: 'Fold the checklist', items: items(n) })}</plan>` });
-const HISTORY = [{ t: 'user', uuid: 'u1', text: 'make the checklist fold' }, plan('t1', 0, 'Fold the checklist'), planRes('t1', 0), plan('t2', 1), planRes('t2', 1), { t: 'assistant', uuid: 'a1', blocks: [{ type: 'text', text: 'Done.' }] }, { t: 'result' }];
+// live: the chat's own TodoWrite (issue #99); the reload's history: build's old update_plan, which older chats still have
+const plan = (id, n) => ({ t: 'assistant', uuid: 'p-' + id, blocks: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: items(n).map((x) => ({ ...x, activeForm: x.content })) } }] });
+const planRes = (id) => ({ t: 'tool_result', id, text: 'Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress.' });
+const oldPlan = (id, n, intro) => ({ t: 'assistant', uuid: 'p-' + id, blocks: [{ type: 'tool_use', id, name: 'mcp__build__update_plan', input: { ...(intro ? { intro } : {}), items: items(n) } }] });
+const oldRes = (id, n) => ({ t: 'tool_result', id, text: `Checklist updated.\n<plan>${JSON.stringify({ intro: 'Fold the checklist', items: items(n) })}</plan>` });
+const HISTORY = [{ t: 'user', uuid: 'u1', text: 'make the checklist fold' }, oldPlan('t1', 0, 'Fold the checklist'), oldRes('t1', 0), oldPlan('t2', 1), oldRes('t2', 1), { t: 'assistant', uuid: 'a1', blocks: [{ type: 'text', text: 'Done.' }] }, { t: 'result' }];
 
 const look = (page) => page.evaluate(() => {
 	const cards = [...document.querySelectorAll('.card.turnplan')], c = cards[0]; if (!c) return null;
@@ -35,7 +38,7 @@ try {
 		await page.goto(stub.url(`#/s/${A}`));
 		await page.waitForFunction(() => document.querySelector('#log'), null, { timeout: 8000 });
 		await sleep(300);
-		stub.push(EV, plan('t1', 0, 'Fold the checklist'));
+		stub.push(EV, plan('t1', 0));
 		await page.waitForFunction(() => document.querySelector('#planbar .card.turnplan'), null, { timeout: 8000 });
 		let s = await look(page);
 		check(`${kind}: a live checklist docks above the message box, open`, s?.docked && !s.folded && s.exp === 'true' && s.listShown && s.items === 3 && s.sum === null, JSON.stringify(s));
@@ -46,7 +49,7 @@ try {
 		s = await look(page);
 		check(`${kind}: a click folds it to one line`, s?.folded && s.exp === 'false' && !s.listShown && s.sum === `0 of 3 done · now: Read the card code` && s.h < openH && s.h <= 50, JSON.stringify(s));
 		check(`${kind}: the fold is saved per device`, s?.saved === '1');
-		stub.push(EV, planRes('t1', 0)); stub.push(EV, plan('t2', 1)); await sleep(150);
+		stub.push(EV, planRes('t1')); stub.push(EV, plan('t2', 1)); await sleep(150);
 		s = await look(page);
 		check(`${kind}: folded, an update changes the one line`, s?.folded && s.sum === `1 of 3 done · now: ${LONG}`, s?.sum);
 		check(`${kind}: a long step ellipsizes, nothing spills sideways`, s && !s.over && s.h < 64, JSON.stringify(s));
@@ -54,7 +57,7 @@ try {
 		await page.focus('#planbar .tp-t'); await page.keyboard.press('Enter'); await sleep(50);
 		s = await look(page);
 		check(`${kind}: Enter opens it`, s && !s.folded && s.exp === 'true' && s.listShown && s.saved === '0', JSON.stringify(s));
-		stub.push(EV, planRes('t2', 1)); await sleep(150);
+		stub.push(EV, planRes('t2')); await sleep(150);
 		s = await look(page);
 		check(`${kind}: the focus stays on the title through an update`, s?.focus, JSON.stringify(s));
 		await page.keyboard.press('Space'); await sleep(50);
@@ -79,6 +82,24 @@ try {
 		check(`${kind}: and opens from the transcript`, s && !s.folded && s.listShown && s.saved === '0', JSON.stringify(s));
 		await sleep(300); await page2.screenshot({ path: `/tmp/turnplan-fold-${kind}.png` });
 		check(`${kind}: no page errors after the reload`, stub2.errors.length === 0, stub2.errors.join(' | '));
+		// the task tools: TaskCreate adds (its result names the number), TaskUpdate changes by that number; one card for the turn
+		const page3 = await context.newPage();
+		const stub3 = await installStub(page3, { api, streams: { '/api/feed': [{ t: 'version', version: 'test' }], [EV]: [HELLO, { t: 'user', uuid: 'u1', text: 'tasks' }, { t: 'caughtup' }] } });
+		await page3.goto(stub3.url(`#/s/${A}`)); await page3.waitForFunction(() => document.querySelector('#log'), null, { timeout: 8000 }); await sleep(200);
+		const use = (id, name, input) => ({ t: 'assistant', uuid: 'k-' + id, blocks: [{ type: 'tool_use', id, name, input }] });
+		['Read the card code', LONG, 'Ship it'].forEach((subject, i) => { stub3.push(EV, use(`c${i}`, 'TaskCreate', { subject, description: subject })); stub3.push(EV, { t: 'tool_result', id: `c${i}`, text: `Task #${i + 1} created successfully: ${subject}` }); });
+		stub3.push(EV, use('u1', 'TaskUpdate', { taskId: '1', status: 'in_progress' })); stub3.push(EV, { t: 'tool_result', id: 'u1', text: 'Updated task #1 status' });
+		await page3.waitForFunction(() => document.querySelector('#planbar .card.turnplan'), null, { timeout: 8000 }); await sleep(150);
+		await page3.evaluate(() => localStorage.setItem('turnplan-folded', '1'));
+		s = await look(page3);
+		check(`${kind}: task tools draw one docked card with their three items`, s?.n === 1 && s.docked && s.items === 3, JSON.stringify(s));
+		stub3.push(EV, use('u2', 'TaskUpdate', { taskId: '1', status: 'completed' })); stub3.push(EV, use('u3', 'TaskUpdate', { taskId: '2', status: 'in_progress' })); await sleep(150);
+		s = await look(page3);
+		check(`${kind}: TaskUpdate by number moves the card on`, s?.sum === `1 of 3 done · now: ${LONG}` || (s && !s.folded && s.items === 3), JSON.stringify(s));
+		const marks = await page3.evaluate(() => [...document.querySelectorAll('#planbar ul.todo li')].map((li) => li.className).join());
+		check(`${kind}: the items' states are the tasks' states`, marks === 'completed,in_progress,pending', marks);
+		check(`${kind}: no task-tool steps are drawn as plain steps`, await page3.evaluate(() => !document.querySelector('#log .step')?.textContent?.includes('plan')), '');
+		check(`${kind}: no page errors with the task tools`, stub3.errors.length === 0, stub3.errors.join(' | '));
 		await context.close();
 	}
 } finally { await browser.close(); }

@@ -1,8 +1,8 @@
-// The turn's checklist and recap cards (lib/turntools.mjs update_plan / wrap_up): drawn from the tool calls themselves, so a reload
+// The turn's checklist and recap cards (the chat's TodoWrite / task tools, lib/turntools.mjs wrap_up): drawn from the tool calls themselves, so a reload
 // shows what the live turn did. One checklist per turn, updated in place by later calls (an `advance` call's list comes from its
 // result, the <plan> JSON). While the turn runs it is docked above the message box (#planbar, like a waiting question's #qbar), so it
 // stays in sight however far the turn's steps and text run, as in the Claude desktop app; when the turn ends (its result), a new turn
-// starts or another chat opens, it settles into the transcript where the first update_plan came (a hidden placeholder). On a reload
+// starts or another chat opens, it settles into the transcript where the turn's first checklist call came (a hidden placeholder). On a reload
 // it goes straight there. The recap is a card of its own; wrap_up is called before the turn's closing text, so when the turn ends
 // (its result, or a new turn) the card moves below that text, the last thing in the turn, on a reload too. Its reply buttons send their words as the user's next message. Nothing here runs at load.
 // The checklist folds (Ben, 2026-12-19: "task list card should be collapsible"): its title is a button with the fold chevron the
@@ -11,7 +11,11 @@
 import { h, api, fail, goHash } from '/js/core.js';
 import { foldChev } from '/js/fold-motion.js';
 
-export const TURN_CARD_TOOLS = ['mcp__build__update_plan', 'mcp__build__wrap_up', 'mcp__build__hand_off', 'mcp__build__suggest_task', 'mcp__build__dismiss_task'];
+// the checklist (issue #99, Thomas 2026-12-22): Claude Code's own TodoWrite and task tools, which chats use by habit and Claude Code keeps
+// reminding them of; mcp__build__update_plan was build's own until then and still draws in older chats
+const PLAN_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'mcp__build__update_plan'];
+export const TURN_CARD_TOOLS = [...PLAN_TOOLS, 'mcp__build__wrap_up', 'mcp__build__hand_off', 'mcp__build__suggest_task', 'mcp__build__dismiss_task'];
+const todo = (t) => ({ content: String(t?.content || t?.activeForm || ''), status: MARK[t?.status] ? t.status : 'pending' });
 const PLAN = /<plan>([\s\S]*?)<\/plan>/;
 const UUID = /^[0-9a-f-]{36}$/i, TASK = /<sidetask>([0-9a-f]{8})<\/sidetask>/, HAND = /<handoff>([\s\S]*?)<\/handoff>/;
 const MARK = { completed: '✓', in_progress: '▸', pending: '○' };
@@ -39,6 +43,10 @@ function merge(prev, { intro, items } = {}) {
 // being drawn is happening now (not a reload's replay); dock(): the #planbar element
 export function initTurnCards({ append, S, live = () => true, dock = () => document.getElementById('planbar') }) {
 	let plan = null; // this turn's checklist: { el, spot (its place in the log), docked, ids, p }
+	// Claude Code's task tools keep one list for the whole chat (TaskCreate adds, TaskUpdate changes by number), so it is kept across
+	// turns; each turn's card shows it as it is after that turn's calls. TodoWrite sends its whole list each time.
+	const tasks = new Map(), creates = new Map(); let madeN = 0;
+	const taskPlan = () => ({ intro: '', items: [...tasks.values()].slice(0, 60).map((x) => ({ ...x })) });
 	const asks = new Map(); // a suggest_task call's id -> its card, until its result gives the suggestion's id
 	const hands = new Map(); // a hand_off call's id -> its card, until its result says which chat it went to
 	let last = null; // this turn's recap card, moved to the turn's end when it ends
@@ -90,7 +98,7 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 	return {
 		// a tool_use block: true when it was one of these (drawn here, not as a step)
 		use(b) {
-			if (b.name === 'mcp__build__update_plan') {
+			if (PLAN_TOOLS.includes(b.name)) {
 				if (!plan) {
 					const parts = build();
 					plan = { el: parts.el, parts, spot: h('div', { class: 'planspot', hidden: true }), ids: new Set(), p: null, docked: false }; paint();
@@ -98,7 +106,12 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 					if (live() && d) { d.replaceChildren(plan.el); d.hidden = false; plan.docked = true; } else plan.spot.replaceWith(plan.el);
 				}
 				plan.ids.add(b.id);
-				if (Array.isArray(b.input?.items) || typeof b.input?.intro === 'string') { plan.p = merge(plan.p, b.input); paint(); }
+				const i = b.input || {};
+				if (b.name === 'mcp__build__update_plan') { if (Array.isArray(i.items) || typeof i.intro === 'string') plan.p = merge(plan.p, i); } // older chats' own tool
+				else if (b.name === 'TodoWrite') { if (Array.isArray(i.todos)) plan.p = { intro: '', items: i.todos.slice(0, 60).map(todo) }; }
+				else if (b.name === 'TaskCreate') { const key = `new:${b.id}`; tasks.set(key, todo({ content: i.subject || i.description, status: 'pending' })); creates.set(b.id, key); plan.p = taskPlan(); }
+				else if (b.name === 'TaskUpdate') { const id = String(i.taskId ?? ''); const x = tasks.get(id); if (x) { if (i.status === 'deleted') tasks.delete(id); else { if (MARK[i.status]) x.status = i.status; if (i.subject) x.content = String(i.subject); } plan.p = taskPlan(); } }
+				paint();
 				return true;
 			}
 			if (b.name === 'mcp__build__wrap_up') { last = append(recap(b.input)); return true; }
@@ -111,6 +124,13 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		result(ev) {
 			const ask = asks.get(ev.id); if (ask) { asks.delete(ev.id); const id = !ev.isError && TASK.exec(ev.text || '')?.[1]; if (id) { ask.dataset.task = id; paintTask(ask, S.status); } else ask.remove(); return true; } // refused: Claude hears why, there is nothing to tap
 			const hand = hands.get(ev.id); if (hand) { hands.delete(ev.id); handed(hand, ev); return true; }
+			const made = creates.get(ev.id);
+			if (made) { // "Task #3 created": the number later TaskUpdate calls use (else they are counted, as lib/viz.mjs planFrom does)
+				creates.delete(ev.id); const x = tasks.get(made); tasks.delete(made);
+				if (!ev.isError && x) { madeN++; tasks.set(/#(\d+)/.exec(ev.text || '')?.[1] || String(madeN), x); }
+				if (plan?.ids.has(ev.id)) { plan.p = taskPlan(); paint(); }
+				return true;
+			}
 			if (!plan?.ids.has(ev.id)) return false;
 			const m = !ev.isError && PLAN.exec(ev.text || '');
 			if (m) { try { plan.p = JSON.parse(m[1]); paint(); } catch { /* an older or cut result: the input's list stays */ } }
@@ -121,7 +141,7 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		// the turn ended (its result): the checklist settles into the transcript
 		settle,
 		// another chat opens (the log is emptied): nothing of this one stays docked
-		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; hands.clear(); asks.clear(); },
+		reset() { const d = dock(); if (d) { d.replaceChildren(); d.hidden = true; } plan = null; last = null; hands.clear(); asks.clear(); tasks.clear(); creates.clear(); madeN = 0; },
 	};
 }
 
