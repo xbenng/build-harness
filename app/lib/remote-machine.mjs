@@ -238,6 +238,7 @@ export class TranscriptCache {
 
 /* ---------- the machine ---------- */
 const SLOW_MS = 8000;
+const LINK_LOST = new Set(['EMESHCLOSED', 'ETIMEDOUT']); // lib/mesh/mux.mjs: the channel closed, or a call got no answer in time
 export class RemoteMachine {
 	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
 		this.id = id; this.remote = true; this.slowMs = SLOW_MS; this.machines = machines; this.inAccount = inAccount;
@@ -288,7 +289,9 @@ export class RemoteMachine {
 	// no answer after SLOW_MS: the machine is checked (Machines.suspect), so one that is connected but deaf does not stay "online"
 	async call(method, params, opts) {
 		const t = setTimeout(() => void this.machines.suspect?.(this.id), this.slowMs); t.unref?.();
-		try { return await (await this.mux()).call(method, params, opts); } finally { clearTimeout(t); }
+		try { return await (await this.mux()).call(method, params, opts); }
+		catch (e) { throw LINK_LOST.has(e?.code) && !e.status ? fail(503, `${this.label} stopped answering (${e.message}). Try again once it is back.`, e.code) : e; } // a link lost mid-call: not a server bug
+		finally { clearTimeout(t); }
 	}
 	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
 	// woken again never has two processes writing its transcript
