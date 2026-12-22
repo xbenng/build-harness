@@ -120,9 +120,10 @@ export class Memory {
    under (lib/transcripts.mjs), so the page can ask for a folder's chats. shared: the shared notes for Promote ({read, write, editable,
    busy}: lib/shared-prompt.mjs readShared/writeShared, whether this instance may write it, and whether memory-dream-unify is running). tmpRoots: folders whose memory counts as a test leftover.
 	   places(): [{name, path}] the project folders (Home, the workspace's folders, Scratch). cwds(): async, every chat's cwd (to
-	   name folders no project matches). memlog: lib/memlog.mjs's MemLog. trashDays: how long a deleted note can be brought back. */
-	constructor({ accounts, home, root = '', projectName = null, shared = null, dataDir, dreamDir = '', live = false, tmpRoots = ['/tmp'], places = () => [], cwds = async () => [], memlog = null, logFile = '', sharedFile = '', trashDays = 30, now = Date.now }) {
-		Object.assign(this, { accounts, home, root, projectName, shared, dataDir, dreamDir, live, tmpRoots, places, cwds, memlog, logFile, sharedFile, trashDays, now });
+	   name folders no project matches). memlog: lib/memlog.mjs's MemLog. trashDays: how long a deleted note can be brought back.
+	   skip(path): async, true = never look in that folder (a paired Mac's Documents and the like: agent/memory.mjs). */
+	constructor({ accounts, home, root = '', projectName = null, shared = null, dataDir, dreamDir = '', live = false, tmpRoots = ['/tmp'], places = () => [], cwds = async () => [], memlog = null, logFile = '', sharedFile = '', trashDays = 30, now = Date.now, skip = null }) {
+		Object.assign(this, { accounts, home, root, projectName, shared, dataDir, dreamDir, live, tmpRoots, places, cwds, memlog, logFile, sharedFile, trashDays, now, skip });
 		this.trash = dataDir ? path.join(dataDir, 'memory-trash') : '';
 		this.notes = new Map(); // path -> {mtimeMs, size, sum}
 		this.chatN = new Map(); // folder dir -> {mtimeMs, n}
@@ -179,8 +180,8 @@ export class Memory {
 		const add = (p, name) => { const k = encodeFolder(p); if (!map.has(k)) map.set(k, { path: p, name, place: Boolean(name) }); };
 		for (const p of this.places()) if (p.path) add(p.path, p.name);
 		let cwds = []; try { cwds = await this.cwds(); } catch {}
-		for (const c of cwds) if (c && typeof c === 'string' && c.startsWith('/')) {
-			const rel = ws && c.startsWith(ws + '/') ? c.slice(ws.length + 1) : c === this.home ? 'Home' : c.startsWith(this.home + '/') ? '~/' + c.slice(this.home.length + 1) : c;
+		for (const c of cwds) if (c && typeof c === 'string' && path.isAbsolute(c)) { // path.sep: a Windows machine's agent runs this too (agent/memory.mjs)
+			const rel = ws && c.startsWith(ws + path.sep) ? c.slice(ws.length + 1) : c === this.home ? 'Home' : c.startsWith(this.home + path.sep) ? '~/' + c.slice(this.home.length + 1) : c;
 			if (!map.has(encodeFolder(c))) map.set(encodeFolder(c), { path: c, name: rel, place: false });
 		}
 		return map;
@@ -207,6 +208,7 @@ export class Memory {
 	}
 	static runTime(f) { const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)\.md$/.exec(f); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : null; }
 	async isGone(p) {
+		if (await this.skip?.(p)) return false; // a folder this machine must not look in (agent/memory.mjs: macOS asks first)
 		const c = this.gone.get(p); if (c && Date.now() - c.at < 10 * 60_000) return c.gone;
 		let gone = false, sure = true; try { await statNas(p); } catch (e) { gone = errno(e, 'ENOENT', 'ENOTDIR'); sure = gone || !slow(e); }
 		if (sure) this.gone.set(p, { at: Date.now(), gone }); return gone; // a busy or slow NAS is asked again next time
@@ -285,7 +287,7 @@ export class Memory {
 		const lastRead = new Map(); for (const e of log) if (e.kind === 'read' || e.kind === 'recall') for (const f of e.files) if (!lastRead.has(f)) lastRead.set(f, e.at);
 		const notes = r.notes.map(({ path: _p, links: _l, ...n }) => ({ ...n, indexLine: lineOf.get(n.file) || null, lastRead: lastRead.get(n.file) || null }));
 		const loaded = [];
-		const maybe = async (p, label) => { try { const st = onNas(p) ? await statNas(p) : await fs.stat(p); if (st.isFile()) loaded.push({ label, path: p }); } catch {} };
+		const maybe = async (p, label) => { try { if (await this.skip?.(p)) return; const st = onNas(p) ? await statNas(p) : await fs.stat(p); if (st.isFile()) loaded.push({ label, path: p }); } catch {} };
 		await Promise.all([
 			info?.path ? maybe(path.join(info.path, 'CLAUDE.md'), 'Project CLAUDE.md') : null,
 			info?.path ? maybe(path.join(info.path, '.claude', 'CLAUDE.md'), 'Project .claude/CLAUDE.md') : null,

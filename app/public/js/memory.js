@@ -22,6 +22,10 @@ const foldOpen = (k) => { if (!folds) { try { folds = JSON.parse(localStorage.ge
 const setFold = (k, on) => { foldOpen(k); if (on) folds[k] = 1; else delete folds[k]; try { localStorage.setItem('mmFolds', JSON.stringify(folds)); } catch {} };
 const NAV = '.mm-card, .mm-tsum';
 const writable = (account) => MM.data?.accounts.find((a) => a.name === account)?.writable;
+// a paired machine's memory is one more profile, `m:<machine id>` (lib/machine-memory.mjs, issue #39): its chip names the machine
+const acctOf = (account) => MM.data?.accounts.find((a) => a.name === account);
+const onMachine = (account) => (String(account).startsWith('m:') ? String(account).slice(2) : null);
+const tagOf = (account) => { const x = acctOf(account); return x?.machine ? h('span', { class: 'tag acctag mm-mach', title: x.offline ? `${x.label} is offline: shown as last seen, read-only` : `On ${x.label}` }, x.offline ? `${x.label} · offline` : x.label) : acctTag(account); };
 
 function build() {
 	if (MM.built) return; MM.built = true;
@@ -82,7 +86,7 @@ const match = (r, q) => !q || `${r.name} ${r.path || ''} ${r.account}`.toLowerCa
 function card(r, label = r.name) {
 	const lines = r.indexLines || 0, cap = lines > 200 ? ' bad' : lines > 150 ? ' warn' : '';
 	const el = h('div', { class: 'jb-card mm-card' + (r.problems ? ' s-failed' : ''), tabindex: 0, role: 'button', 'data-key': key(r.account, r.folder) },
-		h('div', { class: 'jb-h' }, r.problems ? h('span', { class: 'jb-dot failed', title: `${r.problems} problem${r.problems > 1 ? 's' : ''}` }) : null, h('b', { class: 'jb-n', title: r.path || r.folder }, label), acctTag(r.account), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'}`)),
+		h('div', { class: 'jb-h' }, r.problems ? h('span', { class: 'jb-dot failed', title: `${r.problems} problem${r.problems > 1 ? 's' : ''}` }) : null, h('b', { class: 'jb-n', title: r.path || r.folder }, label), tagOf(r.account), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'}`)),
 		h('div', { class: 'bd-m mm-m' }, h('span', { class: 'mm-cap' + cap }, `index ${lines}/200`), h('span', null, `${r.chats} chat${r.chats === 1 ? '' : 's'}`),
 			r.lastWritten ? h('span', null, `written ${ago(r.lastWritten)}`) : null, r.lastTidied ? h('span', null, `tidied ${ago(r.lastTidied)}`) : null),
 		r.types ? h('div', { class: 'mm-types' }, Object.entries(r.types).filter(([, n]) => n).map(([t, n]) => h('span', { class: 'bd-tag' }, `${t} ${n}`))) : null);
@@ -102,7 +106,7 @@ function treeLevel(items, q) {
 function treeFold(g, q) {
 	const sum = h('summary', { class: 'mm-tsum', title: g.key },
 		h('b', { class: 'mm-tn' }, g.label), g.problems ? h('span', { class: 'jb-dot failed', title: `${g.problems} problem${g.problems > 1 ? 's' : ''} inside` }) : null,
-		...g.accounts.map((a) => acctTag(a)), h('span', { class: 'jb-st' }, `${g.count} inside`), g.newest ? h('span', { class: 'mm-tw' }, `written ${ago(g.newest)}`) : null);
+		...g.accounts.map((a) => tagOf(a)), h('span', { class: 'jb-st' }, `${g.count} inside`), g.newest ? h('span', { class: 'mm-tw' }, `written ${ago(g.newest)}`) : null);
 	sum.addEventListener('keydown', (e) => cardKeys(e, sum, NAV));
 	const own = g.rows.length ? [{ kind: 'leaf', label: g.label, rows: g.rows }] : [];
 	const box = h('details', { class: 'mm-tree', 'data-key': g.key, open: q || foldOpen(g.key) ? true : null }, sum, h('div', { class: 'mm-tree-b' }, treeLevel([...own, ...g.children], q)));
@@ -116,7 +120,7 @@ function leftoverRow(r) {
 		try { const x = await api('POST', '/api/memory/drop', { account: r.account, folder: r.folder }); refresh(); toast(`Removed the memory folder of ${trunc(r.name, 30)}.`, undoAction(x.undo)); } catch (e) { fail(e); }
 	} }, 'Remove');
 	return h('div', { class: 'mm-left' },
-		h('div', { class: 'mm-lh' }, h('b', null, r.name), acctTag(r.account), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'} · ${WHY[r.why] || r.why}`)),
+		h('div', { class: 'mm-lh' }, h('b', null, r.name), tagOf(r.account), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'} · ${WHY[r.why] || r.why}`)),
 		h('code', { class: 'mm-folder' }, r.folder),
 		h('div', { class: 'bd-opts' }, r.notes ? h('button', { class: 'bd-btn', type: 'button', disabled: !ok, onclick: () => pickTarget({ account: r.account, folder: r.folder, title: `Merge ${r.name}'s ${r.notes} note${r.notes === 1 ? '' : 's'} into…`, suggest: suggestFor(r), run: (t) => merge(r, t) }) }, 'Merge into…') : null,
 			h('button', { class: 'bd-btn', type: 'button', onclick: () => openProject({ account: r.account, folder: r.folder, name: r.name }) }, 'Open'), del));
@@ -130,7 +134,7 @@ function paintList() {
 	const rb = recap.band(); if (rb) out.push(rb);
 	out.push(h('div', { class: 'jb-group' }, h('div', { class: 'bd-sep' }, `Projects · ${rows.length}`, h('span', null, 'by folder, newest change first')), rows.length ? h('div', { class: 'mm-treel' }, treeLevel(projectTree(rows, { root: D.root, home: D.home }), q)) : (q ? emptyState('Nothing found.') : emptyState('No projects yet.', 'Memory appears here once a chat saves a note.'))));
 	if (gaps.length) out.push(h('div', { class: 'jb-group' }, h('div', { class: 'bd-sep' }, `No memory yet · ${gaps.length}`, h('span', null, 'chats ran here, nothing was saved')),
-		h('div', { class: 'mm-gaps' }, gaps.map((g) => h('button', { type: 'button', class: 'mm-gap', onclick: () => openProject({ account: g.account, folder: g.folder, name: g.name }) }, h('b', null, g.name), acctTag(g.account), h('span', { class: 'jb-st' }, `${g.chats} chat${g.chats === 1 ? '' : 's'}`))))));
+		h('div', { class: 'mm-gaps' }, gaps.map((g) => h('button', { type: 'button', class: 'mm-gap', onclick: () => openProject({ account: g.account, folder: g.folder, name: g.name }) }, h('b', null, g.name), tagOf(g.account), h('span', { class: 'jb-st' }, `${g.chats} chat${g.chats === 1 ? '' : 's'}`))))));
 	if (left.length) out.push(h('details', { class: 'jb-group mm-lefts', open: q ? true : null }, h('summary', { class: 'bd-sep' }, h('b', null, `Leftovers · ${left.length}`), h('span', null, 'test, worktree and empty folders')), left.map(leftoverRow)));
 	body.replaceChildren(...out);
 }
@@ -217,7 +221,7 @@ function paintDetail() {
 	const d = MM.detail, body = $('mm-body'); if (!d) return;
 	$('mm-title').textContent = d.name;
 	const out = [];
-	out.push(h('div', { class: 'mm-head' }, acctTag(d.account), d.path ? h('code', null, d.path) : h('span', { class: 'sub' }, 'folder unknown'),
+	out.push(h('div', { class: 'mm-head' }, tagOf(d.account), d.path ? h('code', null, d.path) : h('span', { class: 'sub' }, 'folder unknown'),
 		h('span', { class: 'sub' }, `${d.notes.length} note${d.notes.length === 1 ? '' : 's'} · ${d.chats} chat${d.chats === 1 ? '' : 's'}`),
 		d.path ? h('button', { class: 'bd-btn', type: 'button', onclick: () => newChat(d, '') }, 'Open chat here') : null));
 	if (!d.writable) out.push(h('div', { class: 'mm-note-ro' }, 'Read-only here: this instance may not change this profile’s memory.'));
@@ -254,7 +258,7 @@ async function noteSheet(d, file, { edit = false } = {}) {
 		if (n.writable && d.sharedEditable) acts.append(h('button', { class: 'bd-btn', type: 'button', onclick: () => promoteSheet(d, n) }, 'Promote to shared notes'));
 		acts.append(h('button', { class: 'bd-btn', type: 'button', onclick: () => { closeSheet(); askNote(d, n); } }, 'Ask Claude'), h('button', { class: 'bd-btn', type: 'button', onclick: () => { closeSheet(); openViewer(n.path); } }, 'Open file'));
 		box.replaceChildren(h('h2', null, n.name || n.file),
-			h('div', { class: 'mm-nhead' }, n.type ? h('span', { class: 'bd-tag' }, n.type) : null, acctTag(d.account), h('span', { class: 'sub' }, `${n.file} · changed ${ago(n.mtime)}`)),
+			h('div', { class: 'mm-nhead' }, n.type ? h('span', { class: 'bd-tag' }, n.type) : null, tagOf(d.account), h('span', { class: 'sub' }, `${n.file} · changed ${ago(n.mtime)}`)),
 			n.description ? h('p', { class: 'mm-desc' }, n.description) : null,
 			n.indexLine ? h('div', { class: 'mm-idx' }, h('span', { class: 'sub' }, 'Index line '), h('code', null, n.indexLine)) : h('div', { class: 'mm-idx sub' }, 'Not in the index (MEMORY.md).'),
 			acts, h('div', { class: 'prose mm-body-md' }, md(n.body)));
@@ -320,7 +324,7 @@ function suggestFor(r) {
 function targets(account, folder) {
 	const D = MM.data; if (!D) return [];
 	const out = [], seen = new Set();
-	const add = (t) => { const k = key(t.account, t.folder); if (seen.has(k) || (t.account === account && t.folder === folder) || !writable(t.account)) return; seen.add(k); out.push(t); };
+	const add = (t) => { const k = key(t.account, t.folder); if (seen.has(k) || (t.account === account && t.folder === folder) || !writable(t.account) || onMachine(t.account) !== onMachine(account)) return; // notes move within one computer seen.add(k); out.push(t); };
 	for (const f of D.folders) add({ account: f.account, folder: f.folder, name: f.name, notes: f.notes });
 	for (const g of D.gaps) add({ account: g.account, folder: g.folder, name: g.name, notes: 0 });
 	for (const a of D.accounts) add({ account: a.name, folder: a.home, name: 'Home', notes: 0 });
@@ -331,7 +335,7 @@ function pickTarget({ account, folder, title, suggest = null, run }) {
 	const paint = (q = '') => {
 		const l = all.filter((t) => !q || t.name.toLowerCase().includes(q.toLowerCase()));
 		if (suggest) { const i = l.findIndex((t) => t.account === suggest.account && t.folder === suggest.folder); if (i > 0) l.unshift(...l.splice(i, 1)); }
-		list.replaceChildren(...l.map((t) => h('button', { type: 'button', class: 'mm-target', onclick: () => run(t) }, h('b', null, t.name), acctTag(t.account),
+		list.replaceChildren(...l.map((t) => h('button', { type: 'button', class: 'mm-target', onclick: () => run(t) }, h('b', null, t.name), tagOf(t.account),
 			suggest && t.folder === suggest.folder && t.account === suggest.account ? h('span', { class: 'bd-tag' }, 'suggested') : null,
 			t.account !== account ? h('span', { class: 'mm-warn' }, 'other profile: its chats will see this') : null, h('span', { class: 'jb-st' }, t.notes ? `${t.notes} notes` : 'no notes yet'))));
 		if (!l.length) list.append(emptyState('Nothing found.'));
@@ -343,10 +347,10 @@ function pickTarget({ account, folder, title, suggest = null, run }) {
 
 /* ---------- Ask Claude: a new chat with a draft in the message box (not sent) ---------- */
 async function newChat(d, text) {
-	const tries = [d.path, MM.data?.home].filter(Boolean);
+	const mid = onMachine(d.account), tries = [d.path, mid ? null : MM.data?.home].filter(Boolean); // a machine's folder: a chat on that machine
 	for (const cwd of tries) {
 		try {
-			const r = await api('POST', '/api/sessions', { cwd, account: d.account });
+			const r = await api('POST', '/api/sessions', mid ? { cwd, machine: mid } : { cwd, account: d.account });
 			closeSheet(); await loadSessions(); go(`#/s/${r.id}`);
 			if (text) setTimeout(() => { $input.value = text; $input.dispatchEvent(new Event('input')); saveDraft(); $input.focus(); }, 300);
 			return;

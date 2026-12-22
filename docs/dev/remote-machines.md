@@ -268,6 +268,22 @@ Each paired machine is a tab in Tools & connectors (`lib/machine-tools.mjs`, `pu
   machine from Tools & connectors; `lib/restart-chat.mjs`) gives it a new process on the same conversation, never cutting work off.
 - On a Mac, `.mcp.json` files of projects in folders macOS asks about are not looked for (next section).
 
+## Memory
+
+Each paired machine's Claude Code memory shows in the Projects page (`#/projects`) beside this server's, as one more profile named
+`m:<machine id>` whose chip is the machine's name (`lib/machine-memory.mjs`, issue #39):
+
+- **Where it runs.** The agent runs the server's own `lib/memory.mjs` over that machine's Claude folder (`agent/memory.mjs`:
+  `memory.list`, `.folder`, `.note`, `.save`, `.remove`, `.undo`, `.move`, `.fix`, `.drop`, `.merge`). Each call carries the names
+  this server knows for that machine's folders (its projects there, its chats' folders), so folders are named as on the server.
+- **Changes** are the same as for this server's notes: edit, delete (to `memory-trash` in the agent's folder; Undo brings it back,
+  its id is `m:<machine id>:<id>`), move between that machine's folders, index fixes, a leftover folder's merge or removal. Notes
+  do not move between computers, and Promote (the shared notes) is for this server's notes only.
+- **Offline**, a machine keeps the folders it had when last asked, marked offline and read-only; a machine never asked is left out.
+  An agent from before this shows a note that it updates itself when it next connects.
+- **Ask Claude** on a machine's folder starts the chat on that machine.
+- On a Mac, folders macOS asks about are never looked in (next section): their CLAUDE.md is not listed and they are never called gone.
+
 ## macOS permissions
 
 macOS ties privacy permissions to one signed program at one path, and a chat's `claude` counts as the agent's. So on a Mac the
