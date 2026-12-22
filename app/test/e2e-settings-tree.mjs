@@ -10,7 +10,7 @@ const PAGES = ['Chats', 'Look', 'Voice & meetings', 'Notifications & security', 
 const browser = await launch();
 for (const kind of ['desktop', 'phone']) {
 	const page = await (await ctx(browser, kind)).newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message));
-	const open = async () => { await page.evaluate(() => document.getElementById('open-settings').click()); await page.locator('#app-settings').waitFor(); await sleep(300); };
+	const open = async () => { await page.evaluate(() => document.getElementById('open-settings').click()); await page.locator('#app-settings').waitFor(); await page.waitForFunction(() => !/Checking/.test(document.querySelector('#app-settings .sset[data-s=machines]')?.textContent || '')); await sleep(300); }; // the machines section settles (it goes where no relay is set)
 	const close = async () => { await page.keyboard.press('Escape'); await page.locator('#sheet').waitFor({ state: 'hidden' }); }; // the sheet hides; its content stays until the next one
 	const shown = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.getClientRects().length).map((g) => g.dataset.g).join());
 	const opens = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.open).map((g) => g.dataset.g).join());

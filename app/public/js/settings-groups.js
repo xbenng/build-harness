@@ -12,7 +12,8 @@ export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, wide
 	const OK = 'settingsOpen', PK = 'settingsPage', groups = [], FOCUS = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 	const page0 = () => lsGet(PK) || 'chats';
 	const saved = () => { try { const v = JSON.parse(lsGet(OK) || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
-	let start = fresh ? (wide ? [page0()] : []) : saved() ?? (wide ? [page0()] : []);
+	const sv = saved(); // more than one open (the tests open them all) holds on a fresh open too
+	let start = sv?.length > 1 ? sv : fresh ? (wide ? [page0()] : []) : sv ?? (wide ? [page0()] : []);
 	if (wide && !start.length) start = [page0()];
 	const root = h('div', { id: 'app-settings', class: wide ? 'wide' : 'narrow' });
 	const nav = h('nav', { class: 'stree', 'aria-label': 'Settings pages' });
@@ -24,7 +25,7 @@ export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, wide
 	};
 	const save = () => { if (filtering()) return paint(); const o = groups.filter((g) => g.open).map((g) => g.dataset.g); lsSet(OK, JSON.stringify(o)); if (o.length === 1) lsSet(PK, o[0]); paint(); };
 	const show = (id) => {
-		if (filtering()) { getQ() && setQ(''); fq.value = ''; root.classList.remove('filtering'); for (const g of groups) { g.hidden = false; for (const s of g.querySelectorAll('.sset')) s.hidden = false; } none.hidden = true; }
+		if (filtering()) { getQ() && setQ(''); fq.value = ''; pre = null; root.classList.remove('filtering'); for (const g of groups) { g.hidden = false; for (const s of g.querySelectorAll('.sset')) s.hidden = false; } none.hidden = true; }
 		for (const g of groups) g.open = g.dataset.g === id;
 		save(); const sh = root.parentElement; if (sh && sh.scrollTop > 0) sh.scrollTop = 0;
 	};
@@ -36,8 +37,11 @@ export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, wide
 		return g;
 	};
 	const none = h('div', { class: 'sub sset-none', hidden: true }, 'No setting matches');
+	let pre = null; // what was open when the filter started: clearing it brings that back
 	const applyFilter = () => {
-		const q = getQ().trim().toLowerCase(), back = saved() ?? [page0()]; let any = false;
+		const q = getQ().trim().toLowerCase(); let any = false;
+		if (q && !pre) pre = groups.filter((g) => g.open).map((g) => g.dataset.g);
+		const back = q ? [] : pre ?? (wide ? [page0()] : []); if (!q) pre = null;
 		root.classList.toggle('filtering', Boolean(q));
 		for (const g of groups) {
 			const gm = Boolean(q) && g.querySelector('.sgt').textContent.toLowerCase().includes(q); let n = 0;
