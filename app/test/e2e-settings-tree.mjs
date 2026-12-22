@@ -8,6 +8,7 @@ const [BASE] = process.argv.slice(2), SHOTS = process.env.SHOTS || os.tmpdir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGES = ['Chats', 'Machines', 'Look', 'Voice & meetings', 'Notifications', 'Security & sharing', 'Claude accounts', 'Tools & prompts', 'This device', 'About & updates'];
 const SHOWN = PAGES.filter((p) => p !== 'Machines'); // no relay on the test server: the Machines page has no section and leaves the tree
+const LIST = SHOWN.filter((p) => p !== 'This device'); // on a phone This device has nothing (its settings are for a desktop) and leaves the list too
 const browser = await launch();
 for (const kind of ['desktop', 'phone']) {
 	const page = await (await ctx(browser, kind)).newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message));
@@ -45,7 +46,7 @@ for (const kind of ['desktop', 'phone']) {
 		check('desktop: a change keeps the page', (await shown()) === 'chats' && !(await page.locator('#app-settings[data-old]').count()), await shown());
 		await page.locator('.stn[data-g=look]').click(); await sleep(150);
 	} else {
-		check('phone: the sheet opens at the list: every title, no page open, no tree', (await shown()).split(',').length === SHOWN.length && (await opens()) === '' && !(await page.locator('.stree').isVisible()));
+		check('phone: the sheet opens at the list: every title, no page open, no tree', (await shown()).split(',').length === LIST.length && (await opens()) === '' && !(await page.locator('.stree').isVisible()));
 		await page.screenshot({ path: path.join(SHOTS, 'settings-tree-phone-list.jpg'), type: 'jpeg', quality: 75 });
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(200);
 		check('phone: a tapped title opens that page alone, with Back', (await shown()) === 'look' && (await page.locator('.sgroup[data-g=look] .sgback').isVisible()));
@@ -55,7 +56,7 @@ for (const kind of ['desktop', 'phone']) {
 		check('phone: a change keeps the page', (await shown()) === 'chats' && !(await page.locator('#app-settings[data-old]').count()), await shown());
 		await tap('chats'); await tap('look');
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(200);
-		check('phone: Back returns to the list', (await opens()) === '' && (await shown()).split(',').length === SHOWN.length);
+		check('phone: Back returns to the list', (await opens()) === '' && (await shown()).split(',').length === LIST.length);
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(150); await close(); await open();
 		check('phone: opened afresh, it starts at the list again', (await opens()) === '');
 	}
