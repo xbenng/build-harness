@@ -324,7 +324,7 @@ function suggestFor(r) {
 function targets(account, folder) {
 	const D = MM.data; if (!D) return [];
 	const out = [], seen = new Set();
-	const add = (t) => { const k = key(t.account, t.folder); if (seen.has(k) || (t.account === account && t.folder === folder) || !writable(t.account) || onMachine(t.account) !== onMachine(account)) return; // notes move within one computer seen.add(k); out.push(t); };
+	const add = (t) => { const k = key(t.account, t.folder); if (seen.has(k) || (t.account === account && t.folder === folder) || !writable(t.account) || onMachine(t.account) !== onMachine(account)) return; seen.add(k); out.push(t); }; // notes move within one computer
 	for (const f of D.folders) add({ account: f.account, folder: f.folder, name: f.name, notes: f.notes });
 	for (const g of D.gaps) add({ account: g.account, folder: g.folder, name: g.name, notes: 0 });
 	for (const a of D.accounts) add({ account: a.name, folder: a.home, name: 'Home', notes: 0 });
