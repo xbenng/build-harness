@@ -67,7 +67,7 @@ test('a resume within the keep time gets the bytes after `have`, and a shell tha
 	let out = ''; first.server.on('data', (d) => { if (d[0] === 79) out += d.subarray(1); });
 	first.server.write(Buffer.from('Iecho one\n')); await until(() => /one\r?\n/.test(out.split('echo one').pop() || ''), 'one');
 	const have = Buffer.byteLength(out);
-	first.server.write(Buffer.from('Iexit 4\n')); await new Promise((r) => setTimeout(r, 30)); first.drop();
+	first.server.write(Buffer.from('Isleep 0.3; exit 4\n')); await new Promise((r) => setTimeout(r, 30)); first.drop(); // it exits while nobody is connected
 	await new Promise((r) => setTimeout(r, 500));
 	const again = pair(); const frames = []; again.server.on('data', (d) => frames.push(String.fromCharCode(d[0]) + d.subarray(1)));
 	resumePty(again.agent, { key, have }); await until(() => frames.some((f) => f[0] === 'X'), 'the exit');
