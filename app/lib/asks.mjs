@@ -5,7 +5,8 @@ import path from 'node:path';
 import { USER_NAME, cap } from './site.mjs';
 import os from 'node:os';
 import { promises as fsp } from 'node:fs';
-import { SAVED_TEXT, SAVED_FIELDS_TEXT, CANCELLED_TEXT, checkTarget, secretBody, writeSecret, isCardNumber } from './secrets.mjs';
+import { SAVED_TEXT, SAVED_FIELDS_TEXT, CANCELLED_TEXT, checkTarget, secretBody, writeSecret, isCardNumber, secretThere } from './secrets.mjs';
+import { isRemote } from './machine.mjs';
 import { saveVault } from './vault-secrets.mjs';
 import { onNas, nasRealpath } from './nas.mjs';
 
@@ -85,6 +86,11 @@ const ramCheck = async (f) => {
 	if (!st?.isDirectory()) throw Object.assign(new Error('This RAM-only form\'s folder is gone (its desktop stopped, or build restarted past its time); nothing was written. Ask Claude for a new form.'), { status: 410 });
 	return { roots: [f.ram.dir] };
 };
+// A form posted for a chat on a paired machine is written there (secretThere); one whose chat has since moved is refused.
+const farOf = (mgr, v, f) => {
+	if ((f.machine || null) !== (isRemote(v.machine) ? v.machine : null)) throw Object.assign(new Error('This chat moved to another computer after the form was posted; nothing was written. Ask Claude for a new form.'), { status: 409 });
+	return f.machine ? secretThere(mgr, f.machine) : null;
+};
 const CARD_ON_DISK = 'That looks like a payment card number, and this form would keep it in a file on disk. Nothing was saved. Cancel it and ask Claude for a RAM-only form, which keeps it in memory and deletes it after use; if it is not a card number, tell Claude so and it can post the form again allowing it.';
 // Ben's value, from the page: checked again, written (lib/secrets.mjs writeSecret), then Claude is told where, never what.
 // Errors carry .status and never quote the value. Answers { path, replaced }.
@@ -100,13 +106,14 @@ export async function saveSecret(mgr, v, id, value) {
 	mgr.secretBusy.add(id);
 	let r;
 	try {
-		const t = await checkTarget(f.path, { cwd: v.cwd, dataDir: mgr.dataDir, ...(await ramCheck(f)) });
+		const far = farOf(mgr, v, f);
+		const t = far ? await far.check(f.path, v.cwd) : await checkTarget(f.path, { cwd: v.cwd, dataDir: mgr.dataDir, ...(await ramCheck(f)) });
 		if (t.path !== f.path) throw Object.assign(new Error(`${f.path} now leads somewhere else (${t.path}); nothing was written. Ask Claude for a new form.`), { status: 409 });
 		if (t.exists && !f.replace) throw Object.assign(new Error(`${f.path} appeared meanwhile; nothing was written over it.`), { status: 409 });
-		r = await writeSecret(f.path, body, { replace: Boolean(f.replace), mkdir: !f.ram }).catch((e) => { throw f.ram && e.code === 'ENOENT' ? Object.assign(new Error('This RAM-only form\'s folder is gone; nothing was written. Ask Claude for a new form.'), { status: 410 }) : e; });
+		r = await (far ? far.write(f.path, body, Boolean(f.replace)) : writeSecret(f.path, body, { replace: Boolean(f.replace), mkdir: !f.ram })).catch((e) => { throw f.ram && e.code === 'ENOENT' ? Object.assign(new Error('This RAM-only form\'s folder is gone; nothing was written. Ask Claude for a new form.'), { status: 410 }) : e; });
 		// written: from here it counts as saved whatever else fails (cancel is refused while secretBusy holds the id)
 		mgr.store.upsertSession(v.id, { secrets: { ...mgr.secretsOf(v.id), [id]: { ...(mgr.secretsOf(v.id)[id] || f), state: 'saved', ...(r.replaced ? { replaced: true } : {}), doneAt: Date.now() } } });
-		mgr.markSecretFile(f.path);
+		mgr.markSecretFile(f.path, f.machine);
 	} finally { mgr.secretBusy.delete(id); }
 	console.log(`[secret] ${v.id.slice(0, 8)} form ${id.slice(-8)} saved to ${f.path}${r.replaced ? ' (replaced)' : ''}`); // where, never what
 	v.emit({ t: 'resolved', reqId: id, secret: 'saved', path: f.path, ...(r.replaced ? { replaced: true } : {}) });
@@ -133,17 +140,17 @@ async function saveFields(mgr, v, id, f, values) {
 	mgr.secretBusy.add(id);
 	const done = [];
 	try {
-		const ro = await ramCheck(f);
+		const ro = await ramCheck(f), far = farOf(mgr, v, f);
 		for (const x of f.fields) {
-			const t = await checkTarget(x.path, { cwd: v.cwd, dataDir: mgr.dataDir, ...ro }).catch((e) => { throw bad(`${x.label}: ${e.message}`, e.status || 400); });
+			const t = await (far ? far.check(x.path, v.cwd) : checkTarget(x.path, { cwd: v.cwd, dataDir: mgr.dataDir, ...ro })).catch((e) => { throw bad(`${x.label}: ${e.message}`, e.status || 400); });
 			if (t.path !== x.path) throw bad(`${x.label}: ${x.path} now leads somewhere else (${t.path}); nothing was written. Ask Claude for a new form.`, 409);
 			if (t.exists && !x.replace) throw bad(`${x.label}: ${x.path} appeared meanwhile; nothing was written.`, 409);
 		}
 		try {
 			// each file goes on the Read-refusal list the moment it holds a value (a file rolled back below stays on it: harmless)
-			for (const [i, x] of f.fields.entries()) { done.push({ ...x, replaced: (await writeSecret(x.path, bodies[i], { replace: Boolean(x.replace), mkdir: !f.ram }).catch((e) => { throw f.ram && e.code === 'ENOENT' ? bad('This RAM-only form\'s folder is gone; nothing was written. Ask Claude for a new form.', 410) : e; })).replaced }); mgr.markSecretFile(x.path); }
+			for (const [i, x] of f.fields.entries()) { done.push({ ...x, replaced: (await (far ? far.write(x.path, bodies[i], Boolean(x.replace)) : writeSecret(x.path, bodies[i], { replace: Boolean(x.replace), mkdir: !f.ram })).catch((e) => { throw f.ram && e.code === 'ENOENT' ? bad('This RAM-only form\'s folder is gone; nothing was written. Ask Claude for a new form.', 410) : e; })).replaced }); mgr.markSecretFile(x.path, f.machine); }
 		} catch (e) {
-			for (const d of done) if (!d.replaced) await fsp.unlink(d.path).catch(() => {});
+			for (const d of done) if (!d.replaced) await (far ? far.remove(d.path) : fsp.unlink(d.path)).catch(() => {});
 			const kept = done.filter((d) => d.replaced).map((d) => d.path);
 			const x = f.fields[done.length];
 			throw bad(`${x.label}: ${e.status ? e.message : `could not write ${x.path} (${e.code || 'error'})`}. Nothing was saved${kept.length ? `, except that ${kept.join(', ')} already held the new value (the old one is gone)` : ''}; the form is still open.`, e.status || 500);
@@ -218,11 +225,14 @@ export function openSecretIds(mgr, id) { return Object.entries(mgr.secretsOf(id)
 export function secretFileSet(mgr) {
 	if (!mgr.secretFiles) {
 		mgr.secretFiles = new Set(Array.isArray(mgr.store.data.secretFiles) ? mgr.store.data.secretFiles : []);
-		for (const m of Object.values(mgr.store.data.sessions || {})) for (const f of Object.values(m?.secrets || {})) if (f?.state === 'saved') for (const x of Array.isArray(f.fields) ? f.fields : [f]) if (x?.path) mgr.secretFiles.add(x.path);
+		for (const m of Object.values(mgr.store.data.sessions || {})) for (const f of Object.values(m?.secrets || {})) if (f?.state === 'saved') for (const x of Array.isArray(f.fields) ? f.fields : [f]) if (x?.path) mgr.secretFiles.add(secretKey(f.machine, x.path));
 	}
 	return mgr.secretFiles;
 }
-export function markSecretFile(mgr, p) {
+// a file on a paired machine is kept as m:<machine>:<path>, apart from this server's paths
+export const secretKey = (machine, p) => (isRemote(machine) ? `m:${machine}:${p}` : p);
+export function markSecretFile(mgr, p0, machine) {
+	const p = secretKey(machine, p0);
 	mgr.secretFileSet().add(p);
 	const kept = Array.isArray(mgr.store.data.secretFiles) ? mgr.store.data.secretFiles : [];
 	if (!kept.includes(p)) { mgr.store.data.secretFiles = [...kept, p].slice(-2000); mgr.store.saveSoon?.(); }
@@ -235,9 +245,10 @@ export function markSecretFile(mgr, p) {
 //     cannot starve them; it waits up to SECRET_WAIT_MS for a slot (FIFO), then up to 2 s for the answer;
 //  4. no answer (busy, stalled, timed out): deny ONLY when the lexical path could be a recorded secret (it has the basename
 //     of one); any other file is allowed, since the Read of an unrelated file on a healthy system must not fail.
-export async function isSecretFile(mgr, p, cwd) {
+export async function isSecretFile(mgr, p, cwd, v) {
 	if (typeof p !== 'string' || !p) return false;
 	if (!mgr.secretFileSet().size) return false;
+	if (isRemote(v?.machine)) return farSecret(mgr, p, cwd, v);
 	const abs = path.resolve(cwd || os.homedir(), p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 	if (mgr.secretFiles.has(abs)) return true;
 	const real = await mgr.secretRealpath(abs);
@@ -245,6 +256,17 @@ export async function isSecretFile(mgr, p, cwd) {
 	const base = path.basename(abs);
 	for (const f of mgr.secretFiles) if (path.basename(f) === base) return true;
 	return false;
+}
+// The same rule for a chat on a paired machine: its own recorded files only; the path is resolved there (secret.real), and when
+// that takes too long or the machine is offline, a file named like one of them is refused.
+const baseOf = (s) => s.split(/[\\/]/).pop();
+async function farSecret(mgr, p, cwd, v) {
+	const pre = `m:${v.machine}:`, mine = [...mgr.secretFiles].filter((f) => f.startsWith(pre)).map((f) => f.slice(pre.length));
+	if (!mine.length) return false;
+	if (mine.includes(p)) return true;
+	const r = await mgr.machineOf(v).call('secret.real', { path: p, cwd }, { timeoutMs: 2000 }).catch(() => null);
+	if (r && typeof r.abs === 'string') return mine.includes(r.abs) || mine.includes(r.real);
+	return mine.some((f) => baseOf(f) === baseOf(p));
 }
 // resolves the real path, or null when it could not be learned in time (budget busy, stalled mount, or the file is missing)
 export async function secretRealpath(mgr, abs) {

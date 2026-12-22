@@ -26,7 +26,7 @@ import { scopeArgv } from './scope.mjs';
 import { requestSecret, secretToolOn, DESCRIPTION as SECRET_DESCRIPTION } from './secrets.mjs';
 
 export const SCRIPT_TOOL = 'mcp__build__run_script';
-const REMOTE_OFF = new Set(['request_secret', 'vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']); // see scriptServer
+const REMOTE_OFF = new Set(['vault_list', 'vault_run', 'vault_type', 'vault_file', 'vault_generate', 'vault_report']); // see scriptServer
 export const scriptToolOn = () => process.env.SCRIPT_TOOL !== '0';
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'script-child.mjs');
 const MAX_RESULT = 20_000; // characters of script output handed back to Claude
@@ -124,8 +124,8 @@ export function scriptServer(live, more = []) {
 		ttl_min: z.number().optional().describe('With ephemeral: minutes before the files are shredded (default 30, max 240)'),
 		wait_s: z.number().optional().describe(`Wait up to this many seconds for ${USER_NAME} (max 1800). Default 0 (return at once) in the main chat, 900 in a subagent`)
 	}, (args, extra) => requestSecret(live, args, extra), { alwaysLoad: true }));
-	// a chat on another machine (docs/dev/remote-machines.md): request_secret and the vault act on THIS server's disk and processes,
-	// so they are not offered there at all rather than quietly doing their work on the wrong computer (run_script works there: runScript)
+	// a chat on another machine (docs/dev/remote-machines.md): the vault acts on THIS server's disk and processes, so it is not
+	// offered there at all rather than quietly doing its work on the wrong computer (run_script and request_secret work there)
 	if (isRemote(live?.view?.machine)) return createSdkMcpServer({ name: 'build', version: '1.0.0', tools: [...tools, ...more].filter((t) => !REMOTE_OFF.has(t.name)) });
 	return createSdkMcpServer({ name: 'build', version: '1.0.0', tools: [...tools, ...more] });
 }
@@ -173,7 +173,7 @@ export async function runScript(live, { code, timeout_s }, extra = {}) {
 			try {
 				log({ t: 'assistant', parent: toolUseId, blocks: [{ type: 'tool_use', id: stepId, name: t.cc, input: clipInput(t.input) }] });
 				// a file Ben entered through a secret form must not be read into the chat by a script either (as secretHook does for Read/Grep; isSecretFile is async since the engine review, so it is awaited)
-				if (!rm && (m.tool === 'read' || m.tool === 'grep') && await live.mgr?.isSecretFile?.(t.cc === 'Read' ? t.input.file_path : t.input.path, cwd)) { const msg = `${m.tool}: ${SECRET_REFUSAL}`; answer(msg, true); reply(undefined, msg, true); return; }
+				if ((m.tool === 'read' || m.tool === 'grep') && await live.mgr?.isSecretFile?.(t.cc === 'Read' ? t.input.file_path : t.input.path, cwd, v)) { const msg = `${m.tool}: ${SECRET_REFUSAL}`; answer(msg, true); reply(undefined, msg, true); return; }
 				// an MCP call is checked by the CLI itself (mcpCall); everything else here
 				const danger = t.effect === 'mcp' ? null : checkDanger(t.cc, t.input, { cwd });
 				const outside = pre ? Boolean(pre.outside) : Boolean(t.where) && !(await inside(t.where, cwd));

@@ -106,7 +106,7 @@ export const ASK_ANSWER = new RegExp(`^${reEsc(cap(USER_NAME))} (?:answered|decl
 export async function secretHook(live, input) {
 	if (input.tool_name === SECRET_TOOL && input.tool_use_id) { live.secretCalls.set(input.tool_use_id, { agent: input.agent_id || null }); if (live.secretCalls.size > 50) live.secretCalls.delete(live.secretCalls.keys().next().value); }
 	const file = input.tool_name === 'Read' ? input.tool_input?.file_path : input.tool_name === 'Grep' ? input.tool_input?.path : null;
-	if (file && await live.mgr.isSecretFile(file, live.view.cwd)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `That file holds a secret ${USER_NAME} entered through a secret form, and reading it would put the value into this chat. Use it by its path instead (a program or option that reads the file, or "$(cat <path>)" inside a command whose output does not include it).` } };
+	if (file && await live.mgr.isSecretFile(file, live.view.cwd, live.view)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `That file holds a secret ${USER_NAME} entered through a secret form, and reading it would put the value into this chat. Use it by its path instead (a program or option that reads the file, or "$(cat <path>)" inside a command whose output does not include it).` } };
 	return null;
 }
 // the card event of a secret form; meta never holds the value, so neither does this

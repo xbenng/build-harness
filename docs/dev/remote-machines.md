@@ -128,12 +128,16 @@ In order of what a usable remote chat needs:
    semantic index. Word and meaning search read a full copy of each listed transcript, kept in the machine's cache
    (`lib/remote-search.mjs`): fetched in the background, newest first, one at a time, only what changed; up to `MACHINE_SEARCH_MB`
    per machine (default 1024; 0 = title only), skipping transcripts over 64 MB. The copies stay while the machine is offline.
-4. **Tools that act on the server's disk are off for remote chats** until they are proxied: `request_secret`,
-   `vault_file`/`vault_run`. Claude's own tools already act on the remote machine, so nothing is lost but the extras.
+4. **Tools that act on the server's disk are off for remote chats**: the vault tools (`vault_file`, `vault_run` …). Claude's own tools already act on the remote machine, so nothing is lost but the extras.
    (Silently acting on the server's disk is the failure to prevent.) **`run_script` works there** (issue #40): the script runs in
    the server's sandbox and each call is checked and carded here as for a local chat, while what the call is (its paths, against
    that machine's home and real paths) and doing it (read, write, edit, glob, grep, bash, fetch) happen on the machine
    (`agent/script.mjs` over `lib/script-ops.mjs`, the code the server uses for its own chats); MCP calls go to the chat's claude.
+   **`request_secret` works there** too: the card shows here as usual, and the value goes over the encrypted link to the agent,
+   which checks the path against that machine's home with the server's rules and writes the 0600 file there (`agent/secret.mjs`
+   over `lib/secret-file.mjs`; `secret.check`, `secret.write`, `secret.remove`). Read and run_script refuse those files as
+   they do here: they are recorded per machine (`m:<id>:<path>`) and a path is resolved on the machine (`secret.real`). A vault
+   `name` and RAM-only (`ephemeral`, card) forms are refused for a remote chat, with a message saying why.
 5. **Terminal** → `m.pty`; **file viewer** → `m.fs` (PDF/office previews fetch the file first); **memory explorer**, **Move**,
    **fork/rewind** → `m.fs` plus the SDK through the cache; **progress bars** → a `ctl` call instead of a server file; viz CPU/RAM
    → the agent reports its scope's usage.
