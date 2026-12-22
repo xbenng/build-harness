@@ -1,5 +1,6 @@
 // Usage: node app/test/e2e-sheet-swipe.mjs <throwaway base>
 // Sheet swipe-down checks with real touch input (CDP Input.dispatchTouchEvent, so the browser scrolls natively).
+import { openAllSettings } from './lib/settings.mjs';
 import { chromium } from 'playwright';
 import { SHELL_EXE } from './lib/chrome-path.mjs';
 const base = process.argv[2];
@@ -22,7 +23,7 @@ const open = () => p.locator('#sheet:not([hidden])').count().then((n) => n === 1
 const st = () => p.evaluate(() => document.getElementById('sheet').scrollTop);
 async function appSettings() {
 	if (await open()) { await p.click('#sheet-scrim', { force: true }); await p.waitForTimeout(300); }
-	if (!(await p.locator('#app.drawer-open').count())) { await p.click('#menu'); await p.waitForTimeout(400); } await p.click('#open-settings'); await p.waitForSelector('#app-settings'); await p.waitForTimeout(400);
+	if (!(await p.locator('#app.drawer-open').count())) { await p.click('#menu'); await p.waitForTimeout(400); } await p.click('#open-settings'); await p.waitForSelector('#app-settings'); await openAllSettings(p); await p.waitForTimeout(400); // every page open: long enough to scroll (#52 shows one page at a time)
 }
 await p.goto(base); await p.waitForTimeout(1500);
 

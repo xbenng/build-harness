@@ -19,7 +19,7 @@ for (const kind of ['desktop', 'phone']) {
 	await page.keyboard.type('/restart'); await page.keyboard.press('Escape'); await page.keyboard.press('Enter');
 	check(`${kind}: again, with a process running: a note in the chat`, await until(async () => /conversation is unchanged/.test(await page.locator('#log').innerText())), (await page.locator('#log').innerText()).slice(-200));
 	await page.screenshot({ path: path.join(SHOTS, `restart-chat-${kind}.jpg`), type: 'jpeg', quality: 75 });
-	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 	await page.locator('#tools-summary .acct').first().getByRole('button', { name: 'Manage' }).click();
 	const b = page.locator('#tools-sheet').getByRole('button', { name: 'Restart 1 running chat' }); let tab = 0;
 	await page.locator('#tools-sheet .tshead').waitFor(); for (const t of await page.locator('#tools-sheet .tstab').all()) { if (await b.count()) break; await t.click(); tab++; await sleep(200); }

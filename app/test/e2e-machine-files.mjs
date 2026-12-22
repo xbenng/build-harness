@@ -57,7 +57,7 @@ try {
 	browser = await launch();
 	const page = await (await ctx(browser, 'desktop')).newPage();
 	await page.goto(inst.BASE + '/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await sleep(600);
-	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+	await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 	const files = page.locator('#machines-box a.pill-btn', { hasText: 'Files' });
 	await files.first().waitFor({ timeout: 10_000 }).catch(() => {});
 	check('Settings → Machines offers Files for an online machine', await files.count() === 1, `${await files.count()} link(s)`);

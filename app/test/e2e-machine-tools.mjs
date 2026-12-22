@@ -58,7 +58,7 @@ try {
 		const shot = (n) => page.screenshot({ path: path.join(SHOTS, `machine-${n}-${kind}.jpg`), type: 'jpeg', quality: 75 });
 		const wide = () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth || (document.getElementById('sheet')?.scrollWidth || 0) > (document.getElementById('sheet')?.clientWidth || 0) + 1);
 		await page.goto(inst.BASE + '/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await sleep(500);
-		await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+		await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 		await page.locator('#tools-summary .acct', { hasText: 'Lab PC' }).getByRole('button', { name: 'Manage' }).click();
 		const sheet = page.locator('#tools-sheet'), row = (n) => sheet.locator('.tsrow', { has: page.locator('b', { hasText: new RegExp(`^${n}$`) }) }), has = async (re, ms, what) => until(async () => re.test(await sheet.innerText()), ms, what).then(() => true, () => false);
 		check(`${kind}: the machine is a tab with its own servers`, await has(/broken/, 10_000) && await row('echo').count() === 1 && await sheet.locator('.tstab.on', { hasText: 'Lab PC' }).count() === 1);
@@ -85,7 +85,7 @@ try {
 		check(`${kind}: Remove removes it there`, await until(async () => !(await installed()).length, 30_000, 'x').then(() => true, () => false));
 
 		await page.reload(); await page.waitForSelector('#open-settings', { state: 'attached' }); await sleep(500);
-		await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+		await page.evaluate(() => document.getElementById('open-settings').click()); await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 		await page.locator('#machines-box').getByRole('button', { name: 'VS Code on Lab PC' }).click();
 		const vs = page.locator('#mach-code'); await until(async () => /Open with/.test(await vs.innerText()), 30_000, 'the VS Code sheet').catch(() => {});
 		check(`${kind}: the VS Code sheet offers a download where VS Code is missing`, /not found there/.test(await vs.innerText()), (await vs.innerText()).slice(0, 300).replace(/\n/g, ' | '));

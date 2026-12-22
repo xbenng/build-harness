@@ -23,7 +23,7 @@ const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 0.01;
 let browser;
 const openSettings = async (page) => {
 	await page.evaluate(() => document.getElementById('open-settings').click());
-	await page.waitForSelector('#app-settings h3'); await openAllSettings(page); await page.waitForSelector(`${SEC} input[type=range]`);
+	await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page); await page.waitForSelector(`${SEC} input[type=range]`);
 };
 const closeSheet = (page) => page.evaluate(() => document.querySelector('#sheet .sheet-close, #sheet .close')?.click());
 try {

@@ -69,7 +69,7 @@ try {
 	const c2 = await browser.newContext();
 	const p2 = await c2.newPage(); await p2.goto(BASE + '/#/'); await p2.waitForSelector('#open-settings', { state: 'attached' }); await p2.waitForTimeout(800);
 	check('switch off at start: the module is not loaded', await p2.evaluate(() => !window.buildTaps && !performance.getEntriesByType('resource').some((r) => /chat-sounds/.test(r.name))));
-	await p2.evaluate(() => document.getElementById('open-settings').click()); await p2.waitForSelector('#app-settings h3'); await openAllSettings(p2);
+	await p2.evaluate(() => document.getElementById('open-settings').click()); await p2.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(p2);
 	await p2.waitForSelector('#app-settings .sset[data-s="cues"] input.cue-chat');
 	check('Settings: the switch is there, off', !(await p2.$eval('#app-settings input.cue-chat', (e) => e.checked)));
 	await p2.click('#app-settings input.cue-chat'); await p2.waitForFunction(() => window.buildTaps, null, { timeout: 5000 }).catch(() => {});
