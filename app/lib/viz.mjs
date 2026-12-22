@@ -15,8 +15,7 @@ import { promises as fs } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFile } from 'node:child_process';
-import { isRemote } from './machine.mjs';
+import { execFile } from 'node:child_process'; import { isRemote } from './machine.mjs';
 import { promises as dns } from 'node:dns';
 
 const ACTIVE_MS = 30 * 60_000, MAX_TOUCHES = 160, MAX_CALLS = 120, SCAN_EVENTS = 4000;
@@ -743,8 +742,7 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 		try {
 			// its history's times are read once per loaded log: everything after that is live and timed already
 			if (v.vizTimesFor !== v.epoch) { const f = file(v.id, v.cwd, v.account); v.vizTimes = (f && (await tailEvents(f).catch(() => null))?.times) || null; v.vizTimesFor = v.epoch; tails.delete(f); }
-			a = agentFrom(v, v.vizTimes);
-			if (isRemote(v.machine)) a.machine = v.machine; // a chat on a paired machine: its paths are that computer's (issue #45)
+			a = agentFrom(v, v.vizTimes); if (isRemote(v.machine)) a.machine = v.machine; // a chat on a paired machine: its paths are that computer's (issue #45)
 		}
 		catch (e) { console.error('[viz]', v.id, e?.message); continue; } // one odd log must not blank the page
 		const u = use.get(v.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 8));
@@ -764,8 +762,7 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 	// a file that is no longer there leaves the map (Ben, 2026-11-18: "removed files should go away"), but what was done
 	// there still counts for its folder ("the directories may stay hot, though"): the touch moves to the nearest folder
 	// above it that still exists, so that folder keeps its glow and its lines
-	// only this computer's paths are looked at here (git, whether a file is still there): a paired machine's chat touched files on that machine
-	const local = new Set(); for (const a of agents) if (!a.machine) for (const t of a.touches) if (t.path[0] === '/') local.add(t.path);
+	const local = new Set(); for (const a of agents) if (!a.machine) for (const t of a.touches) if (t.path[0] === '/') local.add(t.path); // only this computer's (a machine chat's files are there)
 	await checkExists([...local]);
 	const gone = [...local].filter((p) => exists.get(p)?.ok === false), ups = new Set();
 	const above = (p) => { const out = []; for (let d = path.dirname(p), k = 0; d !== '/' && d !== '.' && k < 5; d = path.dirname(d), k++) out.push(d); return out; };
