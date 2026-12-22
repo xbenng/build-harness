@@ -15,7 +15,7 @@ for (const kind of ['desktop', 'phone']) {
 	const close = async () => { await page.keyboard.press('Escape'); await page.locator('#sheet').waitFor({ state: 'hidden' }); }; // the sheet hides; its content stays until the next one
 	const shown = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.getClientRects().length).map((g) => g.dataset.g).join());
 	const opens = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.open).map((g) => g.dataset.g).join());
-	// a Look control that saves to the server and repaints the sheet (job runs in the list): the new sheet must stay on the same page
+	// a Chats control that saves to the server and repaints the sheet (job runs in the list): the new sheet must stay on the same page
 	const repaint = async () => { await page.evaluate(() => { document.getElementById('app-settings').dataset.old = '1'; }); await page.locator('#app-settings .sset[data-s=jobs] [role=radio][aria-checked=false]').first().click(); await page.locator('#app-settings:not([data-old])').waitFor(); await sleep(200); };
 	await page.goto(`${BASE}/#/`); await page.waitForSelector('#open-settings', { state: 'attached' });
 	await open();
@@ -41,16 +41,19 @@ for (const kind of ['desktop', 'phone']) {
 		await close(); await open();
 		check('desktop: it opens again at the last page', (await shown()) === 'look' && !(await page.locator('#app-settings[data-old]').count()), await shown());
 		// a change repaints the sheet: the page stays
-		await repaint();
-		check('desktop: a change keeps the page', (await shown()) === 'look' && !(await page.locator('#app-settings[data-old]').count()), await shown());
+		await page.locator('.stn[data-g=chats]').click(); await sleep(150); await repaint();
+		check('desktop: a change keeps the page', (await shown()) === 'chats' && !(await page.locator('#app-settings[data-old]').count()), await shown());
+		await page.locator('.stn[data-g=look]').click(); await sleep(150);
 	} else {
 		check('phone: the sheet opens at the list: every title, no page open, no tree', (await shown()).split(',').length === SHOWN.length && (await opens()) === '' && !(await page.locator('.stree').isVisible()));
 		await page.screenshot({ path: path.join(SHOTS, 'settings-tree-phone-list.jpg'), type: 'jpeg', quality: 75 });
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(200);
 		check('phone: a tapped title opens that page alone, with Back', (await shown()) === 'look' && (await page.locator('.sgroup[data-g=look] .sgback').isVisible()));
 		await page.screenshot({ path: path.join(SHOTS, 'settings-tree-phone-page.jpg'), type: 'jpeg', quality: 75 });
-		await repaint();
-		check('phone: a change keeps the page', (await shown()) === 'look' && !(await page.locator('#app-settings[data-old]').count()), await shown());
+		const tap = async (g) => { await page.locator(`.sgroup[data-g=${g}] > summary`).tap(); await sleep(200); };
+		await tap('look'); await tap('chats'); await repaint();
+		check('phone: a change keeps the page', (await shown()) === 'chats' && !(await page.locator('#app-settings[data-old]').count()), await shown());
+		await tap('chats'); await tap('look');
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(200);
 		check('phone: Back returns to the list', (await opens()) === '' && (await shown()).split(',').length === SHOWN.length);
 		await page.locator('.sgroup[data-g=look] > summary').tap(); await sleep(150); await close(); await open();
