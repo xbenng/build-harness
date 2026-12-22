@@ -21,7 +21,7 @@ import { checkDanger } from './danger.mjs';
 import { analyze as analyzePermission, lastSaid, enabled as permCheckOn } from './permcheck.mjs'; import { findToolInput } from './task-summary.mjs';
 import { scriptServer, scriptSteps, SCRIPT_TOOL } from './script.mjs';
 import { askTools, ASK_TOOLS, SERVER_TIMEOUT_MS } from './asktools.mjs';
-import { wakeTools, WAKE_TOOLS, BUILD_DISALLOWED } from './waketools.mjs'; import { turnTools, TURN_TOOLS } from './turntools.mjs'; import { sideTasksOf } from './sidetasks.mjs';
+import { wakeTools, WAKE_TOOLS, BUILD_DISALLOWED } from './waketools.mjs'; import { turnTools, TURN_TOOLS } from './turntools.mjs'; import { jobTools, JOB_TOOLS, jobHook } from './jobtools.mjs'; import { sideTasksOf } from './sidetasks.mjs';
 import { desktopTools, DESK_TOOLS } from './desktoptools.mjs';
 import { parseNote as parseFollowNote, followNote } from './follows.mjs'; import { stripReminders } from './reminders.mjs'; import { SHARE_NOTE } from './desk-share.mjs';
 import { SECRET_TOOL, SECRET_NOTE, sweepRam } from './secrets.mjs';
@@ -263,8 +263,8 @@ export class Live {
 			// control tools should be accessible from all chats"); the concierge differs only by its prompt. Same name as the personal
 			// profile's user-level entry, so a chat has one buildctl, this one, bound to build's socket and to this chat's id.
 			// … plus the question-card tools (lib/asktools.mjs: wait_for_answer, cancel_question), always on and auto-allowed
-			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...turnTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(isRemote(view.machine) ? this.mgr.machineOf(view).buildctl(view, env, this) : onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
-			allowedTools: [...ASK_TOOLS, ...WAKE_TOOLS, ...TURN_TOOLS, ...DESK_TOOLS, ...VAULT_TOOLS, ...(this.local ? searchTools().length ? SEARCH_TOOLS : [] : [])], ...(this.local ? LOCAL_OPTIONS : { disallowedTools: BUILD_DISALLOWED }), // local: build's own MCP servers only (+ web_search: lib/searchtool.mjs), see lib/local-llm.mjs
+			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...turnTools(this), ...jobTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(isRemote(view.machine) ? this.mgr.machineOf(view).buildctl(view, env, this) : onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
+			allowedTools: [...ASK_TOOLS, ...WAKE_TOOLS, ...TURN_TOOLS, ...JOB_TOOLS, ...DESK_TOOLS, ...VAULT_TOOLS, ...(this.local ? searchTools().length ? SEARCH_TOOLS : [] : [])], ...(this.local ? LOCAL_OPTIONS : { disallowedTools: BUILD_DISALLOWED }), // local: build's own MCP servers only (+ web_search: lib/searchtool.mjs), see lib/local-llm.mjs
 			canUseTool: (name, input, opts) => this.canUseTool(name, input, opts),
 			hooks: { PreToolUse: preToolUse((input) => this.dangerHook(input)) },
 			// own systemd scope, outside build.service's memory cap (lib/scope.mjs; Ben, 2026-11-17)
@@ -313,7 +313,7 @@ export class Live {
 		const memFile = ['Read', 'Write', 'Edit', 'MultiEdit'].includes(input.tool_name) && isMemoryPath(input.tool_input?.file_path) ? input.tool_input.file_path : null;
 		if (memFile) this.memLog({ kind: input.tool_name === 'Read' ? 'read' : 'write', paths: [memFile] });
 		const sec = await secretHook(this, input); if (sec) return sec;
-		const vlt = (await vaultHook(this, input)) || (await remoteHook(this, input)); if (vlt) return vlt; // the secrets vault's allow / ask / deny (lib/vaulttools.mjs), incl. a remote computer's login (lib/remotetools.mjs)
+		const vlt = (await vaultHook(this, input)) || (await remoteHook(this, input)) || (await jobHook(this, input)); if (vlt) return vlt; // the secrets vault's allow / ask / deny (lib/vaulttools.mjs), incl. a remote computer's login (lib/remotetools.mjs); job_save's Approve card (lib/jobtools.mjs)
 		const hit = checkDanger(input.tool_name, input.tool_input, { cwd: this.view.cwd });
 		if (!hit) return {};
 		this.dangerReasons.set(input.tool_use_id, hit);
