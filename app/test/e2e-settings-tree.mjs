@@ -68,7 +68,7 @@ for (const kind of ['desktop', 'phone']) {
 	check(`${kind}: Esc clears the filter and brings the page back`, (await page.locator('#settings-filter').inputValue()) === '' && (await opens()) === (kind === 'desktop' ? 'look' : ''), await opens());
 	await page.locator('#settings-filter').fill('text size'); await sleep(100);
 	if (kind === 'desktop') { await page.locator('.stn[data-g=look]').click(); await sleep(150); check('desktop: picking a page while filtering clears the filter and shows that page whole', (await page.locator('#settings-filter').inputValue()) === '' && (await shown()) === 'look' && (await page.locator('.sgroup[data-g=look] .sset:visible').count()) > 1); }
-	await close();
+	await page.locator('#settings-filter').fill(''); await close();
 	await page.evaluate(() => { location.hash = '#/settings/voice'; }); await page.locator('#app-settings').waitFor(); await sleep(300);
 	check(`${kind}: #/settings/voice opens that page`, (await shown()) === 'voice', await shown());
 	await close(); await page.evaluate(() => { localStorage.setItem('settingsPage', 'danger'); localStorage.setItem('settingsOpen', '["danger"]'); }); await open();
