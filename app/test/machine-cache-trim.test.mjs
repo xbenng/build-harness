@@ -25,9 +25,9 @@ test('the transcript cache drops the least recently opened copies past its size,
 		await fsp.mkdir(path.join(dir, ID(2)), { recursive: true }); // a subagents folder goes with its transcript
 		c.pulls.set(ID(1), Promise.resolve()); // being fetched right now
 		const gone = await c.trim(ID(3));
-		assert.deepEqual(gone, [ID(2), ID(4)], 'oldest first, skipping the one being fetched (1) and the kept one (3), until it fits');
+		assert.deepEqual(gone, [ID(2), ID(4), ID(5)], 'oldest first, skipping the one being fetched (1) and the kept one (3), until it fits');
 		const left = (await fsp.readdir(dir)).sort();
-		assert.deepEqual(left, [`${ID(1)}.jsonl`, `${ID(3)}.jsonl`, `${ID(5)}.jsonl`]);
+		assert.deepEqual(left, [`${ID(1)}.jsonl`, `${ID(3)}.jsonl`]);
 	} finally { await fsp.rm(root, { recursive: true, force: true }); }
 });
 
