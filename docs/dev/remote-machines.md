@@ -125,7 +125,9 @@ In order of what a usable remote chat needs:
 2. **Starting a chat**: `chatSpawner` → `m.spawner`; `assertCwd` → `m.fs.stat`; wake's resume decision → `m.sessions.info`;
    `CLAUDE_CONFIG_DIR` → `m.claudeDir(account)`; attachments and share files → `m.put`; `buildctl` → the `ctl` stream.
 3. **Reading chats**: history, previews, the sidebar list (`session-index.mjs` gets a per-machine source), rename, search and
-   semantic index (indexing a remote chat reads through the cache when it is opened, not by crawling machines).
+   semantic index. Word and meaning search read a full copy of each listed transcript, kept in the machine's cache
+   (`lib/remote-search.mjs`): fetched in the background, newest first, one at a time, only what changed; up to `MACHINE_SEARCH_MB`
+   per machine (default 1024; 0 = title only), skipping transcripts over 64 MB. The copies stay while the machine is offline.
 4. **Tools that act on the server's disk are off for remote chats** until they are proxied: `run_script`, `request_secret`,
    `vault_file`/`vault_run`. Claude's own tools already act on the remote machine, so nothing is lost but the extras.
    (Silently acting on the server's disk is the failure to prevent.)
