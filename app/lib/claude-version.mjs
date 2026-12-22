@@ -39,6 +39,14 @@ export function hostVerdict({ have, expect, windows = false }) {
 	return { have, expect, state: 'older', text: `This computer runs claude ${have}, older than the ${expect} this build expects: chats may fail to start. To fix it, ${how}.` };
 }
 
+// The same for a paired machine's claude (issue #42; agent/claude-update.mjs): its Update button runs `claude update` there
+export function machineVerdict({ have, expect, label }) {
+	const c = cmpClaude(have, expect);
+	if (c === null) return { have: have || null, expect: expect || null, state: 'unknown', text: have ? null : `Could not tell which Claude Code ${label} runs.` };
+	if (c >= 0) return { have, expect, state: c ? 'newer' : 'same', text: null };
+	return { have, expect, state: 'older', text: `${label} runs Claude Code ${have}, older than the ${expect} this build expects: chats there may fail to start. Update it here, or run "claude update" there.` };
+}
+
 // The periodic check in host mode. probe() -> the `claude --version` output through the runner (or throws).
 export function startHostClaudeCheck({ probe, windows = false, everyMs = 6 * 3600_000, firstMs = 5000, log = console.log } = {}) {
 	let last = null, said = '';

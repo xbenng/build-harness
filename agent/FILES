@@ -12,6 +12,7 @@ agent/code.mjs
 agent/tools.mjs
 agent/memory.mjs
 agent/script.mjs
+agent/claude-update.mjs
 agent/install.sh
 agent/install.ps1
 app/lib/mesh/channel.mjs

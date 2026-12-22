@@ -25,12 +25,19 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			try { await api('DELETE', `/api/machines/${m.id}`); toast(`“${m.name}” removed.`); again(); } catch (e) { fail(e); }
 		};
 		// its Claude sign-in, asked of the machine after the row is drawn (a `claude auth status` there)
+		// Claude Code there older than this build expects (issue #42): said under the sign-in, with `claude update` run there on a tap
+		const updateClaude = async (m, btn) => {
+			btn.disabled = true; btn.textContent = 'Updating\u2026';
+			try { const r = await api('POST', `/api/machines/${m.id}/claude/update`); if (r.ok && r.claude?.state !== 'older') toast(`Claude Code on ${m.name} is now ${r.claude?.have || 'updated'}.`); else fail(new Error(`Claude Code on ${m.name} did not update${r.out ? `: ${r.out.split('\n').pop()}` : '.'}`)); again(); }
+			catch (e) { btn.disabled = false; btn.textContent = 'Update Claude Code'; fail(e); }
+		};
+		const ccLine = (m, c) => (c?.state === 'older' ? h('span', { class: 'mach-cc bad' }, c.text, ' ', h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Update Claude Code on ${m.name}`, onclick: (e) => updateClaude(m, e.currentTarget) }, 'Update Claude Code')) : null);
 		const loginLine = (m) => {
-			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : '');
+			const el = h('span', { class: 'mach-login' }, m.online ? 'Claude: checking\u2026' : ''), cc = h('span', { class: 'mach-ccbox' });
 			// which of build's profiles that account is: its chats share that profile's usage limits, spare logins and fallback model
 			const prof = (st) => (!st.loggedIn || !st.email ? '' : st.profile ? ` · ${st.profile} profile` : ' · not one of build\u2019s profiles: its limits are tracked on their own, with no spare logins');
-			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); }, () => { el.textContent = ''; });
-			return el;
+			if (m.online) api('GET', `/api/machines/${m.id}/login`).then((st) => { el.textContent = (!st.known ? 'Claude: could not tell' : st.loggedIn ? `Claude: signed in${st.email ? ` as ${st.email}` : ''}` : 'Claude: signed out') + prof(st) + (st.claude?.have ? ` \u00b7 Claude Code ${st.claude.have}` : ''); if (st.known && (!st.loggedIn || (st.email && !st.profile))) el.classList.add('bad'); cc.replaceChildren(...[ccLine(m, st.claude)].filter(Boolean)); }, () => { el.textContent = ''; });
+			return [el, cc];
 		};
 		// macOS permissions (agent/install.sh says the same): a prompt nobody answers holds whatever asked
 		const macHint = () => h('details', { class: 'mach-mac' }, h('summary', null, 'Mac permissions'),
