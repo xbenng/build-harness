@@ -125,7 +125,7 @@ test('save and validate through act(), like the panel', async () => {
 		await assert.rejects(t.j.act('nope', 'run'), (e) => e.status === 404);
 		await assert.rejects(t.j.act('new-job', 'explode'), (e) => e.status === 400);
 		// a broken file on disk shows as an error, not a crash
-		writeFileSync(path.join(t.dir, 'new-job', 'job.toml'), 'type = "cmd"\ncommand = \n'); await sleep(20); await t.j.load(); // the server's watcher does this
+		writeFileSync(path.join(t.dir, 'new-job', 'job.toml'), 'type = "cmd"\ncommand = \n'); await sleep(20); while (t.j.loadP) await t.j.loadP; await t.j.load(); // the server's watcher does this; a reload refresh() began before the write would read the old file, so a fresh one
 		const j = (await t.j.list()).jobs[0]; assert.equal(j.status, 'unsynced'); assert.match(j.error, /TOML|job.toml/);
 		await assert.rejects(t.j.start('new-job'), (e) => e.status === 422);
 	} finally { t.done(); }
