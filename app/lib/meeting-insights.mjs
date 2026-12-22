@@ -294,6 +294,7 @@ const LOCAL_TOOLS = [
 	{ name: 'answer', description: 'Finish: the answer with its source.', input_schema: RESEARCH_SCHEMA, cache_control: { type: 'ephemeral' } }
 ];
 export const LOCAL_TURNS = 7;
+export const LAST_TURN = 'This is your last turn: call answer now with what you have found (an empty answer if nothing).';
 const noThink = new Map();
 async function createLocal(c, req, opts) {
 	const model = req.model;
@@ -316,7 +317,9 @@ export async function researchLocal(job, { signal, client = null, cfg = meetingI
 	const messages = [{ role: 'user', content: localPrompt(job) }], usage = { in: 0, out: 0, cacheRead: 0, turns: 0 };
 	for (let turn = 1; turn <= LOCAL_TURNS; turn++) {
 		const marked = messages.map((m, i) => (i === messages.length - 1 && typeof m.content === 'string' ? { ...m, content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] } : i === messages.length - 1 ? { ...m, content: m.content.map((b, j, a) => (j === a.length - 1 ? { ...b, cache_control: { type: 'ephemeral' } } : b)) } : m));
-		const r = await createLocal(c, { model: cfg.model, max_tokens: 700, system, tools: LOCAL_TOOLS, tool_choice: turn === LOCAL_TURNS ? { type: 'tool', name: 'answer' } : { type: 'auto' }, output_config: { effort: 'low' }, messages: marked }, { signal, timeout: 40_000 });
+		// forced tool_choice 400s on the 5.5 and 5.6 models, so the last turn says so in words instead (same tools: the cache prefix stays)
+		if (turn === LOCAL_TURNS) marked.at(-1).content.push({ type: 'text', text: LAST_TURN });
+		const r = await createLocal(c, { model: cfg.model, max_tokens: 700, system, tools: LOCAL_TOOLS, tool_choice: { type: 'auto' }, output_config: { effort: 'low' }, messages: marked }, { signal, timeout: 40_000 });
 		usage.turns++; usage.in += r.usage?.input_tokens || 0; usage.out += r.usage?.output_tokens || 0; usage.cacheRead += r.usage?.cache_read_input_tokens || 0; usage.in += (r.usage?.cache_creation_input_tokens || 0);
 		const uses = (r.content || []).filter((b) => b.type === 'tool_use');
 		const fin = uses.find((b) => b.name === 'answer'); if (fin) return { ...fin.input, usage: costOf(usage, cfg.model) };
@@ -334,8 +337,10 @@ export async function researchLocal(job, { signal, client = null, cfg = meetingI
 	}
 	throw new Error('research ran out of turns');
 }
-// an estimate (list prices per million tokens: Sonnet-class 3 in / 15 out, cache reads a tenth); the API does not return a cost
-const costOf = (u, model) => { const [i, o] = /haiku/i.test(model) ? [1, 5] : /opus/i.test(model) ? [15, 75] : [3, 15]; return { in: u.in + u.cacheRead, out: u.out, turns: u.turns, costUsd: (u.in * i + u.cacheRead * i * 0.1 + u.out * o) / 1e6 }; };
+// an estimate from list prices ($ per million tokens: input, output, cache read; 2026-12); the API does not return a cost. First match wins.
+const PRICES = [[/fable-5-2|mythos-5-2/, 8, 40, 0.2], [/fable-5-1|mythos-5-1/, 10, 50, 0.25], [/fable|mythos/, 10, 50, 1], [/opus-5-[56]/, 4, 20, 0.2], [/opus/, 5, 25, 0.5],
+	[/sonnet-5-[56]/, 2, 10, 0.1], [/sonnet-5/, 2, 10, 0.2], [/sonnet/, 3, 15, 0.3], [/haiku-5/, 0.1, 0.5, 0.01], [/haiku/, 1, 5, 0.1], [/./, 2, 10, 0.1]];
+export const costOf = (u, model) => { const [, i, o, r] = PRICES.find(([re]) => re.test(model || '')); return { in: u.in + u.cacheRead, out: u.out, turns: u.turns, costUsd: (u.in * i + u.cacheRead * r + u.out * o) / 1e6 }; };
 
 /* ----- web: the Agent SDK with WebSearch and WebFetch only, in its own process group ----- */
 // spawns like the SDK's default but in a new process group, so killing it takes the whole tree with it (no orphans after a timeout or cancel)
