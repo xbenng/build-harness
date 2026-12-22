@@ -73,5 +73,5 @@ export class MemoryHub {
 		const m = /^m:([A-Za-z0-9._-]{1,80}):([a-z0-9]+-[0-9a-f]{6})$/.exec(String(b?.id || ''));
 		return m ? this.ask(m[1], 'undo', { id: m[2] }) : this.local.undo(b);
 	}
-	promote(b) { if (machineOf(b.account)) throw new MemError(400, 'Promote works on this server’s notes only.'); return this.local.promote(b); }
+	async promote(b) { if (machineOf(b.account)) throw new MemError(400, 'Promote works on this server’s notes only.'); return this.local.promote(b); }
 }
