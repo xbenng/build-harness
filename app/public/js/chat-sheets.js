@@ -351,7 +351,7 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 	const commitName = async (andClose) => { const t = title.value; if (!t.trim() || t === named) { if (andClose) closeSheet(); return; } const was = named; named = t; try { await api('PATCH', `/api/sessions/${st.id}`, { title: t }); if (andClose) closeSheet(); loadSessions(); } catch (e) { named = was; fail(e); } }; // a failed save can be tried again
 	const title = h('input', { class: 'field', type: 'text', value: named, 'aria-label': 'Chat name', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); commitName(true); } }, onchange: () => commitName(false) });
 	// Rows come from Claude Code itself (ChatManager.setModels); the short list shows only before the first session has ever booted.
-	const models = S.models.length ? S.models : [{ value: 'default', name: 'Default' }, { value: 'opus', name: 'Opus' }, { value: 'sonnet', name: 'Sonnet' }, { value: 'haiku', name: 'Haiku' }];
+	const models = (S.models.length ? S.models : [{ value: 'default', name: 'Default' }, { value: 'opus', name: 'Opus' }, { value: 'sonnet', name: 'Sonnet' }, { value: 'haiku', name: 'Haiku' }]).filter((m) => !(st.machine && m.local)); // a local model runs on this server only: not for a chat on a paired machine (issue #46)
 	const onModel = pickedModel(models, st);
 	// Claude Code lists the current generation by alias first (default, opus, …, haiku) and then older models by full id
 	const haiku = models.findIndex((m) => m.value === 'haiku');
