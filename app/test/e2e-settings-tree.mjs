@@ -31,6 +31,10 @@ for (const kind of ['desktop', 'phone']) {
 		await page.keyboard.press('End'); await sleep(150);
 		check('desktop: End goes to Danger', (await shown()) === 'danger');
 		await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await sleep(150);
+		await page.keyboard.press('ArrowRight'); await sleep(100);
+		check('desktop: → goes into the page', await page.evaluate(() => Boolean(document.activeElement?.closest('.sgroup[data-g=look]'))));
+		await page.keyboard.press('Escape'); await sleep(100);
+		check('desktop: Esc in the page comes back to the tree and keeps the sheet', (await page.evaluate(() => document.activeElement?.dataset.g)) === 'look' && (await page.locator('#app-settings').count()) === 1);
 		await page.screenshot({ path: path.join(SHOTS, 'settings-tree-desktop-look.jpg'), type: 'jpeg', quality: 75 });
 		await close(); await open();
 		check('desktop: it opens again at the last page', (await shown()) === 'look' && !(await page.locator('#app-settings[data-old]').count()), await shown());
@@ -52,7 +56,7 @@ for (const kind of ['desktop', 'phone']) {
 	}
 	await page.locator('#settings-filter').fill('text size'); await sleep(150);
 	check(`${kind}: the filter finds a section on another page, under its page title`, (await page.locator('#app-settings .sset:visible').count()) >= 1 && (await shown()).split(',').includes('look') && (await page.locator('.sgroup[data-g=look] > summary .sgt').isVisible()), await shown());
-	if (kind === 'desktop') check('desktop: the tree dims pages with no match', (await page.locator('.stn.none').count()) >= 1 && (await page.locator('.stn[data-g=look]:not(.none)').count()) === 1);
+	if (kind === 'desktop') check('desktop: the tree narrows to pages with a match', (await page.locator('.stree .stn:visible').count()) >= 1 && (await page.locator('.stree .stn:visible').count()) < 8 && (await page.locator('.stn[data-g=look]').isVisible()));
 	await page.locator('#settings-filter').fill('zzqq'); await sleep(100);
 	check(`${kind}: no match says so`, await page.locator('.sset-none').isVisible());
 	await page.locator('#settings-filter').press('Escape'); await sleep(150);

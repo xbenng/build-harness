@@ -6,10 +6,10 @@
 // (a JSON list; normally one id) and the last single page in `settingsPage`: a wide sheet opens at that page, a narrow one at the list
 // (fresh: true), and the sheet's own repaints (fresh: false) keep whatever was open. Opening every group at once (the tests do) shows them
 // all in one scroll on either layout. The filter box shows only matching sections across every page (a section's text, or its page's
-// title), with each page's title above its matches; the tree marks pages with no match. Clearing it brings the open pages back.
-// Keys in the tree: ↑↓ (Home, End) move to the next page and show it; Tab goes on into the page.
+// title), with each page's title above its matches; the tree narrows to the pages that match. Clearing it brings the open pages back.
+// Keys in the tree: ↑↓ (Home, End) move to the next page and show it; → or Enter go into the page, and Esc there comes back to the tree.
 export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, wide = globalThis.matchMedia?.('(min-width: 900px)').matches }) {
-	const OK = 'settingsOpen', PK = 'settingsPage', groups = [];
+	const OK = 'settingsOpen', PK = 'settingsPage', groups = [], FOCUS = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 	const page0 = () => lsGet(PK) || 'chats';
 	const saved = () => { try { const v = JSON.parse(lsGet(OK) || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
 	let start = fresh ? (wide ? [page0()] : []) : saved() ?? (wide ? [page0()] : []);
@@ -52,9 +52,12 @@ export function settingsGroups({ h, lsGet, lsSet, getQ, setQ, fresh = true, wide
 		onkeydown: (e) => { if (e.key === 'Escape' && fq.value) { e.preventDefault(); e.stopPropagation(); fq.value = ''; setQ(''); applyFilter(); } } });
 	nav.addEventListener('keydown', (e) => {
 		const bs = [...nav.children].filter((b) => !b.classList.contains('none')), i = bs.indexOf(document.activeElement); if (i < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (e.key === 'ArrowRight' || e.key === 'Enter') { const g = groups.find((x) => x.dataset.g === bs[i].dataset.g); if (!g.open || groups.some((x) => x.open && x !== g)) show(g.dataset.g); const f = [...g.querySelectorAll(FOCUS)].find((x) => x.getClientRects().length); if (f) { e.preventDefault(); f.focus(); } return; }
 		const j = { ArrowDown: Math.min(i + 1, bs.length - 1), ArrowUp: Math.max(i - 1, 0), Home: 0, End: bs.length - 1 }[e.key]; if (j === undefined) return;
 		e.preventDefault(); bs[j].focus(); show(bs[j].dataset.g);
 	});
+	// Esc inside a page (wide) goes back to its tree entry instead of closing the sheet; Esc in the tree closes it as before
+	pages.addEventListener('keydown', (e) => { if (!wide || e.key !== 'Escape' || e.defaultPrevented) return; const g = e.target.closest?.('.sgroup'), b = g && nav.querySelector(`.stn[data-g="${g.dataset.g}"]`); if (b) { e.preventDefault(); e.stopPropagation(); b.focus(); } });
 	// settings.js hands over the heading, the filter row, the groups and the "no match" line in that order; the groups go in the page column
 	const layout = (...kids) => {
 		nav.replaceChildren(...groups.map((g) => h('button', { type: 'button', class: 'stn' + (g.dataset.g === 'danger' ? ' danger' : ''), 'data-g': g.dataset.g, onclick: () => show(g.dataset.g) }, g.querySelector('.sgt').textContent)));

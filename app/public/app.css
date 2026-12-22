@@ -3087,7 +3087,7 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 #app-settings .stn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #app-settings .stn[aria-current=page] { background: var(--accent-soft); color: var(--fg); font-weight: 700; }
 #app-settings .stn.danger { color: var(--bad); margin-top: 12px; }
-#app-settings .stn.none { opacity: .4; }
+#app-settings .stn.none { display: none; }
 #app-settings.wide .sgroup:not([open]) { display: none; }
 #app-settings.wide .sgroup, #app-settings.wide .sgroup.danger { border-top: 0; margin-top: 0; }
 #app-settings.wide .sgroup[open] ~ .sgroup[open] { border-top: 1px solid var(--line); margin-top: 12px; }
