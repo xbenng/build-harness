@@ -7,14 +7,20 @@ const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const asHttp = (e) => (e instanceof HttpError ? e : new HttpError(e.status || 500, e.message));
 
 // machines(): the Machines instance, or null when the feature is off (MESH_RELAY empty)
-export function machinesRoutes({ machines, remotes = () => null, projects = () => null, code = () => null }) {
+export function machinesRoutes({ machines, remotes = () => null, projects = () => null, code = () => null, updater = () => null }) {
 	const on = () => { const m = machines(); if (!m) throw new HttpError(404, 'Remote machines are off. Set MESH_RELAY to a build-relay to use them.'); return m; };
 	const vs = () => { const c = code(); if (!c) throw new HttpError(404, 'no such machine'); return c; };
 	return [
 		['GET', '/api/machines', async ({ res }) => {
 			const m = machines();
-			return json(res, 200, m ? { ...m.info(), machines: m.list() } : { enabled: false, machines: [] });
+			const u = updater(), list = m ? await Promise.all(m.list().map(async (x) => ({ ...x, agent: (await u?.status(x.id).catch(() => null)) || null }))) : []; // which agent each runs (issue #43)
+			return json(res, 200, m ? { ...m.info(), machines: list } : { enabled: false, machines: [] });
 		}],
+		// a new name for a machine, without pairing it again (issue #43)
+		['POST', '/api/machines/:id/rename', async ({ req, res, params }) => {
+			const b = await body(req);
+			try { return json(res, 200, await on().rename(params.id, typeof b.name === 'string' ? b.name.slice(0, 200) : '')); } catch (e) { throw asHttp(e); }
+		}, { ctl: 'never', where: { id: ID } }],
 		['POST', '/api/machines/pair', async ({ req, res }) => {
 			const b = await body(req);
 			try { return json(res, 201, await on().startPairing({ name: typeof b.name === 'string' ? b.name.slice(0, 200) : '', replace: typeof b.replace === 'string' ? b.replace.slice(0, 100) : '' })); } catch (e) { throw asHttp(e); }
