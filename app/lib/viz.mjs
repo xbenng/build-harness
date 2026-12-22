@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
+import { isRemote } from './machine.mjs';
 import { promises as dns } from 'node:dns';
 
 const ACTIVE_MS = 30 * 60_000, MAX_TOUCHES = 160, MAX_CALLS = 120, SCAN_EVENTS = 4000;
@@ -743,6 +744,7 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 			// its history's times are read once per loaded log: everything after that is live and timed already
 			if (v.vizTimesFor !== v.epoch) { const f = file(v.id, v.cwd, v.account); v.vizTimes = (f && (await tailEvents(f).catch(() => null))?.times) || null; v.vizTimesFor = v.epoch; tails.delete(f); }
 			a = agentFrom(v, v.vizTimes);
+			if (isRemote(v.machine)) a.machine = v.machine; // a chat on a paired machine: its paths are that computer's (issue #45)
 		}
 		catch (e) { console.error('[viz]', v.id, e?.message); continue; } // one odd log must not blank the page
 		const u = use.get(v.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 8));
@@ -756,20 +758,21 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 	let n = 0;
 	for (const row of await recentRows(chat)) {
 		if (have.has(row.id) || !row.last || now - row.last > RECENT_MS || n >= MAX_RECENT) continue;
-		try { const f = file(row.id, row.cwd, row.account), a = f && await agentFromFile(row, f); if (a && a.calls.length) { /* a chat that only talked has nothing to show */ Object.assign(a, { cpu: null, cpuTools: null, ram: null, procs: null, io: null, net: null }); agents.push(a); have.add(row.id); n++; } }
+		try { const f = file(row.id, row.cwd, row.account), a = f && await agentFromFile(row, f); if (a && isRemote(row.machine)) a.machine = row.machine; if (a && a.calls.length) { /* a chat that only talked has nothing to show */ Object.assign(a, { cpu: null, cpuTools: null, ram: null, procs: null, io: null, net: null }); agents.push(a); have.add(row.id); n++; } }
 		catch (e) { console.error('[viz]', row.id, e?.message); }
 	}
 	// a file that is no longer there leaves the map (Ben, 2026-11-18: "removed files should go away"), but what was done
 	// there still counts for its folder ("the directories may stay hot, though"): the touch moves to the nearest folder
 	// above it that still exists, so that folder keeps its glow and its lines
-	const local = new Set(); for (const a of agents) for (const t of a.touches) if (t.path[0] === '/') local.add(t.path);
+	// only this computer's paths are looked at here (git, whether a file is still there): a paired machine's chat touched files on that machine
+	const local = new Set(); for (const a of agents) if (!a.machine) for (const t of a.touches) if (t.path[0] === '/') local.add(t.path);
 	await checkExists([...local]);
 	const gone = [...local].filter((p) => exists.get(p)?.ok === false), ups = new Set();
 	const above = (p) => { const out = []; for (let d = path.dirname(p), k = 0; d !== '/' && d !== '.' && k < 5; d = path.dirname(d), k++) out.push(d); return out; };
 	for (const p of gone) for (const d of above(p)) ups.add(d);
 	await checkExists([...ups]);
 	const removed = new Set();
-	for (const a of agents) a.touches = a.touches.flatMap((t) => {
+	for (const a of agents) if (!a.machine) a.touches = a.touches.flatMap((t) => {
 		if (t.path[0] !== '/' || exists.get(t.path)?.ok !== false) return [t];
 		removed.add(t.path);
 		const dir = above(t.path).find((d) => exists.get(d)?.ok === true);
@@ -777,7 +780,7 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 	});
 	{ const doms = new Set(); for (const a of agents) { for (const t of a.touches) if (t.path.startsWith('@web:')) doms.add(t.path.slice(5).split('/')[0]); for (const c of a.calls) for (const n of c.net || []) if (n.url && !n.page && !n.git) { try { doms.add(new URL(n.url).hostname); } catch {} } /* only sites the call itself contacted: not a package's or a connector's page */ } learnDomains([...doms], now); }
 	// a git or gh call reaches the folder's remote: its page, once that has been looked up (never waited for)
-	for (const a of agents) for (const c of a.calls) if (c.net?.some((n) => n.git)) c.net = c.net.map((n) => fillGit(n, a.cwd, now));
+	for (const a of agents) for (const c of a.calls) if (c.net?.some((n) => n.git)) c.net = c.net.map((n) => fillGit(n, a.cwd, now, a.machine ? () => null : undefined)); // a machine's folder: its remote is not asked here
 	/* every call that reaches out is on the map as a place, like a WebFetch already was (git, gh, npm and pip, a connector, another
 	   machine): its net entries become touches, unless the call put that place there itself. Each net entry also carries its
 	   place key (`pk`), so the band names a far end the same way. */
@@ -789,9 +792,9 @@ export async function vizSnapshot(chat, { hostStats, captions, ledger } = {}) {
 			a.touches.push({ path: p, op: c.kind === 'web' ? 'read' : n.search ? 'search' : 'bash', call: c.id, tool: c.tool, at: c.at, open: c.open, by: c.by, net: true, ...(c.err ? { err: true } : {}) });
 		}
 	}
-	const kept = new Set(); for (const a of agents) for (const t of a.touches) if (t.path[0] === '/') kept.add(t.path);
+	const kept = new Set(); for (const a of agents) if (!a.machine) for (const t of a.touches) if (t.path[0] === '/') kept.add(t.path);
 	const git = await gitState([...kept], now).catch(() => ({ files: new Map(), repos: {} }));
-	if (git.files.size) for (const a of agents) a.touches = a.touches.map((t) => git.files.has(t.path) ? { ...t, git: git.files.get(t.path) } : t);
+	if (git.files.size) for (const a of agents) if (!a.machine) a.touches = a.touches.map((t) => git.files.has(t.path) ? { ...t, git: git.files.get(t.path) } : t);
 	agents.sort((a, b) => Number(b.awake) - Number(a.awake) || (b.lastAt || 0) - (a.lastAt || 0));
 	const host = hostStats ? await hostStats().catch(() => null) : null;
 	let sites = []; if (ledger) { try { await ledger.load(); ledger.add(agents); ledger.save(now).catch(() => {}); sites = ledger.out(); } catch (e) { console.error('[viz] ledger:', e?.message); } }
