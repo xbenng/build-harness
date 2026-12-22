@@ -13,7 +13,10 @@ const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), c
 const SHEET = `the Desktop page's ⋯ settings → Remote computers in build`;
 const desc = (h) => `${h.name}: ${PROTOS[h.protocol]} ${h.address}${h.port ? `:${h.port}` : ''}${h.user ? `, user ${h.domain ? `${h.domain}\\` : ''}${h.user}` : ''}${h.via ? (h.address === '127.0.0.1' ? `, through paired machine ${h.via}'s agent` : `, through tunnel machine ${h.via}`) : ''}; login ${h.login}${h.status?.msg && h.login !== 'missing' ? ` (${h.status.msg})` : ''}${h.tunnel ? `; also a tunnel desktop ${h.tunnel} (no login needed)` : ''}`;
 
+// tunnel machines (lib/tunnel-desk.mjs) need a private `tunnel` command: the tools mention them only when it is there and logged in (issue #33)
+export const hasTunnels = (live) => Boolean(live?.mgr?.desktops?.tunnel?.ok && !live.mgr.desktops.tunnel.off);
 export function remoteTools(live) {
+	const tun = hasTunnels(live);
 	const v = live.view;
 	const rem = () => live.mgr.remotes;
 	// the screen after connecting, also saved where Ben can open it (lib/desk-shots.mjs): { blocks, line }
@@ -23,9 +26,9 @@ export function remoteTools(live) {
 	};
 	const said = (s, p) => ({ content: [{ type: 'text', text: withSaved(s, p.line) }, ...p.blocks] });
 	return [
-		tool('remote_connect', `Open an RDP (Windows) or VNC (Mac, Linux) session to a computer on one of build's desktops, so ${USER_NAME} watches it live and you drive it with desktop_act / desktop_screenshot (coordinates = the remote screen's pixels: the client runs full screen; for VNC the desktop takes the remote screen's own size, e.g. a Mac's 3840x2486, so the screenshot this returns is scaled to 1280 px wide: multiply by the desktop's width / 1280 for coordinates, or use max_width on desktop_screenshot). One call: it starts or reuses a desktop, signs in with the login saved for that host, checks the outcome and returns a screenshot. ${cap(USER_S)} tunnel machines with a desktop (t-<name> in desktop_list) need no RDP: naming one returns its id. Logins are never yours to see or type: if one is missing this posts a secret form (${USER_NAME} saves it, then call again); a refused login is not retried until ${USER_NAME} enters a new one (account lockout guard). Never click "Yes" on a remote "another user is signed in" prompt without asking ${USER_NAME}. A saved host is used as saved: you cannot change its address, user, domain, port or protocol (${USER_NAME} does that in the Remote computers sheet); a new host you add always gets a login of its own. desktop_stop ends the session. Saved hosts: remote_hosts.`, {
-			host: z.string().describe('A saved host name (remote_hosts), a tunnel machine name, or a new host\'s address/name'),
-			protocol: z.enum(['rdp', 'vnc']).optional().describe('For a new host (default rdp), or to force RDP to a tunnel machine (e.g. when its console is locked)'),
+		tool('remote_connect', `Open an RDP (Windows) or VNC (Mac, Linux) session to a computer on one of build's desktops, so ${USER_NAME} watches it live and you drive it with desktop_act / desktop_screenshot (coordinates = the remote screen's pixels: the client runs full screen; for VNC the desktop takes the remote screen's own size, e.g. a Mac's 3840x2486, so the screenshot this returns is scaled to 1280 px wide: multiply by the desktop's width / 1280 for coordinates, or use max_width on desktop_screenshot). One call: it starts or reuses a desktop, signs in with the login saved for that host, checks the outcome and returns a screenshot.${tun ? ` ${cap(USER_S)} tunnel machines with a desktop (t-<name> in desktop_list) need no RDP: naming one returns its id.` : ''} Logins are never yours to see or type: if one is missing this posts a secret form (${USER_NAME} saves it, then call again); a refused login is not retried until ${USER_NAME} enters a new one (account lockout guard). Never click "Yes" on a remote "another user is signed in" prompt without asking ${USER_NAME}. A saved host is used as saved: you cannot change its address, user, domain, port or protocol (${USER_NAME} does that in the Remote computers sheet); a new host you add always gets a login of its own. desktop_stop ends the session. Saved hosts: remote_hosts.`, {
+			host: z.string().describe(`A saved host name (remote_hosts), ${tun ? 'a tunnel machine name, ' : ''}or a new host's address/name`),
+			protocol: z.enum(['rdp', 'vnc']).optional().describe(tun ? 'For a new host (default rdp), or to force RDP to a tunnel machine (e.g. when its console is locked)' : 'For a new host (default rdp)'),
 			address: z.string().optional().describe('For a new host when host is just its name: its address (e.g. office-pc.corp.example)'),
 			user: z.string().optional().describe('User name (RDP: without the domain)'), domain: z.string().optional().describe('RDP domain, e.g. corp.example'),
 			port: z.number().optional().describe('Only if not the default (3389 RDP, 5900 VNC)'),
@@ -54,7 +57,7 @@ export function remoteTools(live) {
 				return said(lines.join('\n'), await shot(d.id));
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		tool('remote_hosts', `List the computers saved for remote_connect (name, protocol, address, user, whether a login is saved, refused or worked last time) and ${USER_S} tunnel machines with a desktop. No passwords.`, {}, async () => {
+		tool('remote_hosts', `List the computers saved for remote_connect (name, protocol, address, user, whether a login is saved, refused or worked last time)${tun ? ` and ${USER_S} tunnel machines with a desktop` : ''}. No passwords.`, {}, async () => {
 			if (!rem()) return text('Remote connections are not available on this server.', true);
 			try {
 				const hs = await rem().list(), ts = live.mgr.desktops.list().filter((d) => d.kind === 'tunnel');

@@ -7,7 +7,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { USER_NAME, USER_S, cap } from './site.mjs';
 import { z } from 'zod';
 import { joinedAgo } from './tunnel-desk.mjs';
-import { remoteTools, REMOTE_TOOLS } from './remotetools.mjs';
+import { remoteTools, REMOTE_TOOLS, hasTunnels } from './remotetools.mjs';
 import { deskShots, savedLine, withSaved } from './desk-shots.mjs';
 
 export const DESK_TOOLS = ['mcp__build__desktop_start', 'mcp__build__desktop_act', 'mcp__build__desktop_screenshot', 'mcp__build__desktop_list', 'mcp__build__desktop_stop', ...REMOTE_TOOLS];
@@ -32,6 +32,7 @@ export const AUTO_DOCK = true;
 const starting = new Map(); // chat id -> its desktop_start in progress, so two parallel calls share one desktop
 
 export function desktopTools(live) {
+	const tun = hasTunnels(live); // tunnel machines are mentioned only where that command is set up (issue #33)
 	const v = live.view;
 	const desks = () => live.mgr.desktops;
 	const mine = () => desks().forChat(v.id);
@@ -137,10 +138,10 @@ export function desktopTools(live) {
 				return text((reuse ? '(this chat\'s desktop was already running)\n' : '') + how(desks().pub(desks().get(d.id))));
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		tool('desktop_act', `Click, type, press keys, scroll or drag on a desktop (xdotool), so ${USER_NAME} sees the actions happen live. Actions run in order; set screenshot: true to get a picture of the result back. Default desktop: this chat's newest. Also works on ${USER_S} tunnel machines (ids t-<name> in desktop_list; Windows PCs reached through their tunnel relay): there the machine's agent does the actions, typing is 30 ms a character, key names are the same xdotool names; using one docks it beside this chat, so ${USER_NAME} watches it there.`, {
+		tool('desktop_act', `Click, type, press keys, scroll or drag on a desktop (xdotool), so ${USER_NAME} sees the actions happen live. Actions run in order; set screenshot: true to get a picture of the result back. Default desktop: this chat's newest.${tun ? ` Also works on ${USER_S} tunnel machines (ids t-<name> in desktop_list; Windows PCs reached through their tunnel relay): there the machine's agent does the actions, typing is 30 ms a character, key names are the same xdotool names; using one docks it beside this chat, so ${USER_NAME} watches it there.` : ''}`, {
 			actions: z.array(ACTION).describe('The actions, in order, e.g. [{"click":[640,400]},{"type":"hello"},{"key":"Return"},{"wait":800}]'),
 			screenshot: z.boolean().optional().describe('Return a screenshot after the actions'),
-			id: z.string().optional().describe('Desktop id (the display number, e.g. "201", or a tunnel machine\'s t-<name>); default this chat\'s newest')
+			id: z.string().optional().describe(`Desktop id (the display number, e.g. "201"${tun ? ', or a tunnel machine\'s t-<name>' : ''}); default this chat's newest`)
 		}, async (a) => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
 			try {
@@ -154,7 +155,7 @@ export function desktopTools(live) {
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
 		tool('desktop_screenshot', `A picture of a desktop as it is now (JPEG). Coordinates in it are the desktop's own pixels unless you scale it with max_width. Default desktop: this chat's newest. Every picture the desktop tools take is also saved as a file (the reply's "Picture saved:" line), which ${USER_NAME} sees in the transcript; name that path in backticks to point them at one.`, {
-			id: z.string().optional().describe('Desktop id (e.g. "201", or t-<name> for a tunnel machine); default this chat\'s newest'),
+			id: z.string().optional().describe(`Desktop id (e.g. "201"${tun ? ', or t-<name> for a tunnel machine' : ''}); default this chat's newest`),
 			max_width: z.number().optional().describe('Scale down to at most this many pixels wide (coordinates then scale too)')
 		}, async (a) => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
@@ -171,7 +172,7 @@ export function desktopTools(live) {
 				return { content: [{ type: 'text', text: withLine(`:${d.id}${sz ? ` is ${sz.width}x${sz.height}` : ''}${a.max_width && sz && a.max_width < sz.width ? `, picture scaled to ${Math.round(a.max_width)} wide` : ''}`, pic.line) }, pic.block] };
 			} catch (e) { return text(String(e.message || e), true); }
 		}, { alwaysLoad: true }),
-		tool('desktop_list', `List build's desktops (id, size, which chat owns it, viewers), ${USER_S} tunnel machines with a desktop (ids t-<name>), and other X displays on this machine ${USER_NAME} can watch.`, {}, async () => {
+		tool('desktop_list', `List build's desktops (id, size, which chat owns it, viewers), ${tun ? `${USER_S} tunnel machines with a desktop (ids t-<name>), ` : ''}and other X displays on this machine ${USER_NAME} can watch.`, {}, async () => {
 			if (!desks()) return text('Desktops are not available on this server.', true);
 			const ds = desks().list(), xs = desks().displays().filter((x) => !x.attached);
 			const row = (d) => d.kind === 'tunnel' ? `${d.id}: tunnel machine "${d.display}" (${who(d.tunnel)})${d.width ? `, ${d.width}x${d.height}` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}${d.chats?.includes(v.id) ? ' [docked in this chat]' : ''}` : `${d.kind === 'machine' ? `${d.id}: ` : ''}${d.display} ${d.kind === 'attach' ? '(existing display, shown on demand)' : `${d.width}x${d.height}`}${d.kind === 'machine' && !d.machine?.virtual ? `, ${d.machine?.os || 'machine'}${d.machine?.rdp ? ', Remote Desktop on (desktop_start opens RDP; it locks that screen)' : d.vnc ? ', live view by VNC' : ', screenshots'}` : ''}${d.label ? ` "${d.label}"` : ''}${d.session === v.id ? ' [this chat]' : d.chats?.includes(v.id) ? ' [docked in this chat]' : d.session ? ` [chat ${d.session.slice(0, 8)}]` : ''}${d.viewers ? `, ${d.viewers} watching` : ''}`;
