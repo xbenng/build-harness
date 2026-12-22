@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { RemoteMachine } from '../lib/remote-machine.mjs';
 
 const bind = (me, view) => RemoteMachine.prototype.bindAccount.call(me, view);
-const machine = (profile) => ({ id: 'lab', label: 'Lab PC', profile, whoami: async () => ({ email: 'lab@example.com' }) });
+const machine = (profile) => ({ id: 'lab', label: 'Lab PC', profile, whoami: async () => ({ email: 'lab@example.com' }), folderFor: async () => null, keyOfView: new Map(), call: async () => null }); // no profile has its own Claude folder there (test/machine-profile-folder.test.mjs)
 const chat = (account) => { const notes = []; return { account, payKey: 'x', notes, emit: (e) => notes.push(e) }; };
 
 test('moved to the machine’s profile: a note in the chat naming both profiles, the machine and its login', async () => {
