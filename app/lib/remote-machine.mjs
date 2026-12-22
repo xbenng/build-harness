@@ -29,6 +29,7 @@ import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
+export const PIECE = 8 << 20; // an upload piece: 8 MiB is about 11 MiB of base64, inside a frame's 16 MiB
 const gunzip = promisify(zlib.gunzip);
 export const LIST_MAX = 300;
 export const WHOAMI_MS = 10 * 60_000;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
@@ -408,7 +409,22 @@ export class RemoteMachine {
 	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
 	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
-	async put(sessionId, name, buf) { return (await this.call('upload.put', { session: sessionId, name, data: Buffer.from(buf).toString('base64') }, { timeoutMs: 120_000 })).path; }
+	// an attachment onto the machine: in one call up to PIECE, else in pieces (a frame is 16 MiB at most, lib/mesh/mux.mjs; issue #36)
+	async put(sessionId, name, buf) {
+		buf = Buffer.from(buf);
+		if (buf.length <= PIECE) return (await this.call('upload.put', { session: sessionId, name, data: buf.toString('base64') }, { timeoutMs: 120_000 })).path;
+		const part = crypto.randomBytes(8).toString('hex'), base = { session: sessionId, name, part };
+		try {
+			for (let at = 0; ; at += PIECE) {
+				const last = at + PIECE >= buf.length, r = await this.call('upload.part', { ...base, at, last, data: buf.subarray(at, at + PIECE).toString('base64') }, { timeoutMs: 120_000 });
+				if (last) return r.path;
+			}
+		} catch (e) {
+			this.call('upload.part', { ...base, abort: true }).catch(() => {});
+			if (e?.code === 'ENOMETHOD') throw fail(409, `${this.label} has an older build agent that takes files up to ${PIECE >> 20} MB; it updates itself when no chat is running there.`);
+			throw e;
+		}
+	}
 }
 
 // The paired machines as Machines, for ChatManager.paired: get(id) answers null for an id that is not (or no longer) paired.

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { promises as fsp } from 'node:fs';
 import { once, EventEmitter } from 'node:events'; import { Readable } from 'node:stream';
@@ -238,6 +239,39 @@ test('listing a machine\'s chats also copies their whole transcripts here, in th
 		const listed = await w.chat.paired.rows('personal'), { ChatManager } = await import('../lib/chat.mjs');
 		const rows = await ChatManager.prototype.searchRows.call({ list: async () => listed.map((r) => ({ id: r.sessionId, machine: r.machine })), pathFor: () => null, paired: w.chat.paired }, false);
 		assert.equal(rows.find((r) => r.id === SID)?.file, copy, 'search reads the copy');
+	} finally { await w.done(); }
+});
+
+test('an attachment over a frame\'s 16 MiB reaches the machine in pieces, whole; a small one in one call (issue #36)', async () => {
+	const w = await world();
+	try {
+		const { PIECE } = await import('../lib/remote-machine.mjs');
+		const calls = []; const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { calls.push(method); return orig(method, p, o); };
+		const big = crypto.randomBytes(2 * PIECE + 12345);
+		const where = await w.m.put(SID, 'big video.mp4', big);
+		assert.ok(where.startsWith(path.join(w.root, 'agent')), where); assert.equal(path.basename(where), 'big_video.mp4');
+		assert.ok((await fsp.readFile(where)).equals(big), 'the same bytes');
+		assert.deepEqual(calls, ['upload.part', 'upload.part', 'upload.part']);
+		assert.deepEqual((await fsp.readdir(path.dirname(where))).filter((f) => f.includes('.part-')), [], 'no piece file left');
+		calls.length = 0;
+		assert.ok((await fsp.readFile(await w.m.put(SID, 'small.txt', Buffer.from('hi')))).equals(Buffer.from('hi'))); assert.deepEqual(calls, ['upload.put']);
+		// an agent from before pieces: a clear refusal, not a frame error
+		w.m.call = async (method) => { if (method === 'upload.part') throw Object.assign(new Error('no method upload.part'), { code: 'ENOMETHOD' }); return {}; };
+		await assert.rejects(w.m.put(SID, 'big.bin', big), (e) => e.status === 409 && /older build agent/.test(e.message));
+	} finally { await w.done(); }
+});
+
+test('upload.part refuses pieces out of order and drops an aborted upload', async () => {
+	const w = await world();
+	try {
+		const part = 'ab'.repeat(8), base = { session: SID, name: 'x.bin', part };
+		await w.m.call('upload.part', { ...base, at: 0, data: Buffer.from('12345').toString('base64') });
+		await assert.rejects(w.m.call('upload.part', { ...base, at: 3, data: 'AA==' }), (e) => e.code === 'EORDER');
+		await assert.rejects(w.m.call('upload.part', { ...base, part: '../x', at: 0, data: '' }), (e) => e.code === 'EBADID');
+		const dir = path.join(w.root, 'agent', 'uploads', SID);
+		assert.equal((await fsp.readdir(dir)).length, 1);
+		await w.m.call('upload.part', { ...base, abort: true });
+		assert.deepEqual(await fsp.readdir(dir), []);
 	} finally { await w.done(); }
 });
 

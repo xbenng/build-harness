@@ -13,6 +13,7 @@
 //   session.append {rel, data}      appends bytes to an existing transcript (a rename's custom-title line)
 //   session.create {rel, data}      a new transcript (a fork), never over an existing one
 //   upload.put {session, name, data}{ path }: an attachment, in this agent's uploads folder
+//   upload.part {session, name, part, at, data, last, abort}: one too big for a frame, in pieces in order ({ path } from the last)
 //   file.info {path, len}           the file viewer (read-only): { type 'f'|'d', size, mtime, lex, real, entries?, data? (first len bytes) }
 //   file.read {path, start, end}    { data }: at most READ_MAX bytes of a file
 //                                   Both only inside this machine's file roots (fileRoots: home, temp, BUILD_AGENT_ROOTS; the projects folders; a folder a chat ran in), never the agent's
@@ -293,13 +294,29 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		await fsp.rename(src.slice(0, -'.jsonl'.length), dest.slice(0, -'.jsonl'.length)).catch(() => {}); // its subagents folder, when it has one
 		return { rel: path.relative(path.join(claudeDir, 'projects'), dest).split(path.sep).join('/') };
 	});
-	mux.handle('upload.put', async ({ session, name, data }) => {
+	const uploadTo = async (session, name) => {
 		if (!UUID.test(String(session))) throw fail('not a session id', 'EBADID');
 		const base = String(name || 'file').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 120) || 'file';
 		const d = path.join(uploadsDir(dir || os.tmpdir()), session);
 		await fsp.mkdir(d, { recursive: true, mode: 0o700 });
-		const f = path.join(d, base);
+		return path.join(d, base);
+	};
+	mux.handle('upload.put', async ({ session, name, data }) => {
+		const f = await uploadTo(session, name);
 		await fsp.writeFile(f, Buffer.from(String(data || ''), 'base64'), { mode: 0o600 });
+		return { path: f };
+	});
+	// a file too big for one frame (issue #36), in pieces in order into <name>.part-<part>, renamed into place by the last one; abort drops it
+	mux.handle('upload.part', async ({ session, name, part, at, data, last, abort }) => {
+		const f = await uploadTo(session, name);
+		if (!/^[0-9a-f]{16}$/.test(String(part))) throw fail('not an upload id', 'EBADID');
+		const tmp = `${f}.part-${part}`;
+		if (abort) { await fsp.rm(tmp, { force: true }); return { ok: true }; }
+		const have = await fsp.stat(tmp).then((st) => st.size, () => 0);
+		if (!Number.isInteger(at) || at !== (at === 0 ? 0 : have)) throw fail(`piece at ${at}, expected ${have}`, 'EORDER');
+		await fsp.writeFile(tmp, Buffer.from(String(data || ''), 'base64'), { mode: 0o600, flag: at === 0 ? 'w' : 'a' });
+		if (!last) return { ok: true };
+		await fsp.rename(tmp, f);
 		return { path: f };
 	});
 	mux.onStream('claude', (stream, header) => { procs.start(stream, header).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); }); });
