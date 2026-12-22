@@ -23,6 +23,9 @@ import { chatSpawner } from './scope.mjs';
 import { onHost, resolveHostRun } from './host-chat.mjs';
 import { accountEnv } from './chat.mjs';
 import { ramRoot } from './secrets.mjs';
+import { isRemote } from './machine.mjs';
+import { transcriptFileOf } from './transcript-file.mjs';
+import { readTurns, digest, askModel } from './autoname.mjs';
 
 export const ASK_MAX = 4000; // characters in a question
 export const ASK_MAX_TOKENS = 180_000; // the target's context, as build last measured it, above which a small-window model is refused
@@ -97,7 +100,7 @@ export function pickModel(model, meta = {}, v = null) {
 
 // ask the chat `v` a question: { answer, title, state, busy, upTo, model, costUsd, turns }
 // deps (test seam): query = the SDK's query, env = the target's account env, from = the asking chat's title
-export async function askChat(mgr, v, { question, model, from = '', signal } = {}, { query = mgr.query, env = accountEnv(v.account), home = os.homedir() } = {}) {
+export async function askChat(mgr, v, { question, model, from = '', signal } = {}, { query = mgr.query, env = accountEnv(v.account), home = os.homedir(), ask = askModel } = {}) {
 	if (question != null && typeof question !== 'string') throw fail(400, 'question must be text');
 	if (model != null && typeof model !== 'string') throw fail(400, 'model must be text');
 	question = String(question || '').trim();
@@ -107,14 +110,15 @@ export async function askChat(mgr, v, { question, model, from = '', signal } = {
 	const meta = mgr.store.session(v.id) || {};
 	if (meta.sideOf) throw fail(400, 'That is a side chat (/btw); ask the chat it belongs to.');
 	if (v.moving || v.switching || meta.pendingMove) throw fail(409, 'That chat is moving or switching logins. Ask again in a moment.');
-	const file = mgr.pathFor(v.id, v.cwd, v.account);
+	const remote = isRemote(v.machine), file = await transcriptFileOf(mgr, v); // a machine's chat: build's copy of it (lib/transcript-file.mjs)
 	let st = null; if (file) st = await fs.stat(file).catch(() => null);
 	if (!st) throw fail(409, 'That chat has nothing to ask about yet.');
-	if (!(await fs.stat(v.cwd).catch(() => null))?.isDirectory()) throw fail(409, `That chat's folder (${v.cwd}) is gone, so it cannot be opened.`);
+	if (!remote && !(await fs.stat(v.cwd).catch(() => null))?.isDirectory()) throw fail(409, `That chat's folder (${v.cwd}) is gone, so it cannot be opened.`);
 	const pick = pickModel(model, meta, v);
 	const used = meta.context?.used || 0;
 	if (!pick.same && used > ASK_MAX_TOKENS) throw fail(413, `That chat's context is about ${Math.round(used / 1000)}k tokens, over ask_chat's cap of ${ASK_MAX_TOKENS / 1000}k for ${pick.model}. Pass model: "same" to ask it on its own model (costs more), or use get_chat_summary with a focus.`);
 	const title = meta.title || v.status?.().title || null;
+	if (remote) return slot(() => askCopy(v, { question, file, st, title, from, model: pick.model, env, home, signal, ask }));
 	return slot(async () => {
 		if (signal?.aborted) throw fail(499, 'The asker went away before the ask started.'); // waited for a slot, and the caller gave up meanwhile: spend nothing
 		st = (file && (await fs.stat(file).catch(() => null))) || st; // what the fork reads is the file as it is NOW, after any wait
@@ -150,4 +154,25 @@ export async function askChat(mgr, v, { question, model, from = '', signal } = {
 		if (answer.length > ANSWER_MAX) answer = answer.slice(0, ANSWER_MAX) + '\n[cut: the answer was longer]';
 		return { answer, title, state: { running: 'working', requires_action: 'waiting' }[stateNow] || stateNow, busy: busyNow, upTo: new Date(st.mtimeMs).toISOString(), model: pick.model, costUsd: res.total_cost_usd ?? null, turns: res.num_turns ?? null, tokens: tokensOf(res.usage) };
 	});
+}
+
+// A chat on a paired machine (issue #32): its folder and files are there, so no fork runs here. The question is answered from build's
+// copy of its transcript, condensed like get_chat_summary's but with a bigger budget, by the same model an ask would use, with no tools.
+// The answer says so (via: 'transcript'), since it cannot check files the way an ask here can.
+export const COPY_BUDGET = 400_000;
+const copySystem = (from) => `You answer ONE question from ${from ? `another build chat ("${from}")` : 'another build chat'} about a conversation between ${USER_NAME} and Claude, given below condensed (tool calls and their output left out, long messages clipped, on long chats some middle messages left out). The chat itself is not disturbed and never sees this.
+Answer from the conversation: what was asked, done, decided and why, where things stand. You cannot read files or run anything.
+Answer the question directly and briefly, with the specifics that matter (names, paths, commits, numbers, ${USER_NAME}'s own words when they decided something). If the conversation does not contain the answer, say so plainly instead of guessing.`;
+async function askCopy(v, { question, file, st, title, from, model, env, home, signal, ask }) {
+	if (signal?.aborted) throw fail(499, 'The asker went away before the ask started.');
+	const turns = await readTurns(file);
+	if (!turns.length) throw fail(409, 'That chat has nothing to ask about yet.');
+	const prompt = `${title ? `The chat's title: ${title}\n` : ''}The conversation (${turns.length} messages):\n"""\n${digest(turns, COPY_BUDGET)}\n"""\n\nThe question: ${question}`;
+	let answer;
+	try { answer = String(await ask(prompt, { env, cwd: home, model, system: copySystem(String(from || '').replace(/[\s"]+/g, ' ').trim().slice(0, 120)), what: 'The ask', timeoutMs: ASK_TIMEOUT_MS }) || '').trim(); }
+	catch (e) { if (signal?.aborted) throw fail(499, 'The asker went away.'); throw fail(e?.status === 504 ? 504 : 502, `The ask failed: ${String(e?.message || e).slice(0, 300)}`); }
+	if (!answer) throw fail(502, 'The ask ended without an answer.');
+	if (answer.length > ANSWER_MAX) answer = answer.slice(0, ANSWER_MAX) + '\n[cut: the answer was longer]';
+	const stateNow = v.live ? v.live.state() : 'asleep';
+	return { answer, title, state: { running: 'working', requires_action: 'waiting' }[stateNow] || stateNow, busy: Boolean(v.live?.working || v.starting || v.queued?.length), upTo: new Date(st.mtimeMs).toISOString(), model, costUsd: null, turns: 1, tokens: null, via: 'transcript' };
 }

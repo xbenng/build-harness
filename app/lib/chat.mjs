@@ -33,7 +33,7 @@ import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from 
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
-import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
+import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { transcriptFileOf } from './transcript-file.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
@@ -635,7 +635,7 @@ export class Live {
 			} else if (named) this.mgr.store.upsertSession(v.id, { title: named, titleByUser: true, titleAuto: false });
 			else if (title && !isAppSession(v.id)) this.mgr.store.upsertSession(v.id, { title }); // app sessions: summary is just the last prompt
 		} catch {}
-		v.pushStatus(); try { retitleOnce(this.mgr, v, { envFor: accountEnv, home: HOME }); } catch {} // the one automatic short title (lib/shorttitle.mjs), fire and forget
+		v.pushStatus(); try { retitleOnce(this.mgr, v, { envFor: accountEnv, home: HOME, fileOf: () => transcriptFileOf(this.mgr, v) }); } catch {} // the one automatic short title (lib/shorttitle.mjs), fire and forget
 	}
 
 	// Stop means stop: anything queued for "after" stays on screen, unsent, until Sean sends or removes it
@@ -1494,7 +1494,7 @@ export class ChatManager {
 	// /rename with no name: Haiku sums the whole chat up as a title (lib/autoname.mjs), then it is a rename like any other
 	async autoName(v) {
 		this.guard(v);
-		const file = this.pathFor(v.id, v.cwd, v.account);
+		const file = await transcriptFileOf(this, v); // a machine's chat: build's copy, brought up to date (lib/transcript-file.mjs)
 		if (!file) throw Object.assign(new Error('There is nothing in this chat to name it by yet.'), { status: 409 });
 		const stale = staleCheck(this, v, file);
 		const title = await nameChat(file, { env: accountEnv(v.account), cwd: HOME, current: this.store.session(v.id)?.title || v.status().title || null, project: folderOf(v.cwd, HOME) });
@@ -1506,7 +1506,7 @@ export class ChatManager {
 	// size + mtime + focus, so asking again about a chat that has not moved costs nothing.
 	async summarize(v, { focus } = {}) {
 		this.guard(v);
-		const file = this.pathFor(v.id, v.cwd, v.account);
+		const file = await transcriptFileOf(this, v);
 		if (!file) throw Object.assign(new Error('There is nothing in this chat to summarize yet.'), { status: 409 });
 		let st; try { st = statSync(file); } catch { throw Object.assign(new Error('There is nothing in this chat to summarize yet.'), { status: 409 }); }
 		focus = String(focus || '').trim().slice(0, 500);
