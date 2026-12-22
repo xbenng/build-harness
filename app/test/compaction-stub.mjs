@@ -141,7 +141,7 @@ try {
 
 		// App Settings → Context and compaction
 		if (kind === 'phone' && !(await page.evaluate(() => document.querySelector('.drawer-open') !== null))) { await page.tap('#menu'); await sleep(400); }
-		await tap('#open-settings'); await page.waitForSelector('.cpick-one .btn-chip', { timeout: 8000 });
+		await page.evaluate(() => { location.hash = '#/settings/chats'; }); await page.waitForSelector('.cpick-one .btn-chip', { timeout: 8000 }); // one page at a time since #71/#72: open at Chats
 		await page.evaluate(() => { const g = document.querySelector('.sgroup[data-g="chats"]'); if (g) g.open = true; });
 		const one = () => page.$$eval('.cpick-one .btn-chip', (b) => b.map((x) => `${x.textContent}${x.classList.contains('on') ? '*' : ''}`).join(','));
 		check(`${kind}: one picker, no kinds; the older by-kind prefs show their worker value (Auto)`, (await page.$$('.cpick-one .cpick')).length === 1 && !(await page.$('.cpick-kind')) && (await one()) === 'Off,100k,200k,400k,600k,800k,Auto (~967k)*', await one());

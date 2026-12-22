@@ -47,7 +47,7 @@ for (const vp of [{ width: 1300, height: 850, tag: 'desktop', phone: false }, { 
 	await page.goto(base + '/'); await page.waitForSelector('#new', { state: 'attached' }); await page.waitForTimeout(600);
 	const drawer = async () => { if (vp.phone && !(await page.evaluate(() => document.querySelector('.drawer-open') !== null))) { await page.tap('#menu'); await page.waitForSelector('.drawer-open', { state: 'attached', timeout: 8000 }); } };
 	const tap = (sel) => (vp.phone ? page.tap(sel) : page.click(sel));
-	const openSettings = async () => { await drawer(); await tap('#open-settings'); await page.waitForSelector('#new-folder .acct[data-acct="personal"]', { timeout: 8000 }); };
+	const openSettings = async () => { await page.evaluate(() => { location.hash = '#/settings/chats'; }); await page.waitForSelector('#new-folder .acct[data-acct="personal"]', { timeout: 8000 }); }; // one page at a time since #71/#72: open at Chats
 	await openSettings();
 	let row = await page.textContent('#new-folder .acct[data-acct="personal"]');
 	check(`${vp.tag}: Settings shows the personal default`, row.includes(A) && row.includes('Change'), row);
