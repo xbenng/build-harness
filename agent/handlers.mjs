@@ -35,6 +35,7 @@
 //                                   Code memory for the Projects page; the same calls as the server's /api/memory routes (memory.mjs)
 //   script.prepare / script.op / script.stop: run_script's calls for a chat here (script.mjs over app/lib/script-ops.mjs)
 //   secret.check / .write / .remove / .real: a secret form for a chat here, written on this machine (secret.mjs over app/lib/secret-file.mjs)
+//   progress.read {session, off}     what a chat's build-progress appended here since off (progress.mjs)
 //   claude.folders                   the build profiles with their own Claude folder here (folders.mjs; a claude stream's header
 //                                    `profile` runs it with that folder as CLAUDE_CONFIG_DIR)
 //   claude.version / claude.update   which Claude Code runs here, and `claude update` (claude-update.mjs)
@@ -64,6 +65,7 @@ import { machineMemory } from './memory.mjs';
 import { scriptOps } from './script.mjs';
 import { secretOps } from './secret.mjs';
 import { folderOf, profileFolders } from './folders.mjs';
+import { readProgress } from './progress.mjs';
 import { claudeUpdate } from './claude-update.mjs';
 
 export const READ_MAX = 4 << 20;
@@ -199,7 +201,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	const cu = claudeUpdate(claudeBin);
 	mux.handle('claude.version', () => cu.version());
 	mux.handle('claude.update', () => cu.update());
-	procs ||= new ClaudeProcs({ bin: claudeBin, log, ...procOpts }); // one per agent process: chats outlive the channel they started on
+	procs ||= new ClaudeProcs({ bin: claudeBin, log, progressDir: path.join(dir || os.tmpdir(), 'progress'), ...procOpts }); // one per agent process: chats outlive the channel they started on
 	bridge.mux = mux;
 	const port = ctlBridge(log);
 	mux.handle('info', async () => ({ ...info(), bundle: (await bundleOf())?.id || null, claude: Boolean(await claudeBin), ctlPort: await port, mcp: MCP_SCRIPT, execPath: process.execPath }));
@@ -212,6 +214,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.handle('folders.complete', ({ q }) => completeFolders(q));
 	const find = async (id) => findSession(claudeDir, id, await profileFolders());
 	mux.handle('session.find', ({ id }) => find(id));
+	mux.handle('progress.read', (p) => readProgress(path.join(dir || os.tmpdir(), 'progress'), p || {})); // a chat's progress bars (progress.mjs)
 	mux.handle('claude.folders', async () => ({ keys: (await profileFolders()).map((f) => f.key) })); // the profiles with a Claude folder here
 	mux.handle('sessions.files', async () => {
 		const out = [];

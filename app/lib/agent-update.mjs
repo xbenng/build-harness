@@ -67,7 +67,7 @@ function tarHeader(name, size, mode) {
 }
 export async function tarGz(files) {
 	const parts = [];
-	for (const f of files) { parts.push(tarHeader(f.path, f.data.length, f.path.endsWith('.sh') ? 0o755 : 0o644), f.data, Buffer.alloc((512 - (f.data.length % 512)) % 512)); }
+	for (const f of files) { parts.push(tarHeader(f.path, f.data.length, /\.sh$|^tools\/build-progress$/.test(f.path) ? 0o755 : 0o644), f.data, Buffer.alloc((512 - (f.data.length % 512)) % 512)); } // executable as agent/bundle-id.mjs EXEC
 	parts.push(Buffer.alloc(1024));
 	return gzip(Buffer.concat(parts), { level: 9 }); // gzip from zlib: no name, mtime 0
 }
