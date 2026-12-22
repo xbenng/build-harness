@@ -32,7 +32,7 @@
 //   tools.view / tools.set {kind, id, enabled} / tools.note {list, info} / tools.list {id}: this machine's MCP servers, plugins and
 //                                   connectors, from its Claude folder; a switch; what a chat here saw of them; one server's tools (tools.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
-// Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty (pty.mjs: the in-app terminal); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
+// Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty and pty.resume (pty.mjs: the in-app terminal, which outlives a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
 // below, carried to build's control handler (which checks the chat's own token).
 // Transcript paths are always `<project folder>/<session id>.jsonl` under the Claude config folder's projects/: a server cannot name
 // any other file through these calls.
@@ -50,7 +50,7 @@ import { AGENT_VERSION } from './agent.mjs';
 import { ClaudeProcs, findClaude, PROTO } from './claude-proc.mjs';
 import { readBundle, replaceBundle, idOf } from './bundle-id.mjs';
 import * as desk from './desktop.mjs';
-import { servePty } from './pty.mjs';
+import { servePty, resumePty } from './pty.mjs';
 import * as code from './code.mjs';
 import { machineTools } from './tools.mjs';
 
@@ -322,6 +322,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	mux.onStream('claude', (stream, header) => { procs.start(stream, header).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); }); });
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
 	mux.onStream('pty', (stream, header) => servePty(stream, header, { log, dir }));
+	mux.onStream('pty.resume', (stream, header) => resumePty(stream, header)); // a terminal after a dropped connection
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
 	const tools = machineTools(dir);
 	for (const m of ['view', 'set', 'note', 'list']) mux.handle(`tools.${m}`, (p) => tools[m](p || {}));
