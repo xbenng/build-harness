@@ -13,6 +13,7 @@ agent/tools.mjs
 agent/memory.mjs
 agent/script.mjs
 agent/secret.mjs
+agent/folders.mjs
 agent/claude-update.mjs
 agent/install.sh
 agent/install.ps1

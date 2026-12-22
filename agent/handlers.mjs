@@ -35,6 +35,8 @@
 //                                   Code memory for the Projects page; the same calls as the server's /api/memory routes (memory.mjs)
 //   script.prepare / script.op / script.stop: run_script's calls for a chat here (script.mjs over app/lib/script-ops.mjs)
 //   secret.check / .write / .remove / .real: a secret form for a chat here, written on this machine (secret.mjs over app/lib/secret-file.mjs)
+//   claude.folders                   the build profiles with their own Claude folder here (folders.mjs; a claude stream's header
+//                                    `profile` runs it with that folder as CLAUDE_CONFIG_DIR)
 //   claude.version / claude.update   which Claude Code runs here, and `claude update` (claude-update.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty and pty.resume (pty.mjs: the in-app terminal, which outlives a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
@@ -61,12 +63,14 @@ import { machineTools } from './tools.mjs';
 import { machineMemory } from './memory.mjs';
 import { scriptOps } from './script.mjs';
 import { secretOps } from './secret.mjs';
+import { folderOf, profileFolders } from './folders.mjs';
 import { claudeUpdate } from './claude-update.mjs';
 
 export const READ_MAX = 4 << 20;
 export const ENDS = 64 << 10; // what the SDK's getSessionInfo reads at each end of a transcript (lib/session-index.mjs TAIL)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const REL = /^([^/\\\0]{1,255})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+// <project folder>/<id>.jsonl in the machine's own Claude folder; @<key>/<project folder>/<id>.jsonl in a profile's (folders.mjs)
+const REL = /^(?:@([a-z0-9][a-z0-9-]{0,39})\/)?([^/\\\0]{1,255})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 const fail = (message, code = 'EAGENT') => Object.assign(new Error(message), { code });
 
 // Where the file viewer may look: the user's home and BUILD_AGENT_ROOTS (path-list separated), never the agent's own folder.
@@ -81,9 +85,10 @@ const realRoots = (roots) => Promise.all(roots.map((r) => fsp.realpath(r).catch(
 // inside such a folder: the viewer may open a chat's own files wherever its folder is (/srv/app, D:\code\x), not only in home.
 // A drive or filesystem root never counts, so a chat once started in / or C:\ does not share the whole disk.
 export async function inChatFolder(p, claudeDir) {
-	if (!claudeDir) return false;
+	const cfgs = [].concat(claudeDir || []); // the machine's own Claude folder and each profile's
+	if (!cfgs.length) return false;
 	for (let d = path.dirname(p) === p ? null : p; d && path.dirname(d) !== d; d = path.dirname(d)) {
-		if (await fsp.stat(path.join(claudeDir, 'projects', d.replace(/[^a-zA-Z0-9]/g, '-'))).then((s) => s.isDirectory(), () => false)) return true;
+		for (const c of cfgs) if (await fsp.stat(path.join(c, 'projects', d.replace(/[^a-zA-Z0-9]/g, '-'))).then((s) => s.isDirectory(), () => false)) return true;
 	}
 	return false;
 }
@@ -94,7 +99,7 @@ async function viewable(p, { roots, agentDir, claudeDir }) {
 	const real = await fsp.realpath(lex).catch((e) => { throw Object.assign(fail(e.code === 'ENOENT' ? 'not found' : e.message, e.code), { status: e.code === 'ENOENT' ? 404 : 403 }); });
 	const own = agentDir ? [path.resolve(agentDir), await fsp.realpath(agentDir).catch(() => path.resolve(agentDir))] : [];
 	if (own.some((a) => inside(real, a) || inside(lex, a))) throw Object.assign(fail('that is build-agent\'s own folder', 'EACCES'), { status: 403 });
-	if (!roots.some((r) => inside(real, r)) && !(await inChatFolder(real, claudeDir))) throw Object.assign(fail('outside the folders this machine shares with build', 'EACCES'), { status: 403 });
+	if (!roots.some((r) => inside(real, r)) && !(await inChatFolder(real, [claudeDir, ...(await profileFolders()).map((f) => f.dir)]))) throw Object.assign(fail('outside the folders this machine shares with build', 'EACCES'), { status: 403 });
 	return { lex, real };
 }
 
@@ -167,19 +172,21 @@ export function info() {
 
 function transcript(cfg, rel) {
 	const m = REL.exec(String(rel || ''));
-	if (!m || m[1] === '.' || m[1] === '..') throw fail('not a transcript path', 'EBADPATH');
-	return path.join(cfg, 'projects', m[1], `${m[2]}.jsonl`);
+	if (!m || m[2] === '.' || m[2] === '..') throw fail('not a transcript path', 'EBADPATH');
+	return path.join(m[1] ? folderOf(m[1]) : cfg, 'projects', m[2], `${m[3]}.jsonl`);
 }
 
-export async function findSession(cfg, id) {
+// the newest transcript of a session in the machine's Claude folder or a profile's (`extra`: profileFolders()); its rel says which
+export async function findSession(cfg, id, extra = []) {
 	if (!UUID.test(String(id))) throw fail('not a session id', 'EBADID');
-	const root = path.join(cfg, 'projects');
-	const dirs = await fsp.readdir(root, { withFileTypes: true }).catch(() => []);
 	let best = null;
-	for (const d of dirs) {
-		if (!d.isDirectory()) continue;
-		const st = await fsp.stat(path.join(root, d.name, `${id}.jsonl`)).catch(() => null);
-		if (st?.isFile() && (!best || st.mtimeMs > best.mtimeMs)) best = { rel: `${d.name}/${id}.jsonl`, size: st.size, mtimeMs: st.mtimeMs };
+	for (const { key, dir } of [{ key: '', dir: cfg }, ...extra]) {
+		const root = path.join(dir, 'projects');
+		for (const d of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
+			if (!d.isDirectory()) continue;
+			const st = await fsp.stat(path.join(root, d.name, `${id}.jsonl`)).catch(() => null);
+			if (st?.isFile() && (!best || st.mtimeMs > best.mtimeMs)) best = { rel: `${key ? `@${key}/` : ''}${d.name}/${id}.jsonl`, size: st.size, mtimeMs: st.mtimeMs };
+		}
 	}
 	return best;
 }
@@ -203,15 +210,20 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	});
 	mux.handle('projects.list', () => listProjects());
 	mux.handle('folders.complete', ({ q }) => completeFolders(q));
-	mux.handle('session.find', ({ id }) => findSession(claudeDir, id));
+	const find = async (id) => findSession(claudeDir, id, await profileFolders());
+	mux.handle('session.find', ({ id }) => find(id));
+	mux.handle('claude.folders', async () => ({ keys: (await profileFolders()).map((f) => f.key) })); // the profiles with a Claude folder here
 	mux.handle('sessions.files', async () => {
-		const root = path.join(claudeDir, 'projects'), out = [];
-		for (const d of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
-			if (!d.isDirectory()) continue;
-			for (const n of await fsp.readdir(path.join(root, d.name)).catch(() => [])) {
-				if (!/^[0-9a-f-]{36}\.jsonl$/i.test(n)) continue;
-				const st = await fsp.stat(path.join(root, d.name, n)).catch(() => null);
-				if (st?.isFile()) out.push({ rel: `${d.name}/${n}`, size: st.size, mtimeMs: st.mtimeMs });
+		const out = [];
+		for (const { key, dir: cfg } of [{ key: '', dir: claudeDir }, ...(await profileFolders())]) {
+			const root = path.join(cfg, 'projects'), pre = key ? `@${key}/` : '';
+			for (const d of await fsp.readdir(root, { withFileTypes: true }).catch(() => [])) {
+				if (!d.isDirectory()) continue;
+				for (const n of await fsp.readdir(path.join(root, d.name)).catch(() => [])) {
+					if (!/^[0-9a-f-]{36}\.jsonl$/i.test(n)) continue;
+					const st = await fsp.stat(path.join(root, d.name, n)).catch(() => null);
+					if (st?.isFile()) out.push({ rel: `${pre}${d.name}/${n}`, size: st.size, mtimeMs: st.mtimeMs });
+				}
 			}
 		}
 		return out;
@@ -277,9 +289,9 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 		} finally { await fh.close(); }
 	});
 	mux.handle('session.shelve', async ({ id }) => {
-		const f = await findSession(claudeDir, id);
+		const f = await find(id);
 		if (!f) return { path: null };
-		const src = path.join(claudeDir, 'projects', ...f.rel.split('/')), d = path.join(dir || os.tmpdir(), 'rewound');
+		const src = transcript(claudeDir, f.rel), d = path.join(dir || os.tmpdir(), 'rewound');
 		await fsp.mkdir(d, { recursive: true, mode: 0o700 });
 		const dest = path.join(d, `${id}.${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
 		await fsp.rename(src, dest);
@@ -288,8 +300,9 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	});
 	mux.handle('session.move', async ({ id, from, to }) => {
 		if (![from, to].every((c) => typeof c === 'string' && path.isAbsolute(c))) throw new Error('from and to are absolute folders');
-		const f = await findSession(claudeDir, id); if (!f) throw new Error('no such conversation here');
-		const src = path.join(claudeDir, 'projects', ...f.rel.split('/')), destDir = path.join(claudeDir, 'projects', to.replace(/[^a-zA-Z0-9]/g, '-')), dest = path.join(destDir, `${id}.jsonl`);
+		const f = await find(id); if (!f) throw new Error('no such conversation here');
+		const src = transcript(claudeDir, f.rel), projects = path.dirname(path.dirname(src)), pre = f.rel.startsWith('@') ? f.rel.slice(0, f.rel.indexOf('/') + 1) : ''; // it stays in its own Claude folder
+		const destDir = path.join(projects, to.replace(/[^a-zA-Z0-9]/g, '-')), dest = path.join(destDir, `${id}.jsonl`);
 		if (src === dest) return { rel: f.rel };
 		if (await fsp.stat(dest).then(() => true, () => false)) throw new Error('a conversation with this id is already there');
 		await fsp.mkdir(destDir, { recursive: true });
@@ -304,7 +317,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 			await fsp.rename(tmp, dest); await fsp.unlink(src);
 		} catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
 		await fsp.rename(src.slice(0, -'.jsonl'.length), dest.slice(0, -'.jsonl'.length)).catch(() => {}); // its subagents folder, when it has one
-		return { rel: path.relative(path.join(claudeDir, 'projects'), dest).split(path.sep).join('/') };
+		return { rel: pre + path.relative(projects, dest).split(path.sep).join('/') };
 	});
 	const uploadTo = async (session, name) => {
 		if (!UUID.test(String(session))) throw fail('not a session id', 'EBADID');
