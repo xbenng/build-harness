@@ -11,6 +11,7 @@ agent/conpty.cs
 agent/code.mjs
 agent/tools.mjs
 agent/memory.mjs
+agent/script.mjs
 agent/install.sh
 agent/install.ps1
 app/lib/mesh/channel.mjs
@@ -20,6 +21,7 @@ app/lib/mesh/relay-client.mjs
 app/lib/mesh/ws.mjs
 app/lib/tools.mjs
 app/lib/memory.mjs
+app/lib/script-ops.mjs
 app/lib/nas.mjs
 app/lib/shared-prompt.mjs
 app/lib/wsbridge.mjs
