@@ -6,7 +6,7 @@
 //   - one fetch per key at a time (a second ask waits for the first), written to a .part file and renamed once its size is right;
 //   - files over maxFile are not copied (the caller falls back to the plain preview), and the folder is trimmed to maxBytes,
 //     least recently used first. Nothing here runs at load or on a timer: the folder is read once, on the first copy.
-import { promises as fs, createWriteStream } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -49,7 +49,8 @@ export function createRemoteCache({ dir, maxFile = REMOTE_COPY_MAX, maxBytes = 1
 			const hit = known.get(name);
 			if (hit && hit.size === size) { hit.used = Date.now(); return f; }
 			const part = `${f}.${process.pid}.${Date.now().toString(36)}.part`;
-			const ws = createWriteStream(part, { mode: 0o600 });
+			// opened before the fetch starts: a stream's own open is async, so a fetch that failed at once could create the .part after its rm
+			const ws = (await fs.open(part, 'w', 0o600)).createWriteStream();
 			const closed = new Promise((resolve, reject) => { ws.once('close', resolve); ws.once('error', reject); });
 			closed.catch(() => {}); // a write error (disk full) while fetching is reported by the await below, never as an unhandled rejection
 			try {
@@ -59,7 +60,7 @@ export function createRemoteCache({ dir, maxFile = REMOTE_COPY_MAX, maxBytes = 1
 				const got = (await fs.stat(part)).size;
 				if (got !== size) throw Object.assign(new Error(`the copy came out at ${got} of ${size} bytes`), { status: 502 });
 				await fs.rename(part, f);
-			} catch (e) { /* wait for the close: a fetch that fails at once beats the stream's open, which would create the .part after the rm */
+			} catch (e) { // wait for the close, then remove what was written
 				if (!ws.closed) { const shut = new Promise((r) => ws.once('close', r)); ws.destroy(); await shut; }
 				await fs.rm(part, { force: true }); throw e;
 			}

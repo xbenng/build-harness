@@ -17,7 +17,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const servers = [];
-async function boot(extra = {}, { remote = true, seed = null, rport = null } = {}) {
+// freePort hands back a port it has just closed; another test file running at the same time can take it before the server
+// listens (EADDRINUSE on the arm64 runner, 2026-12-22). Such a start is retried with new ports; any other failure is not.
+async function boot(extra = {}, o = {}) {
+	for (let i = 1; ; i++) {
+		const s = await bootOnce(extra, o);
+		if (s.up || i === 3 || !/EADDRINUSE/.test(s.log)) { assert.ok(s.up, `server did not start:\n${s.log}`); return s; }
+		try { process.kill(-s.srv.pid, 'SIGKILL'); } catch {}
+	}
+}
+async function bootOnce(extra = {}, { remote = true, seed = null, rport = null } = {}) {
 	const D = mkdtempSync((process.env.TMPDIR || '/tmp') + '/build-test-remote-'); for (const d of ['data', 'scratch', 'claude', 'jobs']) mkdirSync(`${D}/${d}`);
 	seed?.(D);
 	const PORT = await freePort(), RPORT = remote ? await freePort() : 0, RP = rport === 'same' ? PORT : RPORT;
@@ -26,7 +35,7 @@ async function boot(extra = {}, { remote = true, seed = null, rport = null } = {
 	const s = { srv, D, PORT, RPORT, log: '' }; servers.push(s);
 	const seen = () => /build on /.test(s.log) && (!remote || /remote access on /.test(s.log)) && /control socket/.test(s.log);
 	await new Promise((r) => { const t = setTimeout(r, 15000); const f = (c) => { s.log += c; if (seen()) { clearTimeout(t); r(); } }; srv.stdout.on('data', f); srv.stderr.on('data', f); srv.once('exit', r); });
-	assert.ok(seen(), `server did not start:\n${s.log}`);
+	s.up = seen();
 	return s;
 }
 after(async () => {

@@ -33,6 +33,7 @@ test('a reply is posted into the calling chat once, then forgotten', async () =>
 test('watches survive a restart (file), a failure is posted with what was written', async () => {
 	const st = { [`${B}:${ask}`]: { status: 'queued', reason: 'restart', reply: '' } };
 	const r = rig(st); const w = r.mk(); w.add({ target: B, ask, from: A }); await w.save(); await w.tick();
+	w.stop(); // the old process is gone: its own look-soon timer (add's 300 ms) must not post too, as it did on a slow runner
 	const w2 = r.mk(); assert.equal(w2.list().length, 1, 'reloaded from the file');
 	st[`${B}:${ask}`] = { status: 'failed', error: 'cut short', reply: 'partial', title: 'T' };
 	await w2.tick();
