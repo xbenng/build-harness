@@ -3,7 +3,7 @@
 // edit, glob, grep, bash, fetch; MCP calls stay with the chat's claude, in script.mjs). Its own module so a paired machine's agent runs
 // the very same code for a chat there (agent/script.mjs, issue #40): paths, real paths and the work are that machine's, while the
 // script, the checks and the cards stay on the server. Node built-ins only.
-import { promises as fsp, realpathSync } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
@@ -18,8 +18,8 @@ export const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… (${s.length
 export const globBase = (pattern, base) => { const fixed = String(pattern).split(/[*?[{]/)[0]; return path.resolve(base, fixed.endsWith('/') || fixed === '' ? fixed : path.dirname(fixed)); };
 // Judged on real paths (second review look: a symlink in the folder pointing out of it passed a string comparison;
 // this repo's own app/node_modules is one). A path that does not exist yet is judged by its nearest existing ancestor.
-export function real(p) { for (let q = p, rest = ''; ; ) { try { return path.join(realpathSync(q), rest); } catch { const up = path.dirname(q); if (up === q) return p; rest = path.join(path.basename(q), rest); q = up; } } }
-export const inside = (p, cwd) => { const r = path.relative(real(cwd), real(p)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };
+export async function real(p) { for (let q = p, rest = ''; ; ) { try { return path.join(await fsp.realpath(q), rest); } catch { const up = path.dirname(q); if (up === q) return p; rest = path.join(path.basename(q), rest); q = up; } } }
+export const inside = async (p, cwd) => { const r = path.relative(await real(cwd), await real(p)); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };
 // A glob whose reach cannot be read off its fixed prefix: `..` anywhere, or {a,b} alternatives ({/etc/host,x}* listed /etc)
 export const globWild = (pattern) => /(^|\/)\.\.(\/|$)/.test(String(pattern)) || String(pattern).includes('{');
 
@@ -43,7 +43,7 @@ export function asTool(name, a, cwd) {
 	throw new Error(`unknown tool ${name}`);
 }
 
-export async function performOp(name, a, t, { env = process.env, signal, wrap = null, readMax = 10 * 1024 * 1024 } = {}) {
+export async function performOp(name, a, t, { env, signal, wrap = null, readMax = 10 * 1024 * 1024 } = {}) {
 	const i = t.input;
 	switch (name) {
 		case 'read': {
@@ -69,7 +69,7 @@ export async function performOp(name, a, t, { env = process.env, signal, wrap = 
 		case 'glob': {
 			const out = []; let seen = 0;
 			const over = () => signal?.aborted || seen > GLOB_WALK_MAX;
-			for await (const p of fsp.glob(i.pattern, { cwd: i.path || a._cwd, exclude: (d) => { seen++; if (over()) return true; const s = typeof d === 'string' ? path.basename(d) : d.name; return s === 'node_modules' || s === '.git'; } })) { if (over()) break; if (a._confine && !inside(path.resolve(i.path || a._cwd, p), a._cwd)) continue; out.push(p); if (out.length >= 5000) break; }
+			for await (const p of fsp.glob(i.pattern, { cwd: i.path || a._cwd, exclude: (d) => { seen++; if (over()) return true; const s = typeof d === 'string' ? path.basename(d) : d.name; return s === 'node_modules' || s === '.git'; } })) { if (over()) break; if (a._confine && !(await inside(path.resolve(i.path || a._cwd, p), a._cwd))) continue; out.push(p); if (out.length >= 5000) break; }
 			if (signal?.aborted) throw new Error('stopped');
 			if (seen > GLOB_WALK_MAX) throw new Error(`glob: gave up after walking ${GLOB_WALK_MAX} entries; narrow the pattern or use tools.bash with fd/find on a subfolder`);
 			return out;

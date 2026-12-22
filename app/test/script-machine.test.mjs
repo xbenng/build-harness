@@ -59,8 +59,8 @@ test('an older agent says it will update', async () => {
 });
 
 test('agent: a folder that is not absolute is refused, and Stop ends a running command', async () => {
-	assert.throws(() => scriptOps.prepare({ tool: 'read', args: { path: 'a' }, cwd: 'relative' }), /absolute/);
-	const cwd = os.tmpdir(), { t } = scriptOps.prepare({ tool: 'bash', args: { command: 'sleep 20' }, cwd });
+	await assert.rejects(scriptOps.prepare({ tool: 'read', args: { path: 'a' }, cwd: 'relative' }), /absolute/);
+	const cwd = os.tmpdir(), { t } = await scriptOps.prepare({ tool: 'bash', args: { command: 'sleep 20' }, cwd });
 	const p = scriptOps.op({ id: 's1', tool: 'bash', a: { _cwd: cwd }, t });
 	setTimeout(() => scriptOps.stop({ id: 's1' }), 200);
 	const r = await p; assert.notEqual(r.code, 0);

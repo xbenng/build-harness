@@ -176,7 +176,7 @@ export async function runScript(live, { code, timeout_s }, extra = {}) {
 				if (!rm && (m.tool === 'read' || m.tool === 'grep') && await live.mgr?.isSecretFile?.(t.cc === 'Read' ? t.input.file_path : t.input.path, cwd)) { const msg = `${m.tool}: ${SECRET_REFUSAL}`; answer(msg, true); reply(undefined, msg, true); return; }
 				// an MCP call is checked by the CLI itself (mcpCall); everything else here
 				const danger = t.effect === 'mcp' ? null : checkDanger(t.cc, t.input, { cwd });
-				const outside = pre ? Boolean(pre.outside) : Boolean(t.where) && !inside(t.where, cwd);
+				const outside = pre ? Boolean(pre.outside) : Boolean(t.where) && !(await inside(t.where, cwd));
 				const how = t.effect === 'mcp' ? 'allow' : decide(live.mode, t.effect, danger, outside);
 				if (how === 'deny') { const msg = live.mode === 'plan' ? `${m.tool}: not allowed in plan mode (read-only)` : `${m.tool}: not allowed in this permission mode`; answer(msg, true); reply(undefined, msg, true); return; }
 				if (how === 'ask') {

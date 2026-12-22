@@ -9,10 +9,10 @@ const READ_MAX = 8 * 1024 * 1024; // a read's text must fit one mesh frame (16 M
 const running = new Map(); // id -> AbortController
 const folder = (cwd) => { const c = String(cwd || ''); if (!path.isAbsolute(c)) throw new Error('the chat’s folder is not an absolute path'); return c; };
 export const scriptOps = {
-	prepare: ({ tool, args, cwd }) => {
+	prepare: async ({ tool, args, cwd }) => {
 		if (tool === 'mcp') throw new Error('an MCP call is made by the chat’s claude, not here');
 		const c = folder(cwd), t = asTool(String(tool || ''), args && typeof args === 'object' ? args : {}, c);
-		return { t, outside: Boolean(t.where) && !inside(t.where, c) };
+		return { t, outside: Boolean(t.where) && !(await inside(t.where, c)) };
 	},
 	op: async ({ id, tool, a, t }) => {
 		if (tool === 'mcp' || !t || typeof t !== 'object' || !t.input) throw new Error('bad call');
