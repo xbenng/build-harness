@@ -24,6 +24,15 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			if (!(await askConfirm({ title: `Remove “${m.name}”?`, body: 'build stops trusting it at once and the relay refuses it. Its chats stay on that computer; to use it again, pair it again.', ok: 'Remove', danger: true }))) return;
 			try { await api('DELETE', `/api/machines/${m.id}`); toast(`“${m.name}” removed.`); again(); } catch (e) { fail(e); }
 		};
+		// a new name, kept by build only: no pairing again, its chats keep their machine (issue #43)
+		const rename = (m) => {
+			const field = h('input', { class: 'field', type: 'text', value: m.name, maxlength: 64, 'aria-label': `New name for ${m.name}` });
+			const go = h('button', { class: 'btn go', type: 'button' }, 'Rename');
+			const save = async () => { go.disabled = true; try { await api('POST', `/api/machines/${m.id}/rename`, { name: field.value }); closeSheet(); toast(`Renamed to “${field.value.trim()}”.`); again(); } catch (e) { go.disabled = false; fail(e); } };
+			go.addEventListener('click', save); field.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+			openSheet(h('div', null, h('h2', null, `Rename “${m.name}”`), h('div', { class: 'sub mb-3' }, 'What build calls this computer. Up to 64 letters, digits, spaces and . _ ( ) -. Nothing changes on the machine itself.'), field, h('div', { class: 'row' }, go)));
+			setTimeout(() => field.select(), 50);
+		};
 		// its Claude sign-in, asked of the machine after the row is drawn (a `claude auth status` there)
 		// Claude Code there older than this build expects (issue #42): said under the sign-in, with `claude update` run there on a tap
 		const updateClaude = async (m, btn) => {
@@ -50,12 +59,14 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			h('p', null, 'For its desktop: allow Screen Recording and Accessibility for the same program, and turn on Screen Sharing for a smooth live view.'));
 		const row = (m) => h('div', { class: 'kv' },
 			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
-				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m)),
+				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m),
+				m.agent ? h('span', { class: `mach-agent${['current', 'updating', 'busy'].includes(m.agent.state) ? '' : ' bad'}` }, m.agent.text) : null), // which agent it runs, and an update waiting for its chats (issue #43)
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign ${m.name} in to Claude`, title: m.online ? `Sign Claude Code in on ${m.name}` : `${m.name} is offline`, onclick: () => signIn(m) }, 'Sign in'),
 			m.online ? h('a', { class: 'pill-btn', href: '/#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'data-route': '#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'aria-label': `Files on ${m.name}`, title: `Browse the files on ${m.name} (read-only)` }, 'Files') // the viewer's own click handler opens it (js/viewer.js)
 				: h('button', { class: 'pill-btn', type: 'button', disabled: true, 'aria-label': `Files on ${m.name}`, title: `${m.name} is offline` }, 'Files'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `VS Code on ${m.name}`, title: `How folders on ${m.name} open in VS Code, and its tunnel`, onclick: () => import('/js/machine-code.js').then((c) => c.codeSheet(m, { openSheet }), fail) }, 'VS Code'),
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
+			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Rename ${m.name}`, onclick: () => rename(m) }, 'Rename'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
 		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),
 			h('div', { class: 'sub mb-3' }, 'Other computers build can run chats on, through build-agent and your relay. A chat there uses that computer’s files, tools and Claude login; build only shows it.'),

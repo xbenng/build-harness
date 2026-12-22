@@ -7,7 +7,7 @@
 // (2026-12-19, 20 minutes of "timed out" on a machine shown as online). So a call with no answer for a while (RemoteMachine.call) has
 // the machine checked: see suspect(). Nothing runs for a machine that answers.
 //
-// Events: 'presence' ({ id, online }), 'paired' (machine), 'removed' (id), 'relay' ({ connected, error }).
+// Events: 'presence' ({ id, online }), 'paired' (machine), 'renamed' ({ id, name }), 'removed' (id), 'relay' ({ connected, error }).
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -136,6 +136,14 @@ export class Machines extends EventEmitter {
 	}
 
 	// Forgets a machine: its certificate is refused here at once, and the relay is told to refuse it too (now, or when it is back).
+	// what build calls a machine (issue #43): no pairing again; its chats and settings keep its id
+	async rename(id, name) {
+		const m = this.machines.get(id); if (!m) throw fail(404, 'no such machine');
+		name = String(name || '').trim();
+		if (!MACHINE_NAME.test(name)) throw fail(400, 'a machine name is up to 64 letters, digits, spaces and . _ ( ) -');
+		m.name = name; await this._save(); this.emit('renamed', { id, name });
+		return { id, name };
+	}
 	async remove(id) {
 		if (!this.machines.has(id)) throw fail(404, 'no such machine');
 		this.machines.delete(id); this.revoked.add(id); this.unsent.add(id); this.online.delete(id); this._hears(id);

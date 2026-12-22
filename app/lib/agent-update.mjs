@@ -19,6 +19,7 @@ export class AgentUpdater {
 	constructor({ remotes, root = ROOT, retryMs = RETRY_MS, log = (l) => console.log(`[machines] ${l}`) }) {
 		this.remotes = remotes; this.root = root; this.retryMs = retryMs; this.log = log;
 		this.own = null; this.timers = new Map(); this.tries = new Map(); this.state = new Map(); // id -> 'current' | 'updating' | 'busy' | 'old agent' | error text
+		this.ran = new Map(); // id -> the bundle id its agent said it runs (Settings → Machines, issue #43)
 	}
 	async bundle() {
 		if (!this.own) this.own = import('../../agent/bundle-id.mjs').then((b) => b.readBundle(this.root)).catch(() => null); // an image without agent/: off
@@ -30,6 +31,7 @@ export class AgentUpdater {
 		const m = this.remotes()?.get(id); if (!m?.online) return;
 		const own = await this.bundle(); if (!own) return;
 		const info = await m.call('info', {}).catch(() => null); if (!info) return;
+		this.ran.set(id, info.bundle || null);
 		if (!info.bundle) { this.state.set(id, 'old agent'); return; }
 		if (info.bundle === own.id) { this.state.set(id, 'current'); this.tries.delete(id); return; }
 		this.state.set(id, 'updating');
@@ -39,6 +41,15 @@ export class AgentUpdater {
 		if (!r?.busy) this.log(`could not update the agent on ${m.label}: ${r?.error || 'no answer'}`);
 		const n = (this.tries.get(id) || 0) + 1; this.tries.set(id, n);
 		const t = setTimeout(() => void this.onLink(id), n === 1 && r?.busy ? Math.min(FIRST_RETRY_MS, this.retryMs) : this.retryMs); t.unref?.(); this.timers.set(id, t);
+	}
+	// for the Machines page: { runs, latest, state, text } (null: never asked, e.g. offline since build started)
+	async status(id) {
+		const state = this.state.get(id); if (!state) return null;
+		const runs = this.ran.get(id) || null, latest = (await this.bundle())?.id || null, short = (x) => (x ? String(x).slice(0, 7) : '');
+		const text = state === 'current' ? `agent ${short(runs)}, up to date` : state === 'updating' ? `agent ${short(runs)}, updating to ${short(latest)}`
+			: state === 'busy' ? `agent ${short(runs)}: an update to ${short(latest)} waits until no chat runs there` : state === 'old agent' ? 'an agent too old to update itself: install it again there (Add a machine shows the command)'
+			: `agent ${short(runs)}: ${state}`;
+		return { runs, latest, state, text };
 	}
 	stop() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
 }
