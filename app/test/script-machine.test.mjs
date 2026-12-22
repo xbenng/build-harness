@@ -17,7 +17,7 @@ async function world({ mode = 'bypassPermissions', approve = true, old = false }
 	const rm = { label: 'Lab PC', call: async (method, p) => { calls.push(method); if (old) throw Object.assign(new Error('no such method'), { code: 'ENOMETHOD' }); return structuredClone(await scriptOps[method.replace('script.', '')](structuredClone(p))); } };
 	const live = { mode, env: process.env, dangerReasons: new Map(), lastActivity: 0, pending: { size: 0 },
 		view: { id: 'sessM', cwd: work, machine: 'lab-pc-1a2b3c', emit: (e) => events.push(e) },
-		mgr: { dataDir: path.join(dir, 'data'), machineOf: () => rm, isSecretFile: async () => { throw new Error('a machine chat is not checked against this server’s secret files'); } },
+		mgr: { dataDir: path.join(dir, 'data'), machineOf: () => rm, isSecretFile: async () => false },
 		canUseTool: async (name, input) => { asked.push(name); return approve ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'no' }; } };
 	const run = (code, id = 'toolu_m') => runScript(live, { code }, { _meta: { 'claudecode/toolUseId': id } });
 	return { dir, work, calls, asked, events, run, done: () => fsp.rm(dir, { recursive: true, force: true }) };

@@ -34,6 +34,7 @@
 //   memory.list / .folder / .note / .save / .remove / .undo / .move / .fix / .drop / .merge {args, places, cwds}: this machine's Claude
 //                                   Code memory for the Projects page; the same calls as the server's /api/memory routes (memory.mjs)
 //   script.prepare / script.op / script.stop: run_script's calls for a chat here (script.mjs over app/lib/script-ops.mjs)
+//   secret.check / .write / .remove / .real: a secret form for a chat here, written on this machine (secret.mjs over app/lib/secret-file.mjs)
 //   claude.version / claude.update   which Claude Code runs here, and `claude update` (claude-update.mjs)
 //   claude.keep {keys}               stops every detached claude process the server does not name (it restarted)
 // Streams: claude and claude.resume (claude-proc.mjs: processes outlive a dropped link); pty and pty.resume (pty.mjs: the in-app terminal, which outlives a dropped link); ctl, opened BY the agent: one per connection a chat's build-mcp.mjs makes to the loopback port
@@ -59,6 +60,7 @@ import * as code from './code.mjs';
 import { machineTools } from './tools.mjs';
 import { machineMemory } from './memory.mjs';
 import { scriptOps } from './script.mjs';
+import { secretOps } from './secret.mjs';
 import { claudeUpdate } from './claude-update.mjs';
 
 export const READ_MAX = 4 << 20;
@@ -339,6 +341,8 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	const memory = machineMemory(dir);
 	for (const m of Object.keys(memory)) mux.handle(`memory.${m}`, (p) => memory[m](p || {}));
 	for (const m of Object.keys(scriptOps)) mux.handle(`script.${m}`, (p) => scriptOps[m](p || {}));
+	const secret = secretOps({ dataDir: dir || null });
+	for (const m of Object.keys(secret)) mux.handle(`secret.${m}`, (p) => secret[m](p || {}));
 	mux.handle('code.status', () => code.status());
 	mux.handle('code.tunnel', (p) => code.tunnel(p || {}));
 	mux.handle('code.install', () => code.install());

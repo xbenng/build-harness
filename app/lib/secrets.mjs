@@ -29,6 +29,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { requestVaultSecret } from './vault-secrets.mjs';
+import { SecretError, deniedOf, checkFile, writeSecret } from './secret-file.mjs';
+import { isRemote } from './machine.mjs';
+export { writeSecret };
 
 export const SECRET_TOOL = 'mcp__build__request_secret';
 export const secretToolOn = () => process.env.SECRET_TOOL !== '0';
@@ -50,7 +53,6 @@ export function real(p) {
 		}
 	}
 }
-const inside = (p, root) => { const r = path.relative(root, p); return r === '' || (!r.startsWith('..' + path.sep) && r !== '..' && !path.isAbsolute(r)); };
 
 const projectsDir = (env = process.env) => env.PROJECTS_DIR || path.join(HOME, 'projects');
 export function secretRoots(env = process.env) {
@@ -61,13 +63,26 @@ export function secretRoots(env = process.env) {
 // read at startup (systemd units, autostart, ~/.local/bin, Claude Code's settings and shared notes), and the projects folder's
 // web-served pages (an artifacts site serves workspace/pages and workspace/artifacts).
 export function secretDenied({ home = HOME, dataDir = null, env = process.env } = {}) {
-	const h = real(home), pd = real(path.resolve(projectsDir(env)));
-	const list = ['.ssh', '.gnupg', '.local/opt/build', '.local/bin', '.config/systemd', '.config/autostart', '.config/claude-shared', '.claude'].map((x) => path.join(h, x));
-	try { for (const n of readdirSync(h)) if (/^\.claude-/.test(n)) list.push(path.join(h, n)); } catch {} // other profiles' config dirs (~/.claude-work)
-	list.push(path.join(pd, 'pages'), path.join(pd, 'artifacts'));
-	if (dataDir) list.push(real(path.resolve(dataDir)));
-	return list;
+	let names = [];
+	try { names = readdirSync(real(home)); } catch {}
+	return deniedOf({ h: real(home), pd: real(path.resolve(projectsDir(env))), names, dataDir: dataDir ? real(path.resolve(dataDir)) : null });
 }
+
+// A chat on a paired machine: its forms are checked and written on that machine by the build agent (agent/secret.mjs, the same
+// rules from lib/secret-file.mjs against that machine's home), and the value only passes through here on the encrypted link
+// (Thomas, issue #40: "Write it on that machine"). Vault names and RAM-only forms stay this server's. null for a chat here.
+export function secretThere(mgr, machine) {
+	if (!isRemote(machine)) return null;
+	const rm = mgr.machineOf({ machine });
+	const call = (m, p) => rm.call(`secret.${m}`, p, { timeoutMs: 20_000 }).catch((e) => {
+		if (e?.code === 'ENOMETHOD') throw new SecretError(`${rm.label} has an older build agent without secret forms; it updates itself when it next connects`, 409);
+		const st = /^HTTP(\d{3})$/.exec(e?.code || '')?.[1];
+		throw st ? new SecretError(e.message, Number(st)) : Object.assign(new Error(`${rm.label}: ${e?.message || e}`), { status: 503 });
+	});
+	return { label: rm.label, check: (p, cwd) => call('check', { path: p, cwd }), write: (p, body, replace) => call('write', { path: p, body, replace }), remove: (p) => call('remove', { path: p }) };
+}
+const FAR_VAULT = (label) => `No form was posted: this chat runs on ${label}, and its forms save to a file there; build's vault is not reachable from it. Give path (a file on ${label}) instead of name.`;
+const FAR_RAM = (label, asked) => `No form was posted: this chat runs on ${label}, where RAM-only forms are not available${asked ? '' : ' (this form looks like it is for a payment card, which is kept in memory only)'}. ${asked ? 'Drop ephemeral to save it to a file there.' : 'If it is not for a card, call again with ephemeral: false.'}`;
 
 // RAM-only forms (see the note at the top)
 export const RAM_TTL_MIN = 30, RAM_MAX_TTL_MIN = 240;
@@ -134,32 +149,10 @@ export async function sweepRam({ now = Date.now(), chatId = null } = {}) {
 const ramText = (minutes, expiresAt) => ` This form is RAM-only: the files live in memory (tmpfs), never on disk or in a backup, and are overwritten and removed at ${new Date(expiresAt).toTimeString().slice(0, 5)} (${minutes} min from now) or when this chat's desktop stops, whichever comes first. Use them before then, e.g. xdotool type --file <path>; do not copy them anywhere.`;
 const ramCardNote = (minutes) => `Kept in memory only (not on disk or in backups) and deleted after ${minutes} min.`;
 
-class SecretError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
-
-// Where a requested secret would be written, or why it may not be. `p` is absolute, ~/…, or relative to `cwd`.
-// Answers { path (real parent + name), exists, size }.
-export async function checkTarget(p, { cwd = HOME, dataDir = null, roots = secretRoots(), home = HOME } = {}) {
-	const s = typeof p === 'string' ? p.trim() : '';
-	if (!s) throw new SecretError('path: where to save the secret is required');
-	if (/[\0\r\n]/.test(s)) throw new SecretError('path: no line breaks');
-	if (s.endsWith('/')) throw new SecretError('path: give a file name, not a folder');
-	const abs = path.resolve(cwd, s === '~' ? home : s.startsWith('~/') ? path.join(home, s.slice(2)) : s);
-	const name = path.basename(abs);
-	if (!name || name === '.' || name === '..') throw new SecretError('path: give a file name');
-	// the parent by its real path; the name itself is not followed (a symlink there is refused below)
-	const dir = real(path.dirname(abs)), target = path.join(dir, name);
-	const rhome = real(home);
-	if (!roots.some((r) => inside(target, r))) throw new SecretError(`${target} is outside the folders a secret may go to (${roots.join(', ')})`, 403);
-	if (dir === rhome) throw new SecretError(`${target} would sit straight in the home folder; put it in a folder such as ~/.config/<service>/`, 403);
-	const hit = secretDenied({ home, dataDir }).find((x) => inside(target, x));
-	if (hit) throw new SecretError(`${target} is inside ${hit}, where a secret form may not write`, 403);
-	if (['.credentials.json', '.claude.json'].includes(name)) throw new SecretError(`${name} is Claude Code's own login file; a secret form may not write it`, 403);
-	let st = null;
-	try { st = await fsp.lstat(target); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw new SecretError(`${target}: ${e.code || e.message}`); }
-	if (st?.isSymbolicLink()) throw new SecretError(`${target} is a symbolic link; give the path of the file it points to`);
-	if (st?.isDirectory()) throw new SecretError(`${target} is a folder; give a file name inside it`);
-	if (st && !st.isFile()) throw new SecretError(`${target} is not a regular file`);
-	return { path: target, exists: Boolean(st), size: st ? st.size : 0 };
+// Where a requested secret would be written, or why it may not be (lib/secret-file.mjs checkFile, with this server's roots).
+// `p` is absolute, ~/…, or relative to `cwd`. Answers { path (real parent + name), exists, size }.
+export function checkTarget(p, { cwd = HOME, dataDir = null, roots = secretRoots(), home = HOME } = {}) {
+	return checkFile(p, { cwd, home, roots, denied: secretDenied({ home, dataDir }), real });
 }
 
 // What goes in the file: one line exactly as typed minus surrounding spaces and line breaks (a paste often brings a
@@ -178,50 +171,6 @@ export function secretBody(value, { multiline = false } = {}) {
 	if (!t) throw new SecretError('Nothing was entered.');
 	if (/[\r\n]/.test(t)) throw new SecretError('That is more than one line, and this form takes one line. Check what was pasted.');
 	return t;
-}
-
-// Write it: a fresh 0600 file (O_EXCL, O_NOFOLLOW) in the same folder, synced, then moved into place: rename() when replacing
-// (it replaces the name, never follows it), link() when not (fails if something appeared there meanwhile). Missing folders
-// are made 0700. Answers { path, replaced }.
-export async function writeSecret(target, body, { replace = false, mkdir = true } = {}) {
-	const dir = path.dirname(target);
-	if (mkdir) await fsp.mkdir(dir, { recursive: true, mode: 0o700 }); // a RAM-only form passes false: a shredded folder must not come back
-	// a temp file left by a write that was killed half-way (it may hold a value): gone before a new one is made. Only one older
-	// than a minute, so a second form saving to the same name at the same moment keeps its own.
-	const stale = new RegExp(`^\\.${path.basename(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.[0-9a-f]{12}\\.secret-tmp$`);
-	for (const n of await fsp.readdir(dir).catch(() => [])) {
-		if (!stale.test(n)) continue;
-		const st = await fsp.lstat(path.join(dir, n)).catch(() => null);
-		if (st?.isFile() && Date.now() - st.mtimeMs > 60_000) await fsp.unlink(path.join(dir, n)).catch(() => {});
-	}
-	const tmp = path.join(dir, `.${path.basename(target)}.${randomBytes(6).toString('hex')}.secret-tmp`);
-	let fh = null, placed = false;
-	try {
-		fh = await fsp.open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o600);
-		await fh.chmod(0o600); // whatever the umask
-		await fh.writeFile(body, 'utf8');
-		await fh.sync();
-		await fh.close(); fh = null;
-		let st = null;
-		try { st = await fsp.lstat(target); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-		if (st && !replace) throw new SecretError(`${target} appeared meanwhile; nothing was written over it`, 409);
-		if (st && !st.isFile()) throw new SecretError(`${target} is no longer a regular file; nothing was written`, 409);
-		if (st) await fsp.rename(tmp, target);
-		else {
-			try { await fsp.link(tmp, target); } catch (e) {
-				if (e.code === 'EEXIST') throw new SecretError(`${target} appeared meanwhile; nothing was written over it`, 409);
-				if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV'].includes(e.code)) throw e;
-				await fsp.rename(tmp, target); // a filesystem without hard links: the lstat above is the check
-			}
-			await fsp.unlink(tmp).catch(() => {});
-		}
-		placed = true;
-		try { const d = await fsp.open(dir, 'r'); await d.sync().catch(() => {}); await d.close(); } catch {}
-		return { path: target, replaced: Boolean(st) };
-	} finally {
-		if (fh) await fh.close().catch(() => {});
-		if (!placed) await fsp.unlink(tmp).catch(() => {});
-	}
 }
 
 const clean = (s, n) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
@@ -268,16 +217,20 @@ export async function requestSecret(live, args = {}, extra = {}) {
 	const text = (t, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: t }] });
 	const id = String(extra?._meta?.['claudecode/toolUseId'] || `secret-${randomBytes(4).toString('hex')}`);
 	const call = live.secretCalls?.get(id); live.secretCalls?.delete(id); // from the PreToolUse hook: was it a subagent's call?
-	if ((typeof args.name === 'string' && args.name.trim()) || (Array.isArray(args.fields) && args.fields.some((x) => x && typeof x.name === 'string' && x.name.trim()))) return requestVaultSecret(live, args, extra, { id, call, text }); // to the vault, not a file (lib/vault-secrets.mjs)
+	const far = secretThere(mgr, v.machine);
+	const named = (typeof args.name === 'string' && args.name.trim()) || (Array.isArray(args.fields) && args.fields.some((x) => x && typeof x.name === 'string' && x.name.trim()));
+	if (named && far) return text(FAR_VAULT(far.label), true);
+	if (named) return requestVaultSecret(live, args, extra, { id, call, text }); // to the vault, not a file (lib/vault-secrets.mjs)
 	const ram = args.ephemeral === true || (args.ephemeral !== false && looksLikeCard(args));
-	if (args.fields != null) return requestFields(live, args, extra, { id, call, text, ram });
+	if (ram && far) return text(FAR_RAM(far.label, args.ephemeral === true), true);
+	if (args.fields != null) return requestFields(live, args, extra, { id, call, text, ram, far });
 	if (ram && args.passwords === true) return text('No form was posted: a Passwords form saves a login password to a file you keep; it cannot be RAM-only. Drop passwords (or ephemeral).', true);
 	if (ram && !(typeof args.path === 'string' && args.path.trim())) return text('No form was posted: path: give a file name (with ephemeral it only names the file in memory), or fields, for several secrets in one form', true);
 	if (mgr.openSecrets(v.id) >= MAX_OPEN) return text(`No form was posted: ${MAX_OPEN} secret forms already wait in this chat. Wait for ${USER_NAME} to fill them in or cancel them.`, true);
 	let t, rf = null;
 	try {
 		if (ram) { rf = await ramFolder(v.id, args.ttl_min); t = await checkTarget(path.join(rf.dir, ramName(args.path, args.label)), { roots: [rf.dir], dataDir: mgr.dataDir }); }
-		else t = await checkTarget(args.path, { cwd: v.cwd, dataDir: mgr.dataDir });
+		else t = far ? await far.check(args.path, v.cwd) : await checkTarget(args.path, { cwd: v.cwd, dataDir: mgr.dataDir });
 	} catch (e) { if (rf) shredDir(rf.dir).catch(() => {}); return text(`No form was posted: ${e.message}${args.path ? '' : ' (or fields, for several secrets in one form)'}`, true); }
 	if (mgr.openSecrets(v.id) >= MAX_OPEN) { if (rf) shredDir(rf.dir).catch(() => {}); return text(`No form was posted: ${MAX_OPEN} secret forms already wait in this chat. Wait for ${USER_NAME} to fill them in or cancel them.`, true); }
 	if (t.exists && args.replace !== true) return text(`No form was posted: ${t.path} already exists. If it is meant to be replaced (a new key for an old one), call again with replace: true; the form then says it replaces that file.`, true);
@@ -286,7 +239,7 @@ export async function requestSecret(live, args = {}, extra = {}) {
 	const label = secretLabel(args.label), note = secretNote([args.note, rf ? ramCardNote(rf.minutes) : ''].filter((x) => typeof x === 'string' && x.trim()).join(' '));
 	const sub = Boolean(call?.agent);
 	const wait = waitFor(args, sub);
-	mgr.openSecret(v, id, { label, note, path: t.path, multiline: args.multiline === true, replace: t.exists, ...(passwords ? { passwords, site } : {}), ...(args.allow_card_number === true ? { cardOk: true } : {}), ...(rf ? { ram: { dir: rf.dir, expiresAt: rf.expiresAt } } : {}), ...(sub ? { agent: true } : {}) });
+	mgr.openSecret(v, id, { label, note, path: t.path, multiline: args.multiline === true, replace: t.exists, ...(passwords ? { passwords, site } : {}), ...(args.allow_card_number === true ? { cardOk: true } : {}), ...(rf ? { ram: { dir: rf.dir, expiresAt: rf.expiresAt } } : {}), ...(far ? { machine: v.machine } : {}), ...(sub ? { agent: true } : {}) });
 	if (!wait) return text(POSTED_TEXT(id, label, t.path, { replace: t.exists, passwords, site, ram: rf }));
 	const r = await mgr.waitSecret(v.id, id, wait * 1000, extra?.signal);
 	if (r?.state === 'saved') return text(SAVED_TEXT(id, label, r.path, { replaced: r.replaced }));
@@ -299,7 +252,7 @@ export async function requestSecret(live, args = {}, extra = {}) {
 // fields may lead to the same file) before anything is posted; meta keeps { label, note, fields: [{label, note, placeholder,
 // path, multiline, replace}] } and never a value, as for one secret.
 const waitFor = (args, sub) => { const w = Number(args.wait_s); return Math.max(0, Math.min(1800, Number.isFinite(w) ? w : sub ? 900 : 0)); };
-async function requestFields(live, args, extra, { id, call, text, ram = false }) {
+async function requestFields(live, args, extra, { id, call, text, ram = false, far = null }) {
 	const v = live.view, mgr = live.mgr, no = (m) => text(`No form was posted: ${m}`, true);
 	const list = args.fields;
 	if (!Array.isArray(list) || !list.length) return no('fields: give a list of at least one field, each {label, path}.');
@@ -315,7 +268,7 @@ async function requestFields(live, args, extra, { id, call, text, ram = false })
 		const name = clean(x?.label, 80) || `Field ${i + 1}`;
 		if (!x || typeof x !== 'object') { ramGone(); return no(`field ${i + 1} is not an object {label, path}.`); }
 		let t;
-		try { t = rf ? await checkTarget(path.join(rf.dir, ramName(x.path, name, i)), { roots: [rf.dir], dataDir: mgr.dataDir }) : await checkTarget(x.path, { cwd: v.cwd, dataDir: mgr.dataDir }); } catch (e) { ramGone(); return no(`field ${i + 1} (${name}): ${e.message}`); }
+		try { t = rf ? await checkTarget(path.join(rf.dir, ramName(x.path, name, i)), { roots: [rf.dir], dataDir: mgr.dataDir }) : far ? await far.check(x.path, v.cwd) : await checkTarget(x.path, { cwd: v.cwd, dataDir: mgr.dataDir }); } catch (e) { ramGone(); return no(`field ${i + 1} (${name}): ${e.message}`); }
 		if (rf && seen.has(t.path)) { ramGone(); return no(`field ${i + 1} (${name}): its file name (${path.basename(t.path)}) is already another field's; give each field its own path name.`); }
 		if (seen.has(t.path)) { ramGone(); return no(`field ${i + 1} (${name}): ${t.path} is already another field's file; give each field its own path.`); }
 		seen.add(t.path);
@@ -323,7 +276,7 @@ async function requestFields(live, args, extra, { id, call, text, ram = false })
 		fields.push({ label: name, note: clean(x.note, 300), placeholder: secretHint(x.placeholder), path: t.path, multiline: x.multiline === true, replace: t.exists });
 	}
 	const label = secretLabel(args.label), note = secretNote([args.note, rf ? ramCardNote(rf.minutes) : ''].filter((x) => typeof x === 'string' && x.trim()).join(' ')), sub = Boolean(call?.agent), wait = waitFor(args, sub);
-	mgr.openSecret(v, id, { label, note, fields, ...(args.allow_card_number === true ? { cardOk: true } : {}), ...(rf ? { ram: { dir: rf.dir, expiresAt: rf.expiresAt } } : {}), ...(sub ? { agent: true } : {}) });
+	mgr.openSecret(v, id, { label, note, fields, ...(args.allow_card_number === true ? { cardOk: true } : {}), ...(rf ? { ram: { dir: rf.dir, expiresAt: rf.expiresAt } } : {}), ...(far ? { machine: v.machine } : {}), ...(sub ? { agent: true } : {}) });
 	if (!wait) return text(POSTED_FIELDS_TEXT(id, label, fields, { ram: rf }));
 	const r = await mgr.waitSecret(v.id, id, wait * 1000, extra?.signal);
 	if (r?.state === 'saved') return text(SAVED_FIELDS_TEXT(id, label, r.fields || fields));
