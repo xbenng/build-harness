@@ -153,7 +153,9 @@ slow.push((async () => { // a card still up when the script ends is withdrawn
 	assert.equal(decide('acceptEdits', 'edit', null, false), 'allow');
 	assert.equal(decide('plan', null, null, true), 'ask');
 	assert.equal(decide('dontAsk', null, null, true), 'deny');
-	assert.equal(decide('auto', 'run', null, false), 'ask');
+	assert.equal(decide('auto', 'run', null, false), 'allow'); // issue #96: the classifier judged the whole script
+	assert.equal(decide('auto', 'edit', null, true), 'allow');
+	assert.equal(decide('auto', 'run', { reason: 'x' }, false), 'ask'); // the danger list still pauses
 	assert.equal(decide('bypassPermissions', null, { reason: 'x' }, false), 'ask');
 	writeFileSync(path.join(dir, 'secret.txt'), 'outside');
 	const live = fakeLive('acceptEdits', 'deny');

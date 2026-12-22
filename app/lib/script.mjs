@@ -8,8 +8,8 @@
 //     the script's step in the chat (the same `parent` events a subagent's steps use);
 //   - those steps are not in the Claude transcript, so they are also appended to DATA_DIR/scripts/<session>/<tool use id>.jsonl
 //     and replayed from there when the history is read back (scriptSteps()).
-// Unlike Code Mode under auto mode, nothing is judged once for the whole script: every call is checked with its real,
-// runtime-computed input. Off with SCRIPT_TOOL=0.
+// Every call is checked with its real, runtime-computed input, except under auto mode, where (as in Code Mode) the classifier's
+// verdict on the whole script stands for its calls (decide, issue #96). Off with SCRIPT_TOOL=0.
 
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { USER_NAME, cap } from './site.mjs';
@@ -54,11 +54,12 @@ Each call is checked like a normal tool call: one the session's permission mode 
 // May this call run without asking? Mirrors the session's mode: skip-permissions runs everything (the danger list still
 // pauses), accept-edits lets file changes through, plan mode is read-only, and every other mode asks for anything with an effect.
 // `outside` = the call reaches beyond the session's folder: as in Claude Code, only skip-permissions lets that through
-// unasked, for reads too (review 2026-11-17: acceptEdits wrote to ../, plan mode read ~/.ssh). `auto` has no classifier
-// here, so it asks like `default`.
+// unasked, for reads too (review 2026-11-17: acceptEdits wrote to ../, plan mode read ~/.ssh). `auto` (issue #96, Thomas
+// 2026-12-22: "Trust the script fully"): the CLI's classifier has already judged the whole run_script call, script included, and
+// the CLI cannot judge the calls inside it one by one, so they run as under skip-permissions; the danger list still pauses.
 export function decide(mode, effect, danger, outside = false) {
 	if (danger) return 'ask';
-	if (mode === 'bypassPermissions') return 'allow';
+	if (mode === 'bypassPermissions' || mode === 'auto') return 'allow';
 	if (!effect) return !outside ? 'allow' : mode === 'dontAsk' ? 'deny' : 'ask';
 	if (mode === 'plan') return 'deny';
 	if (mode === 'acceptEdits' && effect === 'edit' && !outside) return 'allow';
