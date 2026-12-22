@@ -44,10 +44,8 @@ test('a machine\'s projects are listed (offline) after a restart, and kept again
 	assert.deepEqual(p.list(), [], 'before the kept list is read');
 	await p.loadKept();
 	assert.deepEqual(p.list().map((r) => [r.name, r.path, r.offline]), [['Home', '/home/lab', true], ['zebra', '/home/lab/src/zebra', true]]);
-	online = true; p.list(); await p.cache.get('m1').flight; await new Promise((r) => setTimeout(r, 20));
+	online = true; p.list(); await p.cache.get('m1').flight;
 	assert.deepEqual(p.list().map((r) => r.name), ['Home', 'okapi'], 'asked at once when online, and the answer replaces it');
-	const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'm1', 'projects.json'), 'utf8')).dirs; } catch { return null; } };
-	for (let i = 0; i < 100 && JSON.stringify(kept()) !== JSON.stringify(answer.dirs); i++) await new Promise((r) => setTimeout(r, 20)); // the save is in the background: a slow runner needs more than 20 ms
-	assert.deepEqual(kept(), answer.dirs, 'and is kept');
+	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'm1', 'projects.json'), 'utf8')).dirs, answer.dirs, 'and is kept (the flight ends once the save is on disk)');
 	fs.rmSync(dir, { recursive: true, force: true });
 });

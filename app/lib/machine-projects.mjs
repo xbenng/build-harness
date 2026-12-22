@@ -69,9 +69,9 @@ export class MachineProjects {
 		const c = this.cache.get(id) || {};
 		if (c.flight) return c.flight;
 		const m = this.remotes?.()?.get(id); if (!m?.online) return null;
-		c.flight = m.call('projects.list', {}).then((r) => {
+		c.flight = m.call('projects.list', {}).then(async (r) => {
 			Object.assign(c, { at: this.now(), home: r?.home || c.home || null, roots: Array.isArray(r?.roots) ? r.roots : [], dirs: Array.isArray(r?.dirs) ? r.dirs.filter((d) => d && typeof d.path === 'string') : [] });
-			this.keptOf(id)?.save({ home: c.home, roots: c.roots, dirs: c.dirs });
+			await this.keptOf(id)?.save({ home: c.home, roots: c.roots, dirs: c.dirs }); // the flight ends once it is on disk (Kept.save never rejects)
 		}, () => { c.at = this.now(); /* an older agent (no projects.list) or a dropped link: home and recent folders only, asked again later */ })
 			.finally(() => { c.flight = null; });
 		this.cache.set(id, c);
