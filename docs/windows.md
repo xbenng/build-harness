@@ -88,7 +88,7 @@ For a phone, build has a second port, 3011, that needs a login:
    administrator PowerShell. If your home or office network shows as Public, the installer says so: make it Private
    (**Settings -> Network & internet -> the connection -> Network profile type -> Private**). To remove the rules later:
    `Get-NetFirewallRule -DisplayName 'build remote access*' | Remove-NetFirewallRule` (as administrator), or run `.\install.ps1 -Bind 127.0.0.1`.
-3. Open build **on this PC** -> **Settings -> Notifications & security -> Phones and other devices -> Pair a device**. It shows a QR code per
+3. Open build **on this PC** -> **Settings -> Security & sharing -> Phones and other devices -> Pair a device**. It shows a QR code per
    address, an 8-character code, and the certificate's SHA-256 fingerprint. If no phone can reach build yet (remote access not turned on), it
    says so instead.
 4. On the phone, scan a QR code (the first one that opens), or open one of the printed addresses and type the code. The first time, the
