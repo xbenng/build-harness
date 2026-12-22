@@ -76,7 +76,7 @@ export const hostHistoryConfig = (env = process.env) => ({
 	mount: String(env.HOST_CLAUDE_PROJECTS_MOUNT || '').trim().replace(/\/+$/, ''),
 	scanMs: Math.max(1000, Number(env.HOST_HISTORY_SCAN_MS) || 60_000),
 });
-export const MINUTES_MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+export const MINUTES_MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6' };
 export const meetingMinutes = (env = process.env) => ({
 	off: env.MEETING_MINUTES === '0',
 	model: env.MEETING_MINUTES_MODEL || MINUTES_MODELS.sonnet,
@@ -102,7 +102,7 @@ export const meetingGlossary = (env = process.env) => ({
 // per meeting-hour; timeoutMs: the hard limit of one lookup; briefTtlMs: how long a context brief is kept before a background refresh.
 export const meetingInsights = (env = process.env) => ({
 	off: env.MEETING_INSIGHTS === '0' || (isTest(env) && env.MEETING_INSIGHTS !== '1'),
-	model: env.MEETING_INSIGHT_MODEL || 'claude-sonnet-5-5',
+	model: env.MEETING_INSIGHT_MODEL || 'claude-sonnet-5-6',
 	gapMs: Math.max(0, env.MEETING_INSIGHT_GAP_MS === undefined || env.MEETING_INSIGHT_GAP_MS === '' ? 90_000 : Number(env.MEETING_INSIGHT_GAP_MS) || 0),
 	max: Math.max(1, Number(env.MEETING_INSIGHT_MAX) || 15),
 	timeoutMs: Math.max(1000, Number(env.MEETING_INSIGHT_TIMEOUT_MS) || 75_000),

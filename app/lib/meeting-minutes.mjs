@@ -147,10 +147,10 @@ export const titleOf = (md) => (/^# (.+)$/m.exec(md)?.[1] || '').replace(/\s+/g,
 export const minutesModels = (pref, cfg) => ({ live: Object.hasOwn(MINUTES_MODELS, pref) ? MINUTES_MODELS[pref] : cfg.model, final: pref === 'opus' ? MINUTES_MODELS.opus : cfg.finalModel });
 
 /* Turning thinking off differs per model (2026-12-01, found live when Sonnet became the default: every pass got a 400): Haiku 5.5 takes
-   {type: 'disabled'}, Sonnet 5.5 only {type: 'between_tools'}, Opus 5.5 neither (no thinking field; effort 'low' keeps it short). The first
+   {type: 'disabled'}, Sonnet 5.5 only {type: 'between_tools'}, Opus 5.5 and the 5.6 models neither (no thinking field; effort 'low' keeps it short). The first
    try follows the name; a 400 about thinking moves on to the next form, and what worked is remembered per model (this.noThink). */
 export const NO_THINK = ['disabled', 'between_tools', null];
-export const noThinkFirst = (model, seen = new Map()) => seen.get(model) ?? (/sonnet/i.test(model) ? 1 : /opus/i.test(model) ? 2 : 0);
+export const noThinkFirst = (model, seen = new Map()) => seen.get(model) ?? (/sonnet-5-5/i.test(model) ? 1 : /opus|sonnet-5-6/i.test(model) ? 2 : 0);
 
 export class Keeper {
 	/* meeting: the Meeting; records: MeetingRecords; isOn(session): meeting mode on for the chat. client: injectable ({messages:{create}}) for
