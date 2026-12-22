@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { json, body, HttpError } from '../lib/http.mjs';
 import { Memory } from '../lib/memory.mjs';
+import { MemoryHub } from '../lib/machine-memory.mjs';
 import { memoryDreamDir, memoryTrashDays } from '../lib/config.mjs';
 import { execFile } from 'node:child_process';
 
@@ -17,29 +18,33 @@ const unifyRunning = () => new Promise((r) => execFile('systemctl', ['--user', '
 
 const q = (url, k) => url.searchParams.get(k) || '';
 // lib/memory.mjs throws MemError {status, message}: the page shows the message as it is
-const wrap = (fn) => async (c) => { try { return json(c.res, 200, await fn(c)); } catch (e) { if (e?.status && e.status < 500) throw new HttpError(e.status, e.message); throw e; } };
+const wrap = (fn) => async (c) => { try { return json(c.res, 200, await fn(c)); } catch (e) { if (e?.status && (e.status < 500 || e.status === 503)) throw new HttpError(e.status, e.message); throw e; } }; // 503: a machine that stopped answering
 const post = (fn) => wrap(async (c) => { const b = await body(c.req); if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'expected a JSON object'); return fn(b); });
 
 // live: this instance may write the real profiles (the unit's own DATA_DIR, SHARED_PROMPT_LINK, as for Tools & connectors); a test
 // instance writes only stand-in profiles. Chat folders come from the shared, cached session list (no rescan).
-export function memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live, projects, projectName, chat, store, SP, SP_EDIT, projectsFile, memory = null }) {
+// remotes(): the paired machines (lib/remote-machine.mjs RemoteMachines); machineProjects(): their projects (lib/machine-projects.mjs), which
+// name a machine's folders. Each machine's memory joins the list through lib/machine-memory.mjs (issue #39).
+export function memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live, projects, projectName, chat, store, SP, SP_EDIT, projectsFile, memory = null, remotes = () => null, machineProjects = () => null }) {
 	memory ||= new Memory({ accounts: ACCOUNTS, home: HOME, root: PROJECTS, projectName, dataDir: DATA,
 		shared: SP ? { read: () => SP.readShared(), write: (t) => SP.writeShared(t), editable: Boolean(SP_EDIT), busy: unifyRunning } : null, dreamDir: memoryDreamDir(PROJECTS), live, trashDays: memoryTrashDays(),
 		places: () => projects().map((p) => ({ name: p.name, path: p.path })), memlog: chat.memlog, logFile: path.join(DATA, 'memory-log.jsonl'), sharedFile: SP?.SHARED_FILE || '',
 		cwds: async () => { const set = new Set(); for (const s of await chat.sessions()) { const c = store.data.sessions[s.sessionId]?.cwd || s.cwd; if (c) set.add(c); } return [...set]; } });
+	const namesOf = (id) => { const rows = machineProjects()?.list().filter((r) => r.machine === id) || []; return { places: rows.filter((r) => !r.recent).map((r) => ({ name: r.name, path: r.path })), cwds: rows.filter((r) => r.recent).map((r) => r.path) }; };
+	const hub = new MemoryHub({ local: memory, remotes, machines: () => machineProjects()?.machines() || [], namesOf });
 	const never = { ctl: 'never' };
 	return [
-		['GET', '/api/memory', wrap(() => memory.list())],
-		['GET', '/api/memory/folder', wrap(({ url }) => memory.folder(q(url, 'account'), q(url, 'folder')))],
-		['GET', '/api/memory/note', wrap(({ url }) => memory.note(q(url, 'account'), q(url, 'folder'), q(url, 'file')))],
-		['PUT', '/api/memory/note', post((b) => memory.save(b)), never],
-		['POST', '/api/memory/delete', post((b) => memory.remove(b)), never],
-		['POST', '/api/memory/undo', post((b) => memory.undo(b)), never],
-		['POST', '/api/memory/move', post((b) => memory.move(b)), never],
-		['POST', '/api/memory/fix', post((b) => memory.fix(b)), never],
-		['POST', '/api/memory/drop', post((b) => memory.drop(b)), never],
-		['POST', '/api/memory/merge', post((b) => memory.merge(b)), never],
-		['POST', '/api/memory/promote', post((b) => memory.promote(b)), never],
+		['GET', '/api/memory', wrap(() => hub.list())],
+		['GET', '/api/memory/folder', wrap(({ url }) => hub.folder(q(url, 'account'), q(url, 'folder')))],
+		['GET', '/api/memory/note', wrap(({ url }) => hub.note(q(url, 'account'), q(url, 'folder'), q(url, 'file')))],
+		['PUT', '/api/memory/note', post((b) => hub.save(b)), never],
+		['POST', '/api/memory/delete', post((b) => hub.remove(b)), never],
+		['POST', '/api/memory/undo', post((b) => hub.undo(b)), never],
+		['POST', '/api/memory/move', post((b) => hub.move(b)), never],
+		['POST', '/api/memory/fix', post((b) => hub.fix(b)), never],
+		['POST', '/api/memory/drop', post((b) => hub.drop(b)), never],
+		['POST', '/api/memory/merge', post((b) => hub.merge(b)), never],
+		['POST', '/api/memory/promote', post((b) => hub.promote(b)), never],
 		// a project's entry in the projects file (lib/projects-file.mjs, the dispatcher's facts): the page's Project settings
 		['GET', '/api/memory/project', wrap(async ({ url }) => ({ ...(await projectsFile.entry(q(url, 'key'))), accounts: ACCOUNTS.map((a) => a.name) }))],
 		['PUT', '/api/memory/project', post((b) => projectsFile.put(String(b.key || ''), b.change, b.before, { accounts: ACCOUNTS.map((a) => a.name) })), never],
