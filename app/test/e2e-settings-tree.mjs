@@ -33,7 +33,7 @@ for (const kind of ['desktop', 'phone']) {
 		check('desktop: ↓ moves to the next page and shows it', (await shown()) === 'notify' && (await page.evaluate(() => document.activeElement?.dataset.g)) === 'notify');
 		await page.keyboard.press('End'); await sleep(150);
 		check('desktop: End goes to About & updates', (await shown()) === 'about');
-		await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await sleep(150);
+		await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await sleep(150); // past Machines to Look
 		await page.keyboard.press('ArrowRight'); await sleep(100);
 		check('desktop: → goes into the page', await page.evaluate(() => Boolean(document.activeElement?.closest('.sgroup[data-g=look]'))));
 		await page.keyboard.press('Escape'); await sleep(100);
