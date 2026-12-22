@@ -350,5 +350,10 @@ export const unifiedpushConfig = (env = process.env) => ({ hosts: String(env.UNI
 // (it would ask the real claude binary) unless LOGIN_EXPIRY=1; LOGIN_EXPIRY=0 turns it off live. LOGIN_EXPIRY_NOTIFY=0 keeps the checks but sends no push.
 const numOr = (v, d) => { const n = v === undefined || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : d; }; // '' or garbage = the default
 // how much of each paired machine's transcripts build copies for search (lib/remote-search.mjs): MACHINE_SEARCH_MB, default 1024, 0 = none
+// a paired machine's chats in the list (issue #47): its newest MACHINE_LIST_MAX transcripts (default 1000, at least 50); Settings →
+// Machines says when there are more. MACHINE_CACHE_MB: the copies of opened transcripts build keeps per machine (default 512), oldest
+// opened first out
+export const machineListMax = (env = process.env) => Math.max(50, Math.floor(numOr(env.MACHINE_LIST_MAX, 1000)));
+export const machineCacheBytes = (env = process.env) => Math.max(16, numOr(env.MACHINE_CACHE_MB, 512)) * (1 << 20);
 export const machineSearchBytes = (env = process.env) => { const n = numOr(env.MACHINE_SEARCH_MB, 1024); return (n >= 0 ? n : 1024) * (1 << 20); };
 export const loginExpiryConfig = (env = process.env) => ({ on: env.LOGIN_EXPIRY ? env.LOGIN_EXPIRY !== '0' : !isTest(env) && !env.NODE_TEST_CONTEXT, firstMs: Math.max(0, numOr(env.LOGIN_EXPIRY_FIRST_MS, 60_000)), everyMs: Math.max(1000, numOr(env.LOGIN_EXPIRY_EVERY_MS, 6 * 3600_000)) });
