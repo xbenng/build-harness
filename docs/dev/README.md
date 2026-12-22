@@ -8,6 +8,11 @@ For people changing build's code. Start with [CONTRIBUTING.md](../../CONTRIBUTIN
 | [setup-and-testing.md](setup-and-testing.md) | Clone, install, run a throwaway instance, build the Docker images; unit, end-to-end, browser and perf checks |
 | [rules.md](rules.md) | The rules every change keeps (server, page, tests, performance, design, privacy) and what reviewers look for |
 
+**Notes that are not here.** Comments in the code often name `docs/features/…` or `docs/research/…`. Those are the
+maintainer's working notes in the private upstream tree ([CONTRIBUTING.md](../../CONTRIBUTING.md)) and are not exported, so
+don't look for them. The code and its comments are the reference. For how the parts fit, read [architecture.md](architecture.md).
+For a feature that needs more than that, ask on an issue.
+
 The quick version:
 
 ```bash
