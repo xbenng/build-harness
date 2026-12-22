@@ -123,11 +123,11 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 		const hint = h('div', { class: 'sub mt-2' });
 		const ok = () => NAME.test(inp.value.trim());
 		inp.addEventListener('input', () => { go.disabled = !ok(); hint.textContent = inp.value.trim() && !ok() ? 'Letters, digits, spaces and . _ ( ) - only, up to 64.' : ''; });
-		const as = h('select', { class: 'field mb-2', 'aria-label': 'Pair as' }, h('option', { value: '' }, 'A new machine'), ...st.machines.map((m) => h('option', { value: m.id }, `${m.name} again (after reinstalling build-agent there)`)));
+		const as = h('select', { class: 'field mb-2', 'aria-label': 'Pair as' }, h('option', { value: '' }, 'A new machine'), ...st.machines.map((m) => h('option', { value: m.id }, `${m.name} again (reinstalled)`)));
 		const asNote = h('div', { class: 'sub mb-3' });
 		as.addEventListener('change', () => {
 			const m = st.machines.find((x) => x.id === as.value);
-			asNote.textContent = m ? `It keeps “${m.name}”’s id, so its chats, jobs and projects stay with it. It gets a new key: the agent installed there before stops working.${m.online ? ` “${m.name}” is online now; pairing again disconnects it.` : ''}` : '';
+			asNote.textContent = m ? `For a reinstall of build-agent there: it keeps the id of “${m.name}”, so its chats, jobs and projects stay with it. It gets a new key: the agent installed there before stops working.${m.online ? ` “${m.name}” is online now; pairing again disconnects it.` : ''}` : '';
 			if (m) inp.value = m.name; inp.dispatchEvent(new Event('input'));
 		});
 		const next = async () => {

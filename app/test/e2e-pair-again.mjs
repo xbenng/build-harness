@@ -14,10 +14,10 @@ for (const kind of ['desktop', 'phone']) {
 	await page.evaluate(() => document.getElementById('open-settings').click());
 	const add = page.getByRole('button', { name: 'Add a machine' }); await add.waitFor(); await add.click();
 	const as = page.getByLabel('Pair as'); await as.waitFor();
-	check(`${kind}: Pair as offers a new machine or the paired one again`, (await as.locator('option').allTextContents()).join('|') === 'A new machine|Lab PC again (after reinstalling build-agent there)');
+	check(`${kind}: Pair as offers a new machine or the paired one again`, (await as.locator('option').allTextContents()).join('|') === 'A new machine|Lab PC again (reinstalled)');
 	await as.selectOption('lab-pc-1a2b3c');
 	const sheet = await page.locator('#mach-pair-sheet').innerText();
-	check(`${kind}: it says the chats stay and the old install stops`, /keeps “Lab PC”’s id, so its chats, jobs and projects stay with it/.test(sheet) && /stops working/.test(sheet) && /online now; pairing again disconnects it/.test(sheet), sheet);
+	check(`${kind}: it says the chats stay and the old install stops`, /keeps the id of “Lab PC”, so its chats, jobs and projects stay with it/.test(sheet) && /stops working/.test(sheet) && /online now; pairing again disconnects it/.test(sheet), sheet);
 	check(`${kind}: its name is filled in`, await page.getByLabel('Name for the new machine').inputValue() === 'Lab PC');
 	await page.screenshot({ path: path.join(SHOTS, `pair-again-${kind}.jpg`), type: 'jpeg', quality: 75 });
 	await page.getByRole('button', { name: 'Get the install command' }).click(); await page.getByText('Pair “Lab PC” again').waitFor();
