@@ -110,13 +110,13 @@ try {
 		// #52 (groups since Ben's 2026-12-02 design review P2-1): eight pages in order, Danger last. Desktop: a tree on the left, Chats open on
 		// first use, one page at a time, the last page remembered. Phone: the page titles are the list, a tapped one opens alone with Back.
 		const gnames = await page.locator('#app-settings .sgroup > summary .sgt').allTextContents();
-		check(`${run}: the pages come in order`, JSON.stringify(gnames) === JSON.stringify(['Chats', 'Look', 'Voice & meetings', 'Notifications & security', 'Accounts & usage', 'Prompts', 'This device', 'Danger']), JSON.stringify(gnames));
+		check(`${run}: the pages come in order`, JSON.stringify(gnames) === JSON.stringify(['Chats', 'Machines', 'Look', 'Voice & meetings', 'Notifications', 'Security & sharing', 'Claude accounts', 'Tools & prompts', 'This device', 'About & updates']), JSON.stringify(gnames));
 		const opens = () => page.locator('#app-settings .sgroup').evaluateAll((l) => JSON.stringify(l.map((g) => g.open)));
 		const shown = () => page.locator('#app-settings .sgroup').evaluateAll((l) => l.filter((g) => g.getClientRects().length).map((g) => g.dataset.g).join());
-		const first = kind === 'desktop' ? [true, false, false, false, false, false, false, false] : [false, false, false, false, false, false, false, false];
+		const first = Array.from({ length: 10 }, (_, i) => kind === 'desktop' && i === 0);
 		check(`${run}: ${kind === 'desktop' ? 'Chats is the open page' : 'the sheet opens at the list of pages'}`, (await opens()) === JSON.stringify(first), await opens());
 		check(`${run}: no Safety or Sleep heading; the permission line sits under Chats`, (await page.locator('#app-settings h3', { hasText: /^(Safety|Sleep)$/ }).count()) === 0 && /Chats run without permission prompts\./.test(await page.locator('.sgroup[data-g=chats]').textContent()) && !/danger list/i.test(await page.locator('#app-settings').textContent()));
-		check(`${run}: Danger is last and holds Restart`, (await page.locator('.sgroup').last().getAttribute('data-g')) === 'danger' && (await page.locator('.sgroup[data-g=danger] #restart-now').count()) === 1);
+		check(`${run}: About & updates is last and holds Restart`, (await page.locator('.sgroup').last().getAttribute('data-g')) === 'about' && (await page.locator('.sgroup[data-g=about] #restart-now').count()) === 1);
 		if (kind === 'desktop') {
 			check('desktop: the tree lists every page and marks Chats', (await page.locator('#app-settings .stree .stn').count()) === 8 && (await page.locator('.stn[aria-current=page]').textContent()) === 'Chats' && (await shown()) === 'chats');
 			await page.locator('.stn', { hasText: 'Voice & meetings' }).click(); await sleep(100);
