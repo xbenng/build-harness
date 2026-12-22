@@ -62,7 +62,7 @@ for (const kind of ['desktop', 'phone']) {
 	await page.locator('#settings-filter').press('Escape'); await sleep(150);
 	check(`${kind}: Esc clears the filter and brings the page back`, (await page.locator('#settings-filter').inputValue()) === '' && (await opens()) === (kind === 'desktop' ? 'look' : ''), await opens());
 	await page.locator('#settings-filter').fill('text size'); await sleep(100);
-	if (kind === 'desktop') { await page.locator('.stn', { hasText: 'Prompts' }).click(); await sleep(150); check('desktop: picking a page while filtering clears the filter', (await page.locator('#settings-filter').inputValue()) === '' && (await shown()) === 'prompts'); }
+	if (kind === 'desktop') { await page.locator('.stn[data-g=look]').click(); await sleep(150); check('desktop: picking a page while filtering clears the filter and shows that page whole', (await page.locator('#settings-filter').inputValue()) === '' && (await shown()) === 'look' && (await page.locator('.sgroup[data-g=look] .sset:visible').count()) > 1); }
 	check(`${kind}: no page errors`, !errs.length, errs.join('; ')); await page.close();
 }
 await browser.close(); summary();
