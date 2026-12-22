@@ -561,13 +561,13 @@ async function appSettingsSheet(o) {
 		h('button', { class: 'pill-btn', id: 'prompts-edit', type: 'button', onclick: promptsSheet }, 'Edit'))),
 	(e) => { if (e.message !== 'Locked') promptsSum.replaceChildren(h('div', { class: 'sub' }, `Could not read them (${e.message}).`)); });
 
-	/* Grouped and filterable (Ben, 2026-12-02 design review P2-1): the groups, sections and filter box come from js/settings-groups.js;
+	/* Pages in a tree, filterable (#52; groups since Ben's 2026-12-02 design review P2-1): pages, tree and filter box come from js/settings-groups.js;
 	   below, only which section goes in which group. Every control keeps its id and behaviour; only where it sits changed. */
-	const { root, sec, group, none, fq, applyFilter } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; } });
+	const { root, sec, group, none, fq, applyFilter, layout } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; }, fresh: o?.again !== true });
 	// Phones and other devices (remote access, js/devices.js): the module loads only when the server has a remote port or paired devices; else the section goes
 	const devSec = sec('devices', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/devices').then((st) => (st.remote || st.devices.length ? dvMod().then((m) => devSec.replaceChildren(m.devicesBox(st, again))) : devSec.remove())).catch((e) => { if (e.message !== 'Locked') devSec.remove(); });
 	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => (st.enabled || st.machines.length ? mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again))) : machSec.remove())).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // only where MESH_RELAY is set (docs/dev/remote-machines.md)
-	root.append(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
+	layout(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
 		group('chats', 'Chats', true,
 			sec('model', newModel), sec('new-mode', newModePref), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), machSec, sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),
 			sec('chat-info', h('div', { class: 'sub' }, `A chat goes to sleep ${me.sleepAfterMin ?? 30} minutes after its last turn, never while something is running in the background. The next message wakes it in about two seconds.`),

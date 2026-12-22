@@ -17,7 +17,7 @@ const browser = await chromium.launch({ ...(existsSync(exe) ? { executablePath: 
 const spy = () => { window.__prev = []; let v; Object.defineProperty(window, 'ActivityCues', { configurable: true, get: () => v, set: (x) => { const p = x.preview; x.preview = (...a) => { window.__prev.push(a[1]); return p(...a); }; v = x; } }); };
 const openSheet = async (page) => {
 	await page.evaluate(() => document.getElementById('open-settings').click());
-	await page.waitForSelector('#app-settings h3'); await openAllSettings(page); await page.waitForSelector(`${SEC} .sub`); // the block is loaded on demand (js/cue-settings.js)
+	await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page); await page.waitForSelector(`${SEC} .sub`); // the block is loaded on demand (js/cue-settings.js)
 };
 const drag = (page, v) => page.$eval(`${SEC} input[type=range]`, (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
 try {
@@ -58,7 +58,7 @@ try {
 	await ctx2.addInitScript(spy);
 	const app = await ctx2.newPage();
 	await app.goto(BASE + '/#/'); await app.waitForSelector('#open-settings', { state: 'attached' }); await app.waitForTimeout(800);
-	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings h3'); await openAllSettings(app); await app.waitForSelector(`${SEC} .sub`);
+	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(app); await app.waitForSelector(`${SEC} .sub`);
 	check('old app build (no cueVolume in its state): a note, no slider', (await app.locator(`${SEC} input[type=range]`).count()) === 0 && (await app.locator(SEC, { hasText: 'cannot take it from here yet' }).count()) === 1);
 	await app.evaluate(() => { window.buildNative.state({ cueVolume: 40, sounds: true }); document.querySelector('.sheet-close, #sheet .close')?.click(); });
 	await openSheet(app);

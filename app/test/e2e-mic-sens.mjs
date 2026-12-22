@@ -22,7 +22,7 @@ try {
 	check('voice page: Normal by default', (await voice.$eval('#sens', (e) => e.value)) === 'normal');
 	await page.goto(BASE + '/#/'); await page.waitForSelector('#open-settings', { state: 'attached' }); await page.waitForTimeout(800);
 	await page.evaluate(() => document.getElementById('open-settings').click());
-	await page.waitForSelector('#app-settings h3'); await openAllSettings(page);
+	await page.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(page);
 	await page.waitForSelector(LIST);
 	const opt = page.locator(`${LIST} .optc`);
 	check('settings: five steps, Normal on', (await opt.count()) === 5 && (await opt.nth(2).getAttribute('aria-checked')) === 'true');
@@ -40,10 +40,10 @@ try {
 	await ctx2.addInitScript(() => { window.__sent = []; window.webkit = { messageHandlers: { build: { postMessage: (m) => window.__sent.push(m) } } }; });
 	const app = await ctx2.newPage();
 	await app.goto(BASE + '/#/'); await app.waitForSelector('#open-settings', { state: 'attached' }); await app.waitForTimeout(800);
-	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings h3');
+	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings .sgroup', { state: 'attached' });
 	check('old app build (no threshold in its state): a note, no list', (await app.locator(LIST).count()) === 0 && (await app.locator('#app-settings', { hasText: 'cannot take it from here yet' }).count()) === 1);
 	await app.evaluate(() => { window.buildNative.state({ threshold: 0.8 }); document.querySelector('.sheet-close, #sheet .close')?.click(); });
-	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings h3'); await openAllSettings(app); await app.waitForSelector(LIST);
+	await app.evaluate(() => document.getElementById('open-settings').click()); await app.waitForSelector('#app-settings .sgroup', { state: 'attached' }); await openAllSettings(app); await app.waitForSelector(LIST);
 	const o2 = app.locator(`${LIST} .optc`);
 	check('app: nearest step to 0.8 is Sensitive', (await o2.nth(1).getAttribute('aria-checked')) === 'true');
 	check('app: heading says this iPhone app', await app.locator('#app-settings h3', { hasText: 'this iPhone app' }).count() === 1);
