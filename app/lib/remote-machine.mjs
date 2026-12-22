@@ -221,16 +221,26 @@ export class TranscriptCache {
 		for (const f of await fsp.readdir(dir).catch(() => [])) if (f.endsWith('.jsonl')) out.set(f, await fsp.stat(path.join(dir, f)).then((s) => s.size, () => 0));
 		return out;
 	}
+	// bytes onto a transcript there, in pieces of at most PIECE ending at a line's end where one fits (a frame is 16 MiB at most: a
+	// long chat's fork is more; issue #64), so a piece that fails leaves whole lines. create: the first piece makes the file
+	async send(rel, buf, create) {
+		for (let at = 0, first = create; at < buf.length || first; first = false) {
+			let end = Math.min(buf.length, at + PIECE);
+			if (end < buf.length) { const nl = buf.lastIndexOf(10, end - 1); if (nl >= at) end = nl + 1; }
+			await this.call(first ? 'session.create' : 'session.append', { rel, data: buf.subarray(at, end).toString('base64') }, { timeoutMs: 120_000 });
+			at = end;
+		}
+	}
 	// sends what changed in `dir` since `before` to the machine: new transcripts (a fork) whole, grown ones (a rename) by their new bytes
 	async push(dir, before) {
 		const folder = path.basename(dir);
 		for (const [f, size] of await this.sizes(dir)) {
 			const was = before.get(f), rel = `${folder}/${f}`;
-			if (was == null) await this.call('session.create', { rel, data: (await fsp.readFile(path.join(dir, f))).toString('base64') });
+			if (was == null) await this.send(rel, await fsp.readFile(path.join(dir, f)), true);
 			else if (size > was) {
 				const fh = await fsp.open(path.join(dir, f), 'r'), buf = Buffer.alloc(size - was);
 				try { await fh.read(buf, 0, buf.length, was); } finally { await fh.close(); }
-				await this.call('session.append', { rel, data: buf.toString('base64') });
+				await this.send(rel, buf, false);
 			}
 		}
 	}
@@ -238,10 +248,11 @@ export class TranscriptCache {
 
 /* ---------- the machine ---------- */
 const SLOW_MS = 8000;
+const LINK_LOST = new Set(['EMESHCLOSED', 'ETIMEDOUT']); // lib/mesh/mux.mjs: the channel closed, or a call got no answer in time
 export class RemoteMachine {
 	constructor({ id, machines, cacheRoot, inAccount, profileOf = async () => null }) {
 		this.id = id; this.remote = true; this.slowMs = SLOW_MS; this.machines = machines; this.inAccount = inAccount;
-		this.cache = new TranscriptCache((m, p) => this.call(m, p), path.join(cacheRoot, id)); this.copies = new SearchCopies(this.cache); // full copies for search (lib/remote-search.mjs)
+		this.cache = new TranscriptCache((m, p, o) => this.call(m, p, o), path.join(cacheRoot, id)); this.copies = new SearchCopies(this.cache); // full copies for search (lib/remote-search.mjs)
 		this.info = null; // the agent's answer to `info` (its node, build-mcp.mjs and control port), refreshed by checkCwd before every start
 		this.listRoot = path.join(cacheRoot, id, 'list'); this.lastRows = null;
 		this.keptRows = new Kept(path.join(cacheRoot, id, 'rows.json')); // the last list, for after a restart while the machine is offline (lib/machine-kept.mjs)
@@ -288,7 +299,9 @@ export class RemoteMachine {
 	// no answer after SLOW_MS: the machine is checked (Machines.suspect), so one that is connected but deaf does not stay "online"
 	async call(method, params, opts) {
 		const t = setTimeout(() => void this.machines.suspect?.(this.id), this.slowMs); t.unref?.();
-		try { return await (await this.mux()).call(method, params, opts); } finally { clearTimeout(t); }
+		try { return await (await this.mux()).call(method, params, opts); }
+		catch (e) { throw LINK_LOST.has(e?.code) && !e.status ? fail(503, `${this.label} stopped answering (${e.message}). Try again once it is back.`, e.code) : e; } // a link lost mid-call: not a server bug
+		finally { clearTimeout(t); }
 	}
 	// a new channel to the machine: any claude process left there that this server no longer has (it restarted) is stopped, so a chat
 	// woken again never has two processes writing its transcript
