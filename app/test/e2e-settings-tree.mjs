@@ -7,7 +7,7 @@ import { launch, ctx, check, summary } from './lib/browser.mjs';
 const [BASE] = process.argv.slice(2), SHOTS = process.env.SHOTS || os.tmpdir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGES = ['Chats', 'Machines', 'Look', 'Voice & meetings', 'Notifications', 'Security & sharing', 'Claude accounts', 'Tools & prompts', 'This device', 'About & updates'];
-const SHOWN = PAGES.filter((p) => p !== 'Machines'); // no relay on the test server: the Machines page has no section and leaves the tree
+const SHOWN = PAGES; // no relay on the test server: the Machines page still has VS Code on this server (issue #49)
 const LIST = SHOWN.filter((p) => p !== 'This device'); // on a phone This device has nothing (its settings are for a desktop) and leaves the list too
 const browser = await launch();
 for (const kind of ['desktop', 'phone']) {

@@ -18,4 +18,6 @@ export const accountHint = (p, has = () => true) => ACCOUNT_HINTS.find(([a, re])
 // handed over once at boot by server.mjs), else "dev". The commit of a release is never shown: it stays private.
 let deployedCommit = '';
 export const setDeployedCommit = (c) => { deployedCommit = String(c || '').slice(0, 8); };
-export const siteInfo = () => ({ origin: PUBLIC_ORIGIN, userName: USER_NAME, hostLabel: HOST_LABEL, hostmon: HOSTMON_URL || null, vscodeTunnel: VSCODE_TUNNEL || null, version: BUILD_VERSION || deployedCommit || 'dev', channel: UPDATE_CHANNEL || null });
+// the tunnel this server runs, found by itself when VSCODE_TUNNEL is not set (lib/machine-code.mjs `local`, issue #49)
+let foundTunnel = null; export const setFoundTunnel = (n) => { foundTunnel = typeof n === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/.test(n) ? n : null; };
+export const siteInfo = () => ({ origin: PUBLIC_ORIGIN, userName: USER_NAME, hostLabel: HOST_LABEL, hostmon: HOSTMON_URL || null, vscodeTunnel: VSCODE_TUNNEL || foundTunnel || null, version: BUILD_VERSION || deployedCommit || 'dev', channel: UPDATE_CHANNEL || null });

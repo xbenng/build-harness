@@ -9,13 +9,22 @@ export const USES = ['auto', 'tunnel', 'ssh', 'off'];
 const TUNNEL = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/, SSH = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/;
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
 const FRESH = 60_000;
+// build's own computer as a "machine" with id `local` (issue #49): the same VS Code calls, answered here by agent/code.mjs
+const HERE = { label: 'this server', platform: process.platform, online: true, local: true,
+	async call(method, params) {
+		const C = await import('../../agent/code.mjs'), f = { 'code.status': C.status, 'code.tunnel': C.tunnel, 'code.login': C.login, 'code.install': C.install }[method];
+		if (!f) throw Object.assign(new Error(`no method ${method}`), { code: 'ENOMETHOD' });
+		return f(params || {});
+	} };
+let onLocalName = () => {}; // site.mjs: the page's tunnel name when VSCODE_TUNNEL is not set
+export const watchLocalName = (fn) => { onLocalName = fn; HERE.call('code.status').then((s) => onLocalName(s?.name || null), () => {}); }; // and look once now
 
 export class MachineCode {
 	constructor({ dir, remotes, now = Date.now }) {
 		this.file = path.join(dir, 'code.json'); this.remotes = remotes; this.now = now; this.seen = new Map(); this.writing = Promise.resolve();
 		const d = readJson(this.file, {}); this.d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
 	}
-	machine(id) { const m = this.remotes()?.get(id); if (!m) throw Object.assign(new Error('no such machine'), { status: 404 }); return m; }
+	machine(id) { if (id === 'local') return HERE; const m = this.remotes()?.get(id); if (!m) throw Object.assign(new Error('no such machine'), { status: 404 }); return m; }
 	set(id, { use = 'auto', ssh = '', tunnel = '' } = {}) {
 		this.machine(id); ssh = String(ssh || '').trim(); tunnel = String(tunnel || '').trim();
 		if (!USES.includes(use)) throw bad(`use: ${USES.join(', ')}`);
@@ -30,12 +39,12 @@ export class MachineCode {
 	async found(id, fresh = false) {
 		const m = this.machine(id), was = this.seen.get(id);
 		if (!m.online || (was && !fresh && this.now() - was.at < FRESH)) return was?.s || null;
-		try { const s = await m.call('code.status', {}, { timeoutMs: 45_000 }); this.seen.set(id, { at: this.now(), s }); return s; }
+		try { const s = await m.call('code.status', {}, { timeoutMs: 45_000 }); this.seen.set(id, { at: this.now(), s }); if (id === 'local') onLocalName(s?.name || null); return s; }
 		catch (e) { return e.code === 'ENOMETHOD' || /^no method /.test(e.message) ? { old: true } : was?.s || null; }
 	}
 	async view(id, { fresh = false } = {}) {
 		const m = this.machine(id), set = { use: 'auto', ssh: '', tunnel: '', ...this.d[id] }, found = set.use === 'off' && !fresh ? null : await this.found(id, fresh);
-		return { id, name: m.label, platform: m.platform, online: m.online, ...set, found, target: target(set, found) };
+		return { id, name: m.label, platform: m.platform, online: m.online, ...(m.local ? { local: true } : {}), ...set, found, target: target(set, found) };
 	}
 	ask(id, method, params, timeoutMs) {
 		const m = this.machine(id); if (!m.online) throw Object.assign(new Error(`${m.label} is offline.`), { status: 409 });
@@ -45,7 +54,7 @@ export class MachineCode {
 	login(id, action, provider) { return this.ask(id, 'code.login', { action, ...(provider ? { provider } : {}) }, 60_000); }
 	async act(id, action, name = '') {
 		const s = action === 'install' ? await this.ask(id, 'code.install', {}, 200_000) : await this.ask(id, 'code.tunnel', { action, ...(name ? { name } : {}) }, 150_000);
-		this.seen.set(id, { at: this.now(), s }); return this.view(id);
+		this.seen.set(id, { at: this.now(), s }); if (id === 'local') onLocalName(s?.name || null); return this.view(id);
 	}
 }
 // where a click goes: { kind: 'tunnel'|'ssh', host, state? } or null. Automatic: the machine's tunnel when it has one, else its ssh host

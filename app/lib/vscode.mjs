@@ -63,6 +63,10 @@ export class Vscode {
 		try { return JSON.parse(r.out)?.tunnel?.tunnel || 'unknown'; } catch { return 'unknown'; }
 	}
 	async ensureTunnel() {
+		// no such systemd unit (macOS, a container, a unit by another name, no tunnel yet): VS Code's own tunnel commands, as for a
+		// paired machine (agent/code.mjs, issue #49); Settings → Machines → VS Code on this server sets one up
+		const unit = await run(this.systemctl, ['--user', 'show', '-p', 'LoadState', '--value', this.tunnelUnit], { timeout: 5000 });
+		if (unit.out.trim() !== 'loaded') return this.codeTunnel();
 		if (!existsSync(this.tunnelCli)) return { tunnel: 'unknown', started: false };
 		let started = false;
 		const act = await run(this.systemctl, ['--user', 'is-active', this.tunnelUnit], { timeout: 5000 });
@@ -77,6 +81,16 @@ export class Vscode {
 			if (st === 'Connected' || Date.now() > until) return { tunnel: st, started };
 			await sleep(this.poll);
 		}
+	}
+	async codeTunnel() {
+		const C = this.code || (this.code = await import('../../agent/code.mjs'));
+		const SET_UP = 'Settings → Machines → VS Code on this server';
+		let s = await C.status().catch(() => null);
+		if (!s?.cli) return { tunnel: 'unknown', started: false, why: `VS Code is not installed on this server (${SET_UP})` };
+		if (!s.configured) return { tunnel: 'down', started: false, why: `no tunnel is set up on this server yet (${SET_UP})` };
+		if (s.state === 'connected') return { tunnel: 'Connected', started: false };
+		try { s = await C.tunnel({ action: 'start' }); } catch (e) { return { tunnel: 'down', started: false, why: e.message }; }
+		return { tunnel: s.state === 'connected' ? 'Connected' : s.state, started: true };
 	}
 	/* One click from the page.
 	   {real, line, win}: open in window `win` if it is still connected (the page's own), else report what is there:
