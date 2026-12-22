@@ -415,9 +415,13 @@ export class RemoteMachine {
 	forgetAccount() { this.authGen++; this.auth = null; }
 	// before a chat starts here: its profile becomes this machine's account's, or, for an account none of build's profiles uses, it is
 	// tracked on its own (view.payKey "account:<email>": no spare logins, its own limits; lib/failover.mjs machineLimit)
+	// A chat moved to another profile says so in the chat, once, when it happens (issue #41: it used to move without a word).
 	async bindAccount(view) {
 		const a = await this.whoami().catch(() => null);
-		if (this.profile) { view.account = this.profile; view.payKey = null; }
+		if (this.profile) {
+			const was = view.account; view.account = this.profile; view.payKey = null;
+			if (was && was !== this.profile) view.emit?.({ t: 'note', text: `This chat runs under the “${this.profile}” profile, not “${was}”: ${this.label} is signed in to Claude as ${a?.email || 'the account'} “${this.profile}” uses, and a machine has one Claude login. Its usage limits and spare logins are “${this.profile}”’s.` });
+		}
 		else view.payKey = a?.email ? `account:${a.email.toLowerCase()}` : `machine:${this.id}`;
 	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
