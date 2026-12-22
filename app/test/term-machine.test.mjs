@@ -24,10 +24,15 @@ test('a picked machine: its home folder, or a full path there; the terminal reme
 	await w.post({ machine: 'local', cwd: '/srv' }); assert.equal(w.made[2].command, null, 'this computer: a shell here'); assert.ok(!w.made[2].machine);
 });
 
-test('an unknown, offline or Windows machine is refused; no shell opens here instead', async () => {
+test('an unknown or offline machine is refused; no shell opens here instead', async () => {
 	const w = world([machine('off-1', { online: false }), machine('win-1', { platform: 'win32-x64' })]);
 	await assert.rejects(w.post({ machine: 'nope' }), (e) => e.status === 404);
 	await assert.rejects(w.post({ machine: 'off-1' }), (e) => e.status === 409 && /offline/.test(e.message));
-	await assert.rejects(w.post({ machine: 'win-1' }), (e) => e.status === 409 && /Windows/.test(e.message));
 	assert.equal(w.made.length, 0);
+});
+
+test('a Windows machine opens there (agent/conpty.cs): a drive path is kept, anything else is its home', async () => {
+	const w = world([machine('win-1', { platform: 'win32-x64' })]);
+	await w.post({ machine: 'win-1', cwd: 'C:\\Users\\me\\src' }); assert.deepEqual(w.made[0].command, ['pane', 'win-1', 'C:\\Users\\me\\src', 100]);
+	await w.post({ machine: 'win-1', cwd: 'src' }); assert.equal(w.made[1].command[2], '~');
 });

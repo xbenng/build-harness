@@ -304,7 +304,7 @@ export function serve(mux, { dir, bin, claudeDir = claudeConfigDir(), log = () =
 	});
 	mux.onStream('claude', (stream, header) => { procs.start(stream, header).catch((e) => { log(`claude stream: ${e.message}`); stream.reset(e.message); }); });
 	mux.onStream('claude.resume', (stream, header) => procs.resume(stream, header));
-	mux.onStream('pty', (stream, header) => servePty(stream, header, { log }));
+	mux.onStream('pty', (stream, header) => servePty(stream, header, { log, dir }));
 	mux.handle('claude.keep', ({ keys }) => procs.keep(keys));
 	const tools = machineTools(dir);
 	for (const m of ['view', 'set', 'note', 'list']) mux.handle(`tools.${m}`, (p) => tools[m](p || {}));

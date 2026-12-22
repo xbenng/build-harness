@@ -6,6 +6,8 @@ agent/claude-proc.mjs
 agent/handlers.mjs
 agent/desktop.mjs
 agent/pty.mjs
+agent/conpty.mjs
+agent/conpty.cs
 agent/code.mjs
 agent/tools.mjs
 agent/install.sh

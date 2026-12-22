@@ -186,10 +186,10 @@ for (const b of document.querySelectorAll('#keys button')) {
 /* ---------- header buttons, messages from the app ---------- */
 // another one like this tab: its folder here, or a shell on the same paired machine (⌃⇧`)
 function newTab() { const t = T.list.find((x) => x.name === T.cur); return create(t?.machine ? { machine: t.machine } : { cwd: t?.cwd }); }
-/* + with paired machines: a menu of where the new terminal opens (this computer, each machine; offline and Windows ones say why not).
+/* + with paired machines: a menu of where the new terminal opens (this computer, each machine; offline ones say why not).
    Without any, + opens one here at once. */
 async function machines() { try { return (await api('GET', '/api/machines')).machines || []; } catch { return []; } }
-const whyNot = (m) => (!m.online ? 'offline' : /^win/.test(m.platform || '') ? 'Windows: no terminal yet' : '');
+const whyNot = (m) => (!m.online ? 'offline' : '');
 function choices(list, done) {
 	const row = (name, small, run) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = name; if (small) { const s = document.createElement('small'); s.textContent = small; b.append(s); } if (run) b.onclick = () => { done(); run(); }; else b.disabled = true; return b; };
 	const t = T.list.find((x) => x.name === T.cur);
