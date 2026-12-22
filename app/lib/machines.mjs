@@ -96,18 +96,22 @@ export class Machines extends EventEmitter {
 	/* ---------- pairing ---------- */
 	// A one-time pairing key for one machine. The person runs the returned command on that machine; the rest is automatic.
 	// name: what build calls it (optional; else the agent's own --name or its host name).
-	async startPairing({ ttlMs = PAIRING_MS, name = '' } = {}) {
+	// replace: the id of a machine already paired, chosen in the page (issue #38): the agent that pairs with this key takes that id over
+	// (a reinstall), with a new key, so its chats, jobs and projects stay with it; the old key stops working at once.
+	async startPairing({ ttlMs = PAIRING_MS, name = '', replace = '' } = {}) {
 		if (!this.enabled) throw fail(409, 'remote machines are off (set MESH_RELAY)');
-		name = String(name || '').trim();
+		name = String(name || '').trim(); replace = String(replace || '');
+		if (replace && !this.machines.has(replace)) throw fail(404, 'no such machine to pair again');
+		if (replace && !name) name = this.machines.get(replace).name;
 		if (name && !MACHINE_NAME.test(name)) throw fail(400, 'a machine name is up to 64 letters, digits, spaces and . _ ( ) -');
 		const p = newPairing(this.identity);
 		const until = this.now() + ttlMs;
-		this.pairings.set(p.tag, { token: p.token, until, name });
+		this.pairings.set(p.tag, { token: p.token, until, name, replace });
 		for (const [tag, x] of this.pairings) if (x.until < this.now()) this.pairings.delete(tag);
 		await this._call({ t: 'expect', tag: p.tag, ttlMs });
 		const dl = await this.download().catch(() => null); // the install commands fetch it through the relay and check this SHA-256
 		const commands = pairCommands({ relay: this.relay, key: p.key, name, tag: p.tag, sha: dl?.sha || '' });
-		return { key: p.key, tag: p.tag, name, expires: new Date(until).toISOString(), command: commands.pair, commands };
+		return { key: p.key, tag: p.tag, name, ...(replace ? { replace } : {}), expires: new Date(until).toISOString(), command: commands.pair, commands };
 	}
 	cancelPairing(tag) { this.pairings.delete(tag); }
 
@@ -120,14 +124,15 @@ export class Machines extends EventEmitter {
 		let key;
 		try { key = publicKeyOf(req.key); } catch { return refuse('bad machine key'); }
 		const name = p.name || String(req.name || '').trim().slice(0, 64) || 'machine'; // the name chosen in build wins
-		let id;
-		do id = `${slug(name)}-${crypto.randomBytes(3).toString('hex')}`; while (this.machines.has(id) || this.revoked.has(id));
+		let id = p.replace && this.machines.has(p.replace) ? p.replace : null; // paired again as that machine: its id, a new key
+		if (id) { this.online.delete(id); const l = this.links.get(id); this.links.delete(id); l?.then((mx) => mx.close('paired again with a new key'), () => {}); }
+		else do id = `${slug(name)}-${crypto.randomBytes(3).toString('hex')}`; while (this.machines.has(id) || this.revoked.has(id));
 		const m = { id, name, platform: String(req.platform || ''), key: key.der.toString('base64'), paired: new Date(this.now()).toISOString() };
 		const cert = issueCert(this.identity, { machine: id, name, platform: m.platform, key: key.der });
 		this.machines.set(id, m);
 		await this._save();
 		this._send({ t: 'approve', pair, cert });
-		this.emit('paired', { id, name, platform: m.platform });
+		this.emit('paired', { id, name, platform: m.platform, again: p.replace === id });
 	}
 
 	// Forgets a machine: its certificate is refused here at once, and the relay is told to refuse it too (now, or when it is back).

@@ -16,7 +16,7 @@ export function machinesRoutes({ machines, remotes = () => null, projects = () =
 		}],
 		['POST', '/api/machines/pair', async ({ req, res }) => {
 			const b = await body(req);
-			try { return json(res, 201, await on().startPairing({ name: typeof b.name === 'string' ? b.name.slice(0, 200) : '' })); } catch (e) { throw asHttp(e); }
+			try { return json(res, 201, await on().startPairing({ name: typeof b.name === 'string' ? b.name.slice(0, 200) : '', replace: typeof b.replace === 'string' ? b.replace.slice(0, 100) : '' })); } catch (e) { throw asHttp(e); }
 		}, { ctl: 'never' }],
 		// folders on a machine completing a typed path, for New chat's folder box (lib/machine-projects.mjs complete())
 		['GET', '/api/machines/:id/folders', async ({ res, params, url }) => {
