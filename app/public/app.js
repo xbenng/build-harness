@@ -322,7 +322,7 @@ function route(replace) { if (QP.PANEL && QP.mod?.guard()) return; routeTo(); no
 function routeTo() {
 	// a home-screen quick action of the iPhone app (Ben, 2026-11-25: long-press the icon → New chat / Quick thought; buildapp://new-chat
 	// and buildapp://quick-thought arrive as these routes): the dialog the page's own button opens, over whatever was open before
-	const qa = { '#/new-chat': () => projectSheet(), '#/quick-thought': () => thoughtSheet(null), '#/settings': () => settingsSheet() }[location.hash] || LX.hashAction(location.hash); // #/signin/<profile>: the sign-in push (js/signin.js)
+	const qa = { '#/new-chat': () => projectSheet(), '#/quick-thought': () => thoughtSheet(null), '#/settings': () => settingsSheet() }[location.hash] || LX.hashAction(location.hash) || pageLink(location.hash); // #/signin/<profile>: the sign-in push (js/signin.js); #/settings/<page>: a page of App Settings (js/settings.js)
 	if (qa) { history.replaceState(null, '', routeTo.last || (S.current ? `#/s/${S.current}` : '#/')); routeTo(); setTimeout(qa, 0); return; } // the board, jobs or a chat stays as it was
 	routeTo.last = location.hash || '#/';
 	if (routeWn(location.hash, [showBoard, showJobs, showTerm, showViz, showDesk, showMem, showMtg])) return; if (location.hash === '#/projects') { showBoard(false); showJobs(false); showTerm(false); showViz(false); showDesk(false); return showMem(true); } showMem(false); if (routeMtg(location.hash, [showBoard, showJobs, showTerm, showViz, showDesk])) return; // #/meetings (js/meetings.js)
@@ -531,7 +531,7 @@ const { VZ, VB, vbSync, showViz, vizBack, vizBgBox } = initViz({ $app, S, focusB
 setTimeout(loadJobs, 1500);
 /* the restart pill and Restart now (js/shell.js) */ if (window.buildNative?.platform === 'mac') import('/js/mac-chrome.js').then((m) => m.initMacChrome(), () => {}); else if (window.buildNative?.platform === 'windows') import('/js/win-chrome.js').then((m) => m.initWinChrome(), () => {}); /* the Mac/Windows app's title bar is the page's top bar (js/mac-chrome.js, js/win-chrome.js): loaded only there, so a browser pays no request for it */
 const { RS, restartLoad, restartNowAsk } = initRestart({ closeSheet });
-const { appSettingsSheet, toolsSoon, usageIn, PK, openVault } = initSettings({ st: { get ACCENT() { return ACCENT; }, set ACCENT(v) { ACCENT = v; }, get FONT() { return FONT; }, set FONT(v) { FONT = v; }, get ACOL() { return ACOL; } },
+const { appSettingsSheet, toolsSoon, usageIn, PK, openVault, pageLink } = initSettings({ st: { get ACCENT() { return ACCENT; }, set ACCENT(v) { ACCENT = v; }, get FONT() { return FONT; }, set FONT(v) { FONT = v; }, get ACOL() { return ACOL; } },
 	S, $app, wide, fine, WA, POPOUT, APPWIN, NATIVE, NV, MIC_SENS, CTRL, TAB, RS, RD, LM, ACCENTS, setFont, pickAccent, acctTag, setAcctColors, setHideScratch, setShowJobs, lmSet, popWindow, reloadApp, showLock, deviceName,
 	readStop, apiKeySheet, spareSheet, signInSheet, LX, pickedModel, loadSessions, nativePost, openSheet, closeSheet, radioList, optBtn, keyList, go, keysSheet: () => SC.sheet(), vizBgBox, restartLoad, wnSettings, restartNowAsk, resetHints: () => HINTS?.resetHints() });
 /* the chat's own sheets (js/chat-sheets.js): after initBoard and initSettings (BD, loadBoard, PK, appSettingsSheet), so settings gets keysSheet through a wrapper;

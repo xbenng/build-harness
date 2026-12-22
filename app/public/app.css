@@ -3057,7 +3057,7 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 .home-row .sub { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); }
 #chat.vizbg:has(.welcome.home) .chatbg .shade { opacity: calc(1 - (1 - var(--viz-shade, .82)) * .35); } /* faint graph behind the home lists */
 /* App Settings pages (#52; groups since Ben's 2026-12-02 design review P2-1; js/settings-groups.js): wide, a tree on the left and one page on
-   the right; narrow, the page titles are the list and an open page hides the rest behind its "Back" title. A sticky filter box, Danger set apart. */
+   the right; narrow, the page titles are the list and an open page hides the rest behind its "Back" title. A sticky filter box; scope labels. */
 #app-settings .sfilter { position: sticky; top: -8px; z-index: 2; background: var(--bg); padding: 8px 0 6px; margin-top: -4px; }
 #app-settings .sfilter .field { width: 100%; }
 #app-settings .sgroup { border-top: 1px solid var(--line); margin-top: 6px; }
@@ -3077,8 +3077,6 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 #app-settings .sgbody > .sset:first-child > h3:first-child { margin-top: 4px; }
 #app-settings .sset[hidden], #app-settings .sgroup[hidden], #app-settings .sset-none[hidden] { display: none; }
 #app-settings .sset-none { padding: 12px 2px; }
-#app-settings .sgroup.danger { border-top: 2px solid var(--bad); margin-top: 20px; }
-#app-settings .sgroup.danger > summary { color: var(--bad); }
 #app-settings .stree { display: none; }
 #app-settings.wide .sbody { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 24px; align-items: start; }
 #app-settings.wide .stree { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 52px; padding-top: 8px; }
@@ -3086,10 +3084,10 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 #app-settings .stn:hover { background: var(--sunken); }
 #app-settings .stn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #app-settings .stn[aria-current=page] { background: var(--accent-soft); color: var(--fg); font-weight: 700; }
-#app-settings .stn.danger { color: var(--bad); margin-top: 12px; }
-#app-settings .stn.none { display: none; }
+#app-settings .stn.none, #app-settings .stn.empty, #app-settings .sgroup.empty { display: none; }
+#app-settings .sscope { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-pill); color: var(--muted); font-size: var(--fs-11); font-weight: 400; }
 #app-settings.wide .sgroup:not([open]) { display: none; }
-#app-settings.wide .sgroup, #app-settings.wide .sgroup.danger { border-top: 0; margin-top: 0; }
+#app-settings.wide .sgroup { border-top: 0; margin-top: 0; }
 #app-settings.wide .sgroup[open] ~ .sgroup[open] { border-top: 1px solid var(--line); margin-top: 12px; }
 #app-settings.wide .sgroup > summary { cursor: default; pointer-events: none; font-size: var(--fs-16); padding: 8px 2px 4px; min-height: 0; }
 #app-settings.wide .sgroup > summary::after { content: none; }
