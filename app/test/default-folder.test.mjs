@@ -102,7 +102,7 @@ test('the dispatcher starts a no-project thought in the profile\'s default folde
 	const gone = path.join(d, 'gone'); P.newFolders = { personal: gone }; defaults.seen.clear();
 	b.triage = async (text) => ({ kind: 'task', title: 't', account: 'personal', project: null, projectName: 'Home', target: 'new', brief: text, reason: 'r', auto: true, by: 'model' });
 	b.full = () => true; // hold it in the Inbox so the card text before dispatch can be read
-	const c = await b.add({ text: 'unchecked default' }); await new Promise((r) => setTimeout(r, 30));
+	const c = await b.add({ text: 'unchecked default' }); for (let i = 0; i < 200 && !b.card(c.id)?.proposal; i++) await new Promise((r) => setTimeout(r, 10)); // until triage has answered: 30 ms was not always enough on a busy runner
 	assert.equal(b.card(c.id).proposal.projectName, 'Home'); assert.match(b.card(c.id).proposal.where, /^New chat in Home · personal/);
 	rmSync(d, { recursive: true });
 });
