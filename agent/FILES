@@ -14,6 +14,7 @@ agent/memory.mjs
 agent/script.mjs
 agent/secret.mjs
 agent/folders.mjs
+agent/progress.mjs
 agent/claude-update.mjs
 agent/install.sh
 agent/install.ps1
@@ -32,3 +33,5 @@ app/lib/wsbridge.mjs
 app/lib/pty-helper.py
 app/lib/desktop-run.sh
 runner/windows/build-mcp.mjs
+tools/build-progress
+tools/build_progress.py

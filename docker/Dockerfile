@@ -43,6 +43,7 @@ COPY app/ ./
 # build-agent's files (agent/FILES): what paired machines' agents are updated to (lib/agent-update.mjs)
 COPY agent/ /opt/build/agent/
 COPY runner/windows/build-mcp.mjs /opt/build/runner/windows/build-mcp.mjs
+COPY tools/build-progress tools/build_progress.py /opt/build/tools/
 
 # The public keys releases are signed with (release-keys/, docs/features/packaging.md "Signed releases"): the updater and the app's release check
 # trust exactly these, read from this fixed path (RELEASE_KEYS_DIR overrides it in tests). A new key is a new .pem here and ships with a release.
