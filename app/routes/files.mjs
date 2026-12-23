@@ -242,11 +242,12 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	   script), the plain answer says how to show it ({kind: 'office', as, pages} or {kind: 'office', error}); raw=1 is the file itself.
 	   real: a local file, or the local copy of one on another machine (serveRemote; base then names the remote file) */
 	async function officeAnswer(req, res, url, real, st, base) {
-		const officeAs = FV.OFFICE[FV.extOf(real)];
+		const officeAs = FV.OFFICE[FV.extOf(real)], render = url.searchParams.get('render') === '1';
+		const want = render && url.searchParams.get('grid') === '1' ? 'fods' : undefined; // &grid=1: the sheet view's cells (lib/office.mjs gridXml)
 		let conv = null, why = null;
-		try { conv = await office.convert(real, st); } catch (e) { why = e; }
+		try { conv = await office.convert(real, st, want); } catch (e) { why = e; }
 		if (why?.status === 409) { // it changed while waiting in line: once more, for the version on disk now
-			try { st = await fs.stat(real); Object.assign(base, { size: st.size, mtime: st.mtimeMs }); conv = await office.convert(real, st); why = null; } catch (e) { why = e; }
+			try { st = await fs.stat(real); Object.assign(base, { size: st.size, mtime: st.mtimeMs }); conv = await office.convert(real, st, want); why = null; } catch (e) { why = e; }
 		}
 		if (url.searchParams.get('page')) {
 			if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no pages for this file');
@@ -258,11 +259,11 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 			if (!conv || conv.as !== 'pdf') throw new HttpError(why?.status || 400, why?.message || 'no outline for this file');
 			return pdfOutlineAnswer(res, conv.file, await fs.stat(conv.file), { path: real, st }); // a .docx: its own heading styles (lib/docx-headings.mjs)
 		}
-		if (url.searchParams.get('render') === '1') {
-			if (!conv || conv.as !== 'html') throw new HttpError(why?.status || 400, why?.message || 'not a spreadsheet');
+		if (render) { // a spreadsheet's HTML (shown in a sandboxed frame), or with &grid=1 its flat XML as text (read by js/sheet-view.js, never shown as a page)
+			if (!conv || conv.as !== (want || 'html')) throw new HttpError(why?.status || 400, why?.message || 'not a spreadsheet');
 			const gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && (await fs.stat(conv.file + '.gz').catch(() => null));
 			const send = gz ? conv.file + '.gz' : conv.file, size = gz ? gz.size : (await fs.stat(conv.file)).size;
-			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, ...(gz ? { 'content-encoding': 'gzip', vary: 'Accept-Encoding' } : {}), 'content-security-policy': FV.OFFICE_HTML_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, no-cache' });
+			res.writeHead(200, { 'content-type': want ? 'text/plain; charset=utf-8' : 'text/html; charset=utf-8', 'content-length': size, ...(gz ? { 'content-encoding': 'gzip', vary: 'Accept-Encoding' } : {}), 'content-security-policy': want ? FV.OFFICE_GRID_CSP : FV.OFFICE_HTML_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'private, no-cache' });
 			if (req.method === 'HEAD') return res.end();
 			const rs = createReadStream(send); rs.on('error', () => res.destroy()); res.on('close', () => rs.destroy());
 			return rs.pipe(res);

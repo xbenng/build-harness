@@ -21,14 +21,17 @@ import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion } fr
 // The files pane pulled out by a finger (phone: app.js; wide: initWideFilesSwipe). Why and how: docs/features/file-viewer.md "The pane follows the finger"
 const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160;
 export function initFilesPull({ V, $app, wide, open, fill, warm, close }) {
-	let p = null, settleT = 0, mo = null;
-	const hook = () => { if (mo || !V.el) return; mo = new MutationObserver(() => { if (V.el.hidden) V.el.classList.remove('vpulled'); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); V.body.addEventListener('scroll', () => { V.scrolledFiles = V.body.scrollTop > 2; }, { passive: true }); };
+	let p = null, settleT = 0, mo = null, wired = false;
+	// a pull or settle cut short (the viewer closed under it: Ctrl+E, a chat switch) leaves nothing behind: no transform, no drag classes
+	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; V.el.style.removeProperty('--settle'); $app.classList.remove('vpull'); };
+	const lost = () => { if (p) api.end(performance.now(), false); }; // the finger's lift will not come (app switch, Stage Manager, the window turned): settle by distance
+	const hook = () => { if (mo || !V.el) return; mo = new MutationObserver(() => { if (V.el.hidden) drop(); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); V.body.addEventListener('scroll', () => { V.scrolledFiles = V.body.scrollTop > 2; }, { passive: true }); };
 	if (warm && matchMedia('(pointer: coarse)').matches) setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => { warm(); hook(); }), 2000);
 	const at = (el, x) => { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; };
-	return { get on() { return p !== null; },
+	const api = { get on() { return p !== null; },
 		begin(ts) {
 			clearTimeout(settleT); open();
-			hook();
+			hook(); if (!wired) { wired = true; addEventListener('blur', lost); addEventListener('pagehide', lost); addEventListener('orientationchange', lost); document.addEventListener('visibilitychange', lost); }
 			V.el.classList.add('vpulled');
 			const w = wide.matches; if (w) $app.classList.add('vpull');
 			V.el.classList.remove('vsettle'); V.el.classList.add('vpulling');
@@ -47,6 +50,7 @@ export function initFilesPull({ V, $app, wide, open, fill, warm, close }) {
 			settleT = setTimeout(done, ms + 30);
 		},
 	};
+	return api;
 }
 // The wide layout's touch swipe left on the chat (an iPad in landscape): docs/features/file-viewer.md "iPad"
 export function initWideFilesSwipe({ wide, can, pull }) {
@@ -86,16 +90,19 @@ const SP = { on: false, f: 0.45, ready: false };
 const MIN = 0.2, MAX = 0.8, CLOSE_AT = 0.12;
 const SPLIT_SVG = iconSvg('split', 18);
 const FULL_SVG = iconSvg('fullscreen', 18), SIDE_SVG = iconSvg('columns', 18);
-// a wide tablet splits too (html.wsplit for app.css). None saved: split there only in portrait, following the turns. The screen's
-// orientation and size, never the window's height: the keyboard shrinks that (docs/features/file-viewer.md "Split on a wide iPad too")
+// a wide tablet splits too (html.wsplit for app.css), and in portrait with the sidebar out the file covers the chat's column like a phone's
+// full screen (html.wport; Ben, 12-23: "act like iphone vertical when the side bar is out"). None saved: split on a tablet only in the
+// phone layout. The screen's orientation and size, never the window's height: the keyboard shrinks that (docs/features/file-viewer.md)
 const splits = () => !STANDALONE && (!wide.matches || TABLET()), tall = () => !wide.matches || (screen.orientation?.type ? screen.orientation.type.startsWith('portrait') : innerHeight > innerWidth);
 // the saved choice, read once on first use; none saved: split on a tablet, full screen elsewhere (docs/features/file-viewer.md)
 const TABLET = () => Math.min(screen.width || 0, screen.height || 0) >= 700 && matchMedia('(pointer: coarse)').matches;
 function load() {
 	if (SP.ready) return; SP.ready = true;
-	try { const saved = localStorage.getItem('viewer-split'); SP.on = saved == null ? TABLET() && tall() : saved === '1'; if (saved == null) { let w0 = innerWidth; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; if (localStorage.getItem('viewer-split') == null && TABLET() && SP.on !== tall()) set(tall(), false); }); } /* a turn changes the width; the keyboard only the height */ SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
-	$app.classList.toggle('vsplit', SP.on && !STANDALONE); $app.style.setProperty('--vsplit', String(SP.f)); document.documentElement.classList.toggle('wsplit', TABLET());
+	try { const saved = localStorage.getItem('viewer-split'); SP.on = saved == null ? TABLET() && !wide.matches : saved === '1'; let w0 = innerWidth; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; port(); if (localStorage.getItem('viewer-split') == null && TABLET() && SP.on === wide.matches) set(!wide.matches, false); }); /* a turn changes the width; the keyboard only the height */ SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
+	$app.classList.toggle('vsplit', SP.on && !STANDALONE); $app.style.setProperty('--vsplit', String(SP.f)); document.documentElement.classList.toggle('wsplit', TABLET()); port();
 }
+const port = () => document.documentElement.classList.toggle('wport', TABLET() && wide.matches && tall()); // a wide tablet held upright
+const covers = () => wide.matches && !STANDALONE && document.documentElement.classList.contains('wport') && !$app.classList.contains('side-hidden'); // the sidebar out: the file covers the chat's column, or splits it, never beside it
 const on = () => { load(); return SP.on && splits(); };
 function set(v, keep = true) { // keep: also the default for chats with no record of their own (a restored chat's choice is not)
 	SP.on = v; if (keep) try { localStorage.setItem('viewer-split', v ? '1' : '0'); } catch {}
@@ -103,8 +110,9 @@ function set(v, keep = true) { // keep: also the default for chats with no recor
 	for (const b of V.head?.querySelectorAll('.vsplitbtn') || []) paintBtn(b);
 }
 function paintBtn(b) {
-	b.innerHTML = SP.on ? (wide.matches ? SIDE_SVG : FULL_SVG) : SPLIT_SVG;
-	b.title = SP.on ? (wide.matches ? 'Beside the chat' : 'Full screen') : 'Split screen: the file on top, the chat below';
+	const side = wide.matches && !covers();
+	b.innerHTML = SP.on ? (side ? SIDE_SVG : FULL_SVG) : SPLIT_SVG;
+	b.title = SP.on ? (side ? 'Beside the chat' : 'Full screen') : 'Split screen: the file on top, the chat below';
 	b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(SP.on));
 }
 // called by every header paint, so it also brings the strip's back button up to date with the back stack
@@ -199,7 +207,7 @@ async function follow(from, to) {
 // on(): the viewer is a split shade right now; beside(): the chat stays in sight with the viewer open (a wide screen or split)
 // record: the chat's viewer as it is now, for a pop-out of this chat about to open (the main window was not hidden, so nothing recorded it)
 const record = (id) => { if (!document.documentElement.classList.contains('popout')) remember(id); };
-return { on, beside: () => wide.matches || on(), btn, grip, set, follow, record };
+return { on, covers: () => covers() && !on(), beside: () => (wide.matches && !covers()) || on(), btn, grip, set, follow, record };
 }
 
 /* The arrow keys in the viewer's lists (the files pane, folder views), used by viewer.js's keydown handler, Back and the pane's redraws
@@ -366,7 +374,7 @@ const blockFind = (anchors) => (sc) => {
 export function capturePlace(sc, { pic = false } = {}) {
 	const pdf = sc.querySelector('.zdocwrap')?._place?.();
 	if (pdf) return { pdf };
-	const csv = sc.querySelector('.csvwrap, .dbcwrap'); if (csv?._place) { const p = csv._place(); return p ? { csv: p } : null; } // a CSV table (js/csv-view.js) or a CAN database (js/dbc-view.js) scrolls itself: its own place (top row, sort, filter, selection)
+	const csv = sc.querySelector('.csvwrap, .dbcwrap, .sheetwrap'); if (csv?._place) { const p = csv._place(); return p ? { csv: p } : null; } // a CSV table (js/csv-view.js) or a CAN database (js/dbc-view.js) scrolls itself: its own place (top row, sort, filter, selection)
 	const z = pic && sc.querySelector('.zpic'); if (z) { const p = z._place?.(); return p ? { pic: p } : null; } // a picture: its zoom and centre (viewer.js zoomPic)
 	const max = sc.scrollHeight - sc.clientHeight, top = Math.round(sc.scrollTop);
 	if (!top) return null;
@@ -380,7 +388,7 @@ export function applyPlace(root, pl, { pick = (r) => r, strict = false } = {}) {
 	settling.get(root)?.();
 	const base = root && pick(root); if (!base) return false;
 	if (pl?.pic) { const z = base.querySelector('.zpic'); if (!z?._restore) return false; z._restore(pl.pic); return true; } // waits for the picture itself
-	if (pl?.csv) { const t = base.querySelector('.csvwrap, .dbcwrap'); if (!t?._restore) return false; t._restore(pl.csv); return true; } // waits for the rows (js/csv-view.js)
+	if (pl?.csv) { const t = base.querySelector('.csvwrap, .dbcwrap, .sheetwrap'); if (!t?._restore) return false; t._restore(pl.csv); return true; } // waits for the rows (js/csv-view.js)
 	let sc = base;
 	const find = !pl || pl.pdf || pl.end ? null : pl.src ? srcFind(pl.src) : pl.blocks ? blockFind(pl.blocks) : null, top = pl?.top || 0;
 	const at = () => { const m = sc.scrollHeight - sc.clientHeight; if (pl?.end) return m; const y = find?.(sc); return y != null ? y : strict ? null : top && Math.round((pl.frac || 0) * m); };

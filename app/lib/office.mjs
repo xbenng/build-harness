@@ -2,6 +2,7 @@
    (path + size + mtime) into DATA/cache/office/: Word and PowerPoint (and .doc/.ppt/.odt/.odp) to a PDF, which routes/files.mjs
    then shows like any PDF (pdftoppm page pictures, so it zooms and works on iOS); spreadsheets (.xlsx/.xls/.ods) to one HTML page of
    tables, its chart pictures inlined as data: URLs, served in a sandbox with no script (FV.OFFICE_HTML_CSP).
+   For the viewer's sheet view a spreadsheet is also converted to LibreOffice's flat XML (convert(…, 'fods'), gridXml below).
    A converter only ever reads a file Ben may already open in the viewer, but the file itself is untrusted, so soffice runs:
    - inside bwrap: no network, its own pid/ipc/uts namespaces, /usr read-only, the one input file bound read-only, an empty
      profile and an output folder as the only writable places, no capabilities, a clean environment;
@@ -29,6 +30,7 @@ import { OFFICE, extOf, inlineHtml } from './files.mjs';
 const VERSION = 1; // bump to re-convert everything (a change to the output's shape)
 const KEEP = 300, KEEP_BYTES = 1 << 30; // the cache folder keeps the most recently used files, at most this many and this many bytes
 const HTML_MAX = 25 << 20; // a spreadsheet whose HTML is bigger is "too big to preview"
+const GRID_RAW_MAX = 48 << 20, GRID_MAX = 24 << 20; // its flat XML as LibreOffice writes it, and after gridXml() (what the page parses): bigger = no sheet view (the page shows the HTML)
 const FILE_MAX = 256 << 20; // RLIMIT_FSIZE for the converter
 const FAIL_MS = 10 * 60_000, FAIL_TIMEOUT_MS = 60_000; // how long a failure is remembered
 const LIMITS = [`--fsize=${FILE_MAX}`, `--as=${4 * 1024 ** 3}`, '--nofile=1024'];
@@ -61,6 +63,30 @@ export async function sheetPage(html, outDir) {
 		+ 'body,div,table,thead,tbody,tfoot,tr,th,td,p{font-family:system-ui,-apple-system,"Segoe UI",Carlito,Calibri,sans-serif;font-size:13px}'
 		+ 'table{border-collapse:collapse;margin-bottom:24px}td,th{border:1px solid #e2e2e2;padding:2px 5px}h1{font-size:17px;margin:18px 0 8px}hr{border:0;border-top:1px solid #ddd}</style>';
 	return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${style}</head>`) : style + html;
+}
+
+/* The sheet view's data (js/sheet-view.js, 2026-12-23): LibreOffice's flat XML spreadsheet (.fods) keeps what its HTML loses: every
+   sheet with its hidden flag, each row's and column's real place (hidden rows and columns, a sheet whose cells start at C4), merged
+   cells, widths, heights and cell styles. What the page never reads is cut out so a phone parses less: embedded chart documents
+   (an empty <draw:object/> stays, so the page knows a sheet has a chart and takes its picture from the HTML), binary blobs (chart
+   replacements are StarView metafiles no browser draws), page headers and footers, scripts. */
+export function gridXml(xml) {
+	return xml
+		.replace(/<draw:object\b[^>]*?(?:\/>|>[\s\S]*?<\/draw:object>)/g, '<draw:object/>')
+		.replace(/<office:binary-data>[\s\S]*?<\/office:binary-data>/g, '')
+		.replace(/<office:(master-styles|scripts|settings)\b[^>]*?(?:\/>|>[\s\S]*?<\/office:\1>)/g, '')
+		.replace(/ (?:calcext:value-type|office:(?:value|date-value|time-value|boolean-value|string-value|currency))="[^"]*"/g, '') // the shown text is in <text:p>; office:value-type stays (it aligns numbers)
+		.replace(/>\n[ \t\n]*</g, '><') // LibreOffice's indentation (never inside a paragraph, where it writes no line breaks)
+		.replace(ROW_RUN, foldRows);
+}
+/* Rows that are the same, next to each other, become one row with table:number-rows-repeated (LibreOffice does that for empty rows,
+   but writes a row per row under a merged cell: F2:F100000 was 100,000 rows, 22 MB). Runs of a row seen 2+ times in a row only. */
+const ROW_RUN = /(<table:table-row\b[^>]*>(?:(?!<table:table-row\b)[\s\S])*?<\/table:table-row>)\1+/g;
+function foldRows(run, row) {
+	const n0 = Number(/^<table:table-row\b[^>]*\stable:number-rows-repeated="(\d+)"/.exec(row)?.[1] || 1);
+	const n = (run.length / row.length) * n0;
+	const head = row.replace(/^(<table:table-row\b[^>]*?)\s+table:number-rows-repeated="\d+"/, '$1');
+	return head.replace(/^<table:table-row\b/, `<table:table-row table:number-rows-repeated="${n}"`);
 }
 
 export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc } = {}) {
@@ -131,16 +157,19 @@ export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc 
 			await (sc ? run(sc.command, sc.args, sc.env) : run(cmd, args, env));
 			// never trust what the converter left: a regular file, read without following links, written anew under a name it never saw
 			const made = path.join(work, 'out', `input.${as}`);
-			const data = await readOwn(made, as === 'html' ? HTML_MAX : FILE_MAX);
+			const max = as === 'html' ? HTML_MAX : as === 'fods' ? GRID_RAW_MAX : FILE_MAX;
+			const data = await readOwn(made, max);
 			if (!data?.length) {
-				const big = as === 'html' && (await fs.lstat(made).catch(() => null))?.size > HTML_MAX;
+				const big = as !== 'pdf' && (await fs.lstat(made).catch(() => null))?.size > max;
 				throw fail(big ? 413 : 500, big ? 'this spreadsheet is too big to preview' : 'LibreOffice made no usable output for this file');
 			}
-			const body = as === 'html' ? Buffer.from(await sheetPage(data.toString('utf8'), path.join(work, 'out'))) : data;
+			const body = as === 'html' ? Buffer.from(await sheetPage(data.toString('utf8'), path.join(work, 'out'))) : as === 'fods' ? Buffer.from(gridXml(data.toString('utf8'))) : data;
 			if (as === 'pdf' && body.subarray(0, 5).toString() !== '%PDF-') throw fail(500, 'LibreOffice made no usable output for this file');
+			if (as === 'fods' && !/^\s*<\?xml[^>]*>\s*<office:document\b/.test(body.subarray(0, 4096).toString())) throw fail(500, 'LibreOffice made no usable output for this file');
+			if (as === 'fods' && body.length > GRID_MAX) throw fail(413, 'this spreadsheet is too big for the sheet view');
 			const part = path.join(dir, `.part-${path.basename(work)}-${path.basename(out)}`);
 			await fs.writeFile(part, body, { flag: 'wx' });
-			if (as === 'html') { await fs.writeFile(part + '.gz', await promisify(gzip)(body, { level: 6 }), { flag: 'wx' }); await fs.rename(part + '.gz', out + '.gz'); } // compressed once here, off the event loop; the route sends it as is
+			if (as !== 'pdf') { await fs.writeFile(part + '.gz', await promisify(gzip)(body, { level: 6 }), { flag: 'wx' }); await fs.rename(part + '.gz', out + '.gz'); } // compressed once here, off the event loop; the route sends it as is
 			await fs.rename(part, out);
 		} finally { await fs.rm(work, { recursive: true, force: true }).catch(() => {}); }
 		prune().catch(() => {});
@@ -156,7 +185,7 @@ export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc 
 			for (const n of names) {
 				const st = await fs.lstat(path.join(dir, n)).catch(() => null); if (!st) continue;
 				if (/^\.(work|part)-/.test(n)) { if (st.mtimeMs < stale) await fs.rm(path.join(dir, n), { recursive: true, force: true }); continue; }
-				if (/^[0-9a-f]{24}\.(pdf|html)$/.test(n)) files.push({ n, at: st.mtimeMs, size: st.size });
+				if (/^[0-9a-f]{24}\.(pdf|html|fods)$/.test(n)) files.push({ n, at: st.mtimeMs, size: st.size });
 			}
 			files.sort((a, b) => b.at - a.at);
 			let bytes = 0;
@@ -169,11 +198,11 @@ export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc 
 	}
 	let pruned = false;
 
-	/* real: a file the viewer's rules already allow; st: its stat. -> { as: 'pdf'|'html', file } (the converted file), or throws an
-	   Error with .status (409 changed while waiting, 413 too big, 415 not available, 500 failed, 504 timed out). Concurrent asks for one
-	   version share one run. */
-	async function convert(real, st) {
-		const as = OFFICE[extOf(real)];
+	/* real: a file the viewer's rules already allow; st: its stat; want 'fods': a spreadsheet's flat XML for the sheet view instead of
+	   its HTML. -> { as: 'pdf'|'html'|'fods', file } (the converted file), or throws an Error with .status (409 changed while waiting,
+	   413 too big, 415 not available, 500 failed, 504 timed out). Concurrent asks for one version share one run. */
+	async function convert(real, st, want) {
+		const base = OFFICE[extOf(real)], as = want === 'fods' && base === 'html' ? 'fods' : base;
 		if (!as) throw fail(415, 'not an office file');
 		if (cfg.off) throw fail(415, 'office previews are turned off');
 		if (st.size > cfg.maxBytes) throw fail(413, `too big to preview (over ${Math.round(cfg.maxBytes / 1048576)} MB)`);

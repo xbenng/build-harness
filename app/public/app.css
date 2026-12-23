@@ -2177,6 +2177,27 @@ html[data-theme="obsidian"] .tag.acctag[style*="--ac"] { background: color-mix(i
 	.drawer-resize { right: -5px; width: 10px; cursor: col-resize; }
 	.drawer-resize::after { inset: 0 4px; }
 }
+/* an iPad held upright with the sidebar out acts like an iPhone held upright (Ben, 2026-12-23: "the ipad chat pane should pretty much act
+   like iphone vertical when the side bar is out"; his picks: the file covers the chat's column, the split button splits it; portrait
+   only): the viewer lies over the chat's column, the sidebar beside it, never beside the chat. With the sidebar hidden it is the pane
+   beside the chat again, and in landscape nothing changes. html.wport: js/viewer-split.js port() (a wide tablet by its screen, upright by
+   screen.orientation, not the window's height, which the keyboard shrinks). A finger's pull (.vpull) brings it in at this width. */
+@media (min-width: 900px) and (pointer: coarse) {
+	html.wsplit.wport #app.viewing:not(.vsplit, .side-hidden, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { position: absolute; top: 0; right: 0; bottom: 0; left: var(--side-w, 320px); width: auto; z-index: var(--z-drawer-scrim); border-left: 0; }
+	html.wsplit.wport #app.viewing:not(.vsplit, .side-hidden, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-resize { display: none; }
+	html.wsplit.wport #app.vpull:not(.side-hidden) > .viewer { left: var(--side-w, 320px); width: auto; }
+}
+/* the sidebar's and the viewer's edges on a touch screen (Ben, 2026-12-23, iPad: "still can't expand the viewer pane", "it's just
+   difficult to resize actually"): an 8-10 px strip cannot be found by a finger. Here each is a 44 px strip, half over each side, below the
+   headers (their buttons stay tappable), with a handle always shown at its middle; js/gesture.js dragEdge does the drag, snaps and the
+   double tap. docs/features/sidebar-and-keyboard.md "Pane edges by touch" */
+@media (min-width: 900px) and (pointer: coarse) {
+	.drawer-resize, .view-resize { top: calc(env(safe-area-inset-top, 0px) + 56px); width: 44px; }
+	.drawer-resize { right: -22px; top: calc(env(safe-area-inset-top, 0px) + 140px); } .view-resize { left: -22px; } /* the sidebar's below its search box and filter row */
+	.gpass { pointer-events: none !important; } /* js/gesture.js dragEdge: a tap passed to what lies under the strip */
+	.drawer-resize::after, .view-resize::after { inset: auto; left: 50%; top: 50%; translate: -50% -50%; width: 6px; height: 48px; border-radius: var(--r-pill); background: var(--muted); opacity: .45; transition: opacity var(--dur-1), background var(--dur-1); }
+	body.resizing .drawer-resize::after, body.resizing .view-resize::after, .drawer-resize:active::after, .view-resize:active::after { background: var(--accent); opacity: 1; }
+}
 /* New (Ben, 2026-11-17: "more elegant with a more visually prominent +"): the plus is a small accent tile drawn from two bars */
 .drawer-foot #new.newbtn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 13px 5px 5px; font-weight: 600; letter-spacing: .01em; }
 .drawer-foot #new.newbtn::before, html[data-theme="obsidian"] .drawer-foot #new.newbtn::before {
@@ -3460,6 +3481,51 @@ html[data-theme] .rowpeek .tagpair .tag.projtag { color: color-mix(in srgb, var(
 .csvn, .csvcorner { font-size: calc(var(--fs-12) * var(--cz, 1)); }
 .csvsum .csvsl { font-size: calc(var(--fs-12) * var(--cz, 1)); line-height: 1.2; }
 .csvbar .mdzpill { order: 9; }
+/* A spreadsheet's sheets (js/sheet-view.js, 2026-12-23): the md-zoom box `.vsheetz` holds `.sheetwrap`; --sz is the grid's size, set by
+   the script after a pinch settles. The grid is paper whatever the theme (cell colours assume white); letters and row numbers stick. */
+.vsheetz { height: 100%; display: flex; flex-direction: column; min-height: 0; touch-action: pan-x pan-y; }
+.vsheetz > .mdzbar { display: none; } /* the toolbar has its own − % + */
+.vsheetz.framed { touch-action: auto; }
+.sheetwrap { --sz: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sheetwrap > .vmsg { flex: 1; }
+.sheetwrap > iframe.vsheet { flex: 1; width: 100%; border: 0; }
+.sheetgrid { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--paper); color: #000; outline: none; -webkit-overflow-scrolling: touch; }
+.xg { border-collapse: collapse; table-layout: fixed; font: 400 calc(13px * var(--sz)) / 1.25 system-ui, -apple-system, "Segoe UI", Carlito, Calibri, sans-serif; font-variant-numeric: tabular-nums; }
+.xg td { height: calc(17px * var(--sz)); padding: 0 calc(4px * var(--sz)); white-space: pre; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; box-shadow: inset -1px -1px 0 #e3e3e3; }
+.xg td.num { text-align: right; }
+.xg td.mid { text-align: center; }
+.xg td.sp { overflow: visible; text-overflow: clip; position: relative; z-index: 1; }
+.xg td.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.xg thead th { position: sticky; top: 0; z-index: 3; height: calc(20px * var(--sz)); padding: 0 calc(2px * var(--sz)); font-weight: 500; font-size: 0.88em; color: #555; background: #f3f3f1; box-shadow: inset -1px -1px 0 #cfcfca; text-align: center; overflow: hidden; white-space: nowrap; }
+.xg th.rnum { position: sticky; left: 0; z-index: 2; padding: 0 calc(4px * var(--sz)); font-weight: 500; font-size: 0.88em; color: #555; background: #f3f3f1; box-shadow: inset -1px -1px 0 #cfcfca; text-align: right; white-space: nowrap; }
+.xg th.corner { left: 0; z-index: 4; }
+.xg th.gap { box-shadow: inset -1px -1px 0 #cfcfca, inset 3px 0 0 -1px #9a9a94; } /* hidden columns before this one */
+.xg th.rnum.gap { box-shadow: inset -1px -1px 0 #cfcfca, inset 0 3px 0 -1px #9a9a94; } /* hidden rows above this one */
+.xg th.on { background: #e6e4dc; color: #000; font-weight: 700; }
+.sheetmore { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-13); color: #555; }
+.sheetpics { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: var(--sp-3); }
+.sheetpics:empty { display: none; }
+.sheetpics img { max-width: none; height: auto; border: 1px solid #e3e3e3; }
+.sheetcell { flex: none; display: flex; background: var(--surface); color: var(--fg); gap: var(--sp-2); align-items: baseline; padding: var(--sp-1) var(--sp-3); border-top: 1px solid var(--line); font-size: var(--fs-13); max-height: 4.2em; overflow: auto; }
+.sheetcell[hidden] { display: none; }
+.sheetref { flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.sheetval { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.sheetfoot { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); background: var(--surface); }
+.sheetstrip { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; touch-action: pan-x; }
+.sheettabs { display: flex; gap: var(--sp-1); }
+.sheettab, .sheethid { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; max-width: 220px; padding: 0 var(--sp-3); border: 1px solid transparent; border-radius: var(--radius-ctl); background: transparent; color: var(--muted); font-size: var(--fs-13); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.sheettab > span { overflow: hidden; text-overflow: ellipsis; }
+.sheettab:hover, .sheethid:hover { color: var(--fg); background: var(--bg); }
+.sheettab[aria-selected="true"] { color: var(--fg); background: var(--bg); border-color: var(--line-strong); font-weight: 600; }
+.sheettab.hid { font-style: italic; }
+.sheethid { border-color: var(--line); border-style: dashed; }
+.sheethid[aria-pressed="true"] { color: var(--fg); border-style: solid; }
+.sheettab:focus-visible, .sheethid:focus-visible, .sheetpct:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sheetzoom { flex: none; display: flex; align-items: center; }
+.sheetzoom[hidden] { display: none; }
+.sheetpct { min-width: 52px; height: 32px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-8); background: transparent; color: var(--muted); font-size: var(--fs-13); font-variant-numeric: tabular-nums; cursor: pointer; }
+.sheetpct:hover { color: var(--fg); background: var(--bg); }
+@media (pointer: coarse) { .sheettab, .sheethid, .sheetpct, .sheetzoom .csvib { height: 44px; } .sheetzoom .csvib { width: 40px; } }
 /* Wake-ups waiting (js/wake-marks.js; task board 2026-12-11, "sidebar should mark when a wake is scheduled"): a muted clock and the
    time to the soonest, last of the row's status words so working / waiting for you stay first; overdue in the warn tone. The same
    clock counts a shut section's or pinned project's chats, sits after the chat header's title, and heads the cards in the sheets. */

@@ -356,6 +356,13 @@ export const widgetConfig = (env = process.env) => ({ on: env.WIDGET_PUSH !== '0
 // also accepts http endpoints on the list, and lets a non-live instance send to them.
 // the native apps' update feeds (routes/app.mjs): one flat folder per app under DATA_DIR, filled by that app's release step
 export const appFeedDirs = (dataDir) => ({ mac: path.join(dataDir, 'mac-app'), windows: path.join(dataDir, 'windows-app') });
+// The push relay (lib/pushrelay.mjs, push-relay/; Ben 2026-12-23): Apple Push to the iPhone and Mac apps for a server without the app's APNs key,
+// through a relay the app's publisher runs, end-to-end encrypted. PUSH_RELAY_URL = its origin (https). Empty = off. PUSH_RELAY_ALLOW_HTTP=1 (tests only).
+export const pushRelayConfig = (env = process.env) => {
+	let url = null;
+	try { const u = new URL(String(env.PUSH_RELAY_URL || '').trim()); if (u.protocol === 'https:' || (env.PUSH_RELAY_ALLOW_HTTP === '1' && u.protocol === 'http:')) url = u.origin; } catch {}
+	return { url, allowHttp: env.PUSH_RELAY_ALLOW_HTTP === '1' };
+};
 export const unifiedpushConfig = (env = process.env) => ({ hosts: String(env.UNIFIEDPUSH_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean), allowHttp: env.UNIFIEDPUSH_ALLOW_HTTP === '1' });
 // Claude sign-in expiry monitor (lib/login-expiry.mjs; Ben, 2026-12-11): first check shortly after boot, then every 6 h. A test instance does not run it
 // (it would ask the real claude binary) unless LOGIN_EXPIRY=1; LOGIN_EXPIRY=0 turns it off live. LOGIN_EXPIRY_NOTIFY=0 keeps the checks but sends no push.

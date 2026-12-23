@@ -64,13 +64,14 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/cards\.js$/, ['cards-stub', 'e2e-questions', 'e2e-questions-scroll', 'e2e-card-drafts']],
 	[/^app\/lib\/card-drafts\.mjs$/, ['e2e-card-drafts']], // the check runs it for real in its scripted /api/prefs
 	[/^app\/public\/js\/file-guess\.js$/, ['e2e-file-guess', 'e2e-inline', 'e2e-link-rclick']],
-	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-guess', 'e2e-md-inline', 'e2e-media-overlay', 'popout-chat-stub', 'e2e-csv']],
+	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-guess', 'e2e-md-inline', 'e2e-media-overlay', 'popout-chat-stub', 'e2e-csv', 'ipad-stub', 'pull-interrupt-stub']],
 	[/^app\/public\/js\/csv-[a-z]+\.js$/, ['e2e-csv', 'e2e-file-places']], // the CSV table, its worker, parser and charts
 	[/^app\/(public\/js\/model-view\.js|lib\/vendor3d\.mjs)$/, ['e2e-model-view']], // 3D models in the viewer (starts its own instance)
 	[/^app\/public\/(js\/(dbc-[a-z]+|can-formats)\.js|dbc-view\.css)$/, ['e2e-dbc-view']], // CAN databases in the viewer (starts its own instance)
 	[/^app\/public\/js\/file-places\.js$/, ['e2e-file-places', 'e2e-live-keep', 'viewer-follow-stub', 'popout-chat-stub']], // each file's place in the viewer
 	[/^app\/public\/js\/media-overlay\.js$/, ['e2e-media-overlay', 'e2e-md-inline', 'viewer-stub']], // the media overlay (desktop)
 	[/^app\/public\/js\/md-zoom\.js$/, ['e2e-md-zoom', 'viewer-stub', 'e2e-live-keep']],
+	[/^app\/public\/js\/(office|sheet)-view\.js$/, ['e2e-office', 'e2e-inline']], // Word/Excel/PowerPoint in replies and the viewer; a spreadsheet's sheet tabs (2026-12-23)
 	[/^app\/public\/js\/(outline|zoom-doc|text-layer)\.js$/, ['e2e-text-layer', 'e2e-outline', 'e2e-md-zoom', 'e2e-zoom', 'e2e-office', 'e2e-live-keep', 'viewer-stub', 'e2e-file-places', 'e2e-md-inline']], // the Outline panel (Markdown and PDF), the PDF page view
 	[/^app\/public\/js\/(md-tables|table-tools)\.js$/, ['e2e-md-zoom', 'viewer-stub', 'theme-md-stub', 'transcript-stub', 'e2e-inline']],
 	[/^app\/public\/js\/(convo|signin)\.js$/, ['convo-stub', 'convo-extra-stub', 'sheets-more-stub', 'cards-stub', 'e2e-login-expiry']], // signin.js also holds the sign-in's end line and Renew in App Settings and the #/signin/<profile> link
@@ -95,7 +96,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/vault-page\.js$/, ['vault-page-stub', 'sheets-more-stub']], // the Vault page (opened from App Settings)
 	[/^app\/test\/lib\/(fake-vault|authenticator)\.mjs$/, []], // the fake vault daemon (vault.test.mjs, e2e-vault.mjs) and the test passkey: no smoke check loads them
 	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub', 'ipad-stub']],
-	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub']], // the iPad layout: the files pane's swipe and its header under the status bar (2026-12-22)
+	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub', 'pull-interrupt-stub', 'pane-edges-stub']], // the iPad layout: the files pane's swipe and its header under the status bar (2026-12-22)
 	// pages of their own, outside the main page: no smoke check loads them (they have their own e2e scripts)
 	[/^app\/public\/(terminal\/term|viz\/viz)\.js$/, ['e2e-frame-open']], // their nativeOpen(): windows through build's page in the apps
 	[/^app\/public\/(voice|desktop|terminal|viz|concepts|share|fonts)\//, []],

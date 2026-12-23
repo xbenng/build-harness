@@ -108,6 +108,8 @@ export function shortcutGroups(MAC) {
 			['↑↓ Home End', 'Files pane: walk the files (← → a page at a time, Enter opens)'],
 			['P  C  H', 'Files pane, on a file: pin it / copy its link / hide or show it'],
 			['← →', 'In a picture or video opened from the chat: the previous / next one'],
+			[`${ALT}PageUp  ${ALT}PageDown`, 'In a spreadsheet: the sheet before / after (← → Home End move between its sheet tabs)'],
+			[MAC ? '⌘+  ⌘−  ⌘0' : '⌃+  ⌃−  ⌃0', 'Text, a spreadsheet or a table in the viewer: bigger / smaller / 100% (pinch does the same)'],
 		] },
 		{ name: 'Lists, sheets and dialogs', rows: [
 			['↑↓  Home End', 'Move in any list (sheets, menus, settings options, the slash list)'],
