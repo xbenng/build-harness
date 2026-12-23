@@ -27,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse as parseSchedule, next as nextFire, upcoming as calUpcoming } from './calendar.mjs';
 import { NAS_PROBE, JOBS_READ_TIMEOUT_MS, JOBS_RELOAD_MS, JOBS_RUNNER_DEFAULT } from './config.mjs';
-import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastOk, pushArgs, bounded } from './job-exec.mjs';
+import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastOk, pushArgs, bounded, checkFields, jobWarnings, needsPrint, runClaudeJob, UNTRUSTED_MODES } from './job-exec.mjs';
 import { folderThere } from './machine-projects.mjs';
 export { parseDuration };
 
@@ -57,7 +57,9 @@ export const DEFAULTS = Object.freeze({
 	session: null, if_busy: 'queue', if_asking: 'send', if_gone: 'new',
 	runner: JOBS_RUNNER_DEFAULT, // (lib/config.mjs; "cjob" unless set) who owns the job's clock (G14): "cjob" = cjob's timer, "build" = build-job's timer (JOBS_CLOCK=systemd); a job never has both
 });
-const EXTRA_KEYS = ['account', 'effort', 'machine'];
+// build's own keys (cjob refuses them as unknown, so a job left on cjob's clock fails loudly rather than running unguarded): the untrusted-input guard, the spend cap and the two-pass shape (lib/job-exec.mjs)
+export const GUARD_DEFAULTS = Object.freeze({ untrusted_input: false, max_cost_usd: null, input_command: null, fields: null, extract_prompt: null, max_items: null });
+const EXTRA_KEYS = ['account', 'effort', 'machine', ...Object.keys(GUARD_DEFAULTS)];
 const isHere = (m) => m == null || String(m).trim().toLowerCase() === 'local';
 const PERMISSION_MODES = ['default', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto'];
 
@@ -66,7 +68,7 @@ export function checkJob(name, raw, { accounts = [] } = {}) {
 	if (!NAME_RE.test(name)) throw new Error('bad job name (a-z, 0-9 and -, up to 41 characters)');
 	const unknown = Object.keys(raw || {}).filter((k) => !(k in DEFAULTS) && !EXTRA_KEYS.includes(k)).sort();
 	if (unknown.length) throw new Error(`${name}: unknown keys ${unknown.join(', ')}`);
-	const j = { ...DEFAULTS, allowed_tools: [], env: {}, ...raw };
+	const j = { ...DEFAULTS, ...GUARD_DEFAULTS, allowed_tools: [], env: {}, ...raw };
 	if (j.schedule === null) delete j.schedule;
 	if (!['cmd', 'claude'].includes(j.type)) throw new Error(`${name}: type must be "cmd" or "claude"`);
 	if (j.type === 'cmd' && (typeof j.command !== 'string' || !j.command.trim())) throw new Error(`${name}: a cmd job needs command = "…"`);
@@ -80,6 +82,7 @@ export function checkJob(name, raw, { accounts = [] } = {}) {
 	if (!Array.isArray(j.allowed_tools) || j.allowed_tools.some((t) => typeof t !== 'string')) throw new Error(`${name}: allowed_tools must be a list of strings`);
 	if (j.session != null) throw new Error(`${name}: session (waking an existing chat) is cjob-only for now; build's runner starts a new chat each run`);
 	if (!['cjob', 'build'].includes(j.runner)) throw new Error(`${name}: runner must be "cjob" or "build"`);
+	checkGuard(name, j, raw);
 	parseDuration(j.timeout);
 	const scheds = j.schedule == null ? [] : Array.isArray(j.schedule) ? j.schedule : [j.schedule];
 	for (const s of scheds) { if (typeof s !== 'string') throw new Error(`${name}: schedule must be a string or a list of strings`); try { parseSchedule(s); } catch (e) { throw new Error(`${name}: schedule "${s}": ${e.message}`); } }
@@ -91,6 +94,26 @@ export function checkJob(name, raw, { accounts = [] } = {}) {
 	}
 	if (j.model != null && typeof j.model !== 'string') throw new Error(`${name}: model must be a string`);
 	return { ...j, schedule: scheds.length === 1 ? scheds[0] : scheds.length ? scheds : undefined };
+}
+
+// the untrusted-input keys (design audit JOBS-1/5/6): the same refusal under either clock, since both read jobs through checkJob
+function checkGuard(name, j, raw) {
+	const set = Object.keys(GUARD_DEFAULTS).filter((k) => raw?.[k] != null && raw[k] !== false);
+	if (!set.length) return;
+	if (j.type !== 'claude') throw new Error(`${name}: ${set.join(', ')} ${set.length > 1 ? 'are' : 'is'} for claude jobs`);
+	// untrusted_input and input_command run the job as claude -p on build's own computer (needsPrint): never with machine, where it would be a plain chat
+	if (!isHere(j.machine) && (j.untrusted_input || j.input_command != null)) throw new Error(`${name}: untrusted_input and input_command run the job as claude -p on build's own computer, so they do not go with machine = "${j.machine}"`);
+	if (typeof j.untrusted_input !== 'boolean') throw new Error(`${name}: untrusted_input must be true or false`);
+	if (j.max_cost_usd != null && !(typeof j.max_cost_usd === 'number' && j.max_cost_usd > 0 && j.max_cost_usd <= 1000)) throw new Error(`${name}: max_cost_usd must be a number of dollars above 0 (e.g. 0.5)`);
+	if (j.max_items != null && !(Number.isInteger(j.max_items) && j.max_items > 0 && j.max_items <= 500)) throw new Error(`${name}: max_items must be a whole number from 1 to 500`);
+	if (j.extract_prompt != null && (typeof j.extract_prompt !== 'string' || j.extract_prompt.length > 8000)) throw new Error(`${name}: extract_prompt must be a string of at most 8000 characters`);
+	if (j.input_command != null && (typeof j.input_command !== 'string' || !j.input_command.trim())) throw new Error(`${name}: input_command must be a shell command`);
+	if ((j.input_command != null) !== (j.fields != null)) throw new Error(`${name}: input_command and fields go together (the first pass turns the command's output into those fields)`);
+	if ((j.extract_prompt != null || j.max_items != null) && j.input_command == null) throw new Error(`${name}: extract_prompt and max_items need input_command and fields`);
+	if (j.input_command != null && !j.untrusted_input) throw new Error(`${name}: input_command is for untrusted input: set untrusted_input = true`);
+	if (j.fields != null) try { checkFields(j.fields); } catch (e) { throw new Error(`${name}: ${e.message}`); }
+	if (j.untrusted_input && !UNTRUSTED_MODES.includes(j.permission_mode)) throw new Error(`${name}: untrusted_input = true refuses permission_mode = "${j.permission_mode}" (it would let tools through that allowed_tools does not list); use ${UNTRUSTED_MODES.join(', ')}: it runs in dontAsk either way`);
+	if (j.untrusted_input && j.permission_mode === 'bypassPermissions' && !j.allowed_tools.length) throw new Error(`${name}: untrusted_input = true refuses bypassPermissions without allowed_tools: list the tools the job may use (it then runs in dontAsk mode, every other tool refused)`);
 }
 
 /* A claude job's account (G6): \`account\`, else cjob's env.CLAUDE_CONFIG_DIR matched to the build profile whose folder it is, else the first.
@@ -112,7 +135,8 @@ export class BuiltinJobs {
 	   form; link(id): a chat's link; accounts: profile names; home/projects: where "~" and relative cwds point; dir/state:
 	   JOBS_DIR / JOBS_STATE; now/tick: injectable for tests; autostart: false = no timer (tests drive tick() themselves). */
 	constructor({ dir, state, chat = null, push = () => {}, link = (id) => `/#/s/${id}`, accounts = [], accountDirs = {}, home = os.homedir(), projects = null,
-		onChange = () => {}, now = () => Date.now(), autostart = true, tickMs = TICK_MS, units = null, nasProbe = NAS_PROBE, readTimeoutMs = JOBS_READ_TIMEOUT_MS, reloadMs = JOBS_RELOAD_MS, makeDir = true, reader = {} } = {}) {
+		onChange = () => {}, now = () => Date.now(), autostart = true, tickMs = TICK_MS, units = null, nasProbe = NAS_PROBE, readTimeoutMs = JOBS_READ_TIMEOUT_MS, reloadMs = JOBS_RELOAD_MS, makeDir = true, reader = {}, claude = null } = {}) {
+		this.claudeFn = claude; // a stand-in for runner.mjs claudeRun (tests): the `claude -p` runs of guarded jobs
 		this.gen = 0; this.jw = new Map(); // gen: bumped by a Save and by an abandoned read; a reload from an older generation applies nothing
 		Object.assign(this, { makeDir, dir, state, chat, push, link, accounts, accountDirs, home, projects, onChange, now, tickMs, units, nasProbe, readTimeoutMs, reloadMs });
 		this.rd = { readdir: reader.readdir || fs.readdir, stat: reader.stat || fs.stat }; // injectable so a test can stall the share
@@ -392,8 +416,20 @@ export class BuiltinJobs {
 
 	// a claude job is a build chat: created, named, sent the prompt; done when its turn's result arrives
 	async runClaude(name, job, run, log) {
-		if (!this.chat) throw new Error('claude jobs need the chat manager');
-		const account = this.accountOf(job), at = this.machineOf(job), m = at && this.chat.paired?.get(at.id);
+		if (!this.chat && !needsPrint(job)) throw new Error('claude jobs need the chat manager');
+		const account = this.accountOf(job);
+		// untrusted_input or two passes: a plain `claude -p`, as build-job exec runs it under systemd, so the keys mean the same under either clock (JOBS-6).
+		// Only on build's own computer: checkGuard refuses such a job with machine, and so does this (never a guarded job run unguarded elsewhere)
+		if (needsPrint(job)) {
+			if (!isHere(job.machine)) throw new Error(`untrusted_input and input_command run the job as claude -p on build's own computer; it cannot run on ${job.machine}`);
+			const cwd = this.cwdOf(job);
+			if (!(await exists(cwd))) throw new Error(`cwd ${cwd} does not exist`);
+			const dirs = this.accountDirs || {};
+			if (account != null && !(account in dirs)) throw new Error(`account "${account}" has no config folder known to the server clock (restart build after adding a profile)`);
+			log.write('[build] runs as claude -p (untrusted_input and input_command are enforced there, not in a chat)\n');
+			return runClaudeJob({ name, job, cwd, log, run, account, cfgDir: account == null ? undefined : dirs[account], ...(this.claudeFn ? { claude: this.claudeFn } : {}) });
+		}
+		const at = this.machineOf(job), m = at && this.chat.paired?.get(at.id);
 		if (at && !m) throw new Error(`${at.name} cannot be reached`);
 		const cwd = m ? await folderThere(this.chat, m, job.cwd) : this.cwdOf(job);
 		if (!m && !(await exists(cwd))) throw new Error(`cwd ${cwd} does not exist`);
@@ -401,8 +437,9 @@ export class BuiltinJobs {
 		const when = new Date(run.start).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 		this.chat.store.upsertSession(v.id, { title: clip(`${job.description || name} · ${when}`, 80), titleByUser: true, origin: 'job', job: name, mode: job.permission_mode, ...(job.model ? { model: job.model } : {}), ...(job.effort ? { effort: job.effort } : {}) });
 		log.write(`[build] chat ${v.id} (${this.link(v.id)}), account ${account}${job.model ? `, model ${job.model}` : ''}, ${job.permission_mode}, in ${cwd}${at ? ` on ${at.name}` : ''}\n`);
-		const unapplied = [job.max_turns != null && `max_turns = ${job.max_turns}`, job.allowed_tools.length && `allowed_tools (${job.allowed_tools.length})`].filter(Boolean);
+		const unapplied = [job.max_turns != null && `max_turns = ${job.max_turns}`, job.max_cost_usd != null && `max_cost_usd = ${job.max_cost_usd}`, job.allowed_tools.length && `allowed_tools (${job.allowed_tools.length})`].filter(Boolean);
 		if (unapplied.length) log.write(`[build] not applied to a chat run yet: ${unapplied.join(', ')}\n`);
+		for (const w of jobWarnings(job)) log.write(`[build] warning: ${w}\n`);
 		log.write('\n');
 		const seq0 = v.seq || 0;
 		await this.chat.message(v, { src: 'job', text: `(Scheduled job "${name}" from build's Jobs panel; nobody is watching this chat live. Do the task, then end with a one-line summary of the outcome.)\n\n${job.prompt}` });
@@ -457,6 +494,7 @@ export class BuiltinJobs {
 			type: job?.type || '?', description: job?.description || '', schedule: scheds, manual: Boolean(job) && !scheds.length,
 			model: job?.type === 'claude' ? job.model || null : null, cwd: job?.cwd || null, notify: job?.notify || null, timeout: job?.timeout || null,
 			account: job?.type === 'claude' ? (() => { try { return this.accountOf(job); } catch { return null; } })() : null,
+			warnings: jobWarnings(job), guard: job?.type === 'claude' ? { untrusted: Boolean(job.untrusted_input), twoPass: Boolean(job.input_command), maxTurns: job.max_turns || null, maxCost: job.max_cost_usd ?? null } : null,
 			...(job && !isHere(job.machine) ? { machine: (() => { try { const m = this.machineOf(job); return { id: m.id, name: m.name, online: m.online }; } catch { return { name: job.machine, missing: true }; } })(), waiting: this.waiting.get(name) || null } : {}),
 			next: job && job.enabled && !paused && scheds.length ? (() => { const t = this.nextOf(job); return t ? Math.round(t / 1000) : null; })() : null,
 			last, fails, history: runs.map((r) => ({ ok: r.ok, rc: r.rc, at: r.start, dur: r.duration, cost: r.cost })).reverse(),
@@ -546,9 +584,9 @@ export class BuiltinJobs {
 	}
 }
 
-const runOut = (id, r) => ({ id, ok: Boolean(r.ok), rc: r.rc, trigger: r.trigger, start: Math.round((r.start || 0) * 1000), duration: r.duration, cost: r.cost_usd ?? null, turns: r.turns ?? null, summary: String(r.summary || '').slice(0, 2000), session: r.session_id || null, log: r.log });
+const runOut = (id, r) => ({ id, ok: Boolean(r.ok), rc: r.rc, trigger: r.trigger, start: Math.round((r.start || 0) * 1000), duration: r.duration, cost: r.cost_usd ?? null, turns: r.turns ?? null, summary: String(r.summary || '').slice(0, 2000), session: r.session_id || null, log: r.log, limit: r.limit || null });
 
 // the next few times each schedule fires (the page's preview), like lib/jobs.mjs's systemd-analyze version
 export async function upcoming(scheds, n = 3) { return (scheds || []).slice(0, 6).map((s) => calUpcoming(s, n)); }
 
-export const HELP = (dir) => `Jobs are run by build itself: one folder per job under ${dir} with a job.toml (type = "cmd" runs a shell command; type = "claude" starts a build chat with the prompt). Schedules: systemd calendar ("daily", "Mon..Fri 08:00", "*:0/15", "Sat 10:00 Europe/London") or cron ("0 8 * * 1-5"); a list is allowed; none = manual only. Other keys (defaults as in cjob): description, cwd ("~"), timeout ("15min"), notify ("failure" | "always" | "never"), enabled (true), persistent (true: run once after build was down at the time), needs_nas (true: skip quietly while the NAS_PROBE command fails), env, and for claude jobs model ("sonnet"), permission_mode ("bypassPermissions"), effort, account and machine (a paired machine's name: the chat runs there, cwd is a path there; due while it is offline, it starts once when it is back). Unknown keys are refused. Edits are picked up as soon as the file is saved.`;
+export const HELP = (dir) => `Jobs are run by build itself: one folder per job under ${dir} with a job.toml (type = "cmd" runs a shell command; type = "claude" starts a build chat with the prompt). Schedules: systemd calendar ("daily", "Mon..Fri 08:00", "*:0/15", "Sat 10:00 Europe/London") or cron ("0 8 * * 1-5"); a list is allowed; none = manual only. Other keys (defaults as in cjob): description, cwd ("~"), timeout ("15min"), notify ("failure" | "always" | "never"), enabled (true), persistent (true: run once after build was down at the time), needs_nas (true: skip quietly while the NAS_PROBE command fails), env, and for claude jobs model ("sonnet"), permission_mode ("bypassPermissions"), effort, account, machine (a paired machine's name: the chat runs there, cwd is a path there; due while it is offline, it starts once when it is back), max_turns and max_cost_usd (a spend cap per run, in dollars). A claude job that reads mail, texts or web pages should set untrusted_input = true: it then needs allowed_tools (every other tool is refused) and gets a turn limit; input_command plus fields = { name = "string:200", urgent = "boolean", kind = ["a", "b"] } splits it in two passes, a first one with no tools that turns the command's output into those fields and the acting one that sees only the fields. Jobs with untrusted_input run on build's own computer only (not with machine). Unknown keys are refused. Edits are picked up as soon as the file is saved.`;

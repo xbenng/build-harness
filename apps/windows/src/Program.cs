@@ -8,7 +8,8 @@ namespace BuildApp;
 
 /// Start-up (the Mac's App.swift): one running Build per Windows user. A second start (the Start menu again, a buildapp:// link, the
 /// browser handing back a sign-in through buildvoice://) passes its arguments to the running one over a named pipe and ends.
-/// Arguments: a buildapp:// or buildvoice:// link, --background (start with Windows: tray only), --updated, --uninstall, --quit.
+/// Arguments: a buildapp:// or buildvoice:// link, --background (start with Windows: tray only), --updated, --uninstall, --quit,
+/// --wait-pid <pid> (start once that process has ended), --dump <pid> <file> (Watchdog.cs).
 static class Program
 {
 	// per user and per Windows session (the mutex is session-local; the pipe name is machine-wide, so it carries the session too)
@@ -19,12 +20,20 @@ static class Program
 	[STAThread]
 	static void Main(string[] args)
 	{
+		if (args.Contains("--dump")) { Environment.ExitCode = Watchdog.WriteDump(args); return; } // the hang watchdog's helper (Watchdog.cs)
 		if (args.Contains("--uninstall")) { ApplicationConfiguration.Initialize(); Install.Remove(); return; }
 		// a restart (an update, the web engine going away): the old process must be gone before we look for a running Build
 		var wait = Array.IndexOf(args, "--wait-pid");
 		if (wait >= 0 && wait + 1 < args.Length && int.TryParse(args[wait + 1], out var pid))
 		{
-			try { using var old = System.Diagnostics.Process.GetProcessById(pid); old.WaitForExit(20_000); } catch { }
+			try
+			{
+				using var old = System.Diagnostics.Process.GetProcessById(pid);
+				// a process the hang watchdog killed can linger in a driver call (and keep the single-instance mutex): give it a minute,
+				// then end it again, or this start would find "Build already running" and quietly leave nothing running
+				if (!old.WaitForExit(60_000)) { try { old.Kill(); } catch { } old.WaitForExit(10_000); }
+			}
+			catch { }
 			args = args.Where((_, i) => i != wait && i != wait + 1).ToArray();
 		}
 		// the toolkit starts the exe with -ToastActivated when a toast is clicked while no Build runs: that is an ordinary start
@@ -43,6 +52,7 @@ static class Program
 		Application.ThreadException += (_, e) => Log.Write($"unhandled: {e.Exception}");
 		AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"fatal: {e.ExceptionObject}");
 		if (!WebEngineThere()) return;
+		Watchdog.Start();
 		// run from Downloads (not the installed copy): offer to install, once per version
 		if (!Install.IsInstalled && !args.Contains("--background") && !args.Contains("--updated") && Prefs.Now.DeclinedInstall != Paths.Version)
 		{
@@ -50,6 +60,13 @@ static class Program
 		}
 		Install.RegisterSchemes();
 		using var app = new AppMain(args);
+		// a test PC can make the UI thread hang on purpose to check the watchdog (docs/features/windows-app.md "Hangs")
+		if (int.TryParse(Environment.GetEnvironmentVariable("BUILD_TEST_HANG_S"), out var hang) && hang > 0)
+		{
+			var t = new System.Windows.Forms.Timer { Interval = 20_000 };
+			t.Tick += (_, _) => { t.Stop(); Log.Write($"test: hanging the UI thread for {hang} s"); Thread.Sleep(hang * 1000); };
+			t.Start();
+		}
 		Listen(app);
 		Application.Run(app);
 		GC.KeepAlive(single);
@@ -205,6 +222,7 @@ sealed class AppMain : ApplicationContext
 	public void Quit(Action? restart = null)
 	{
 		if (Main.Quitting) return;
+		Watchdog.Stop(); // a slow exit is not a hang
 		this.restart = restart;
 		Main.Quitting = true;
 		Main.Close();
@@ -213,6 +231,7 @@ sealed class AppMain : ApplicationContext
 
 	protected override void ExitThreadCore()
 	{
+		Watchdog.Stop();
 		Push.Dispose(); HotKey.Dispose(); Tray.Dispose(); Updater.Dispose();
 		base.ExitThreadCore();
 		if (restart != null) { Program.ReleaseSingle(); restart(); }

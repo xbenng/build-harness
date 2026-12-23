@@ -6,9 +6,12 @@
 // desktop_act / desktop_screenshot and Ben's view. Tunnel machines with a desktop need none of it: the call names their t-<name> tab.
 //
 // Saved hosts (no secrets) are a JSON file (REMOTE_HOSTS, default ~/.config/build/remote-hosts.json): address, protocol, port, user,
-// domain, the login file's path, and the last outcome. A login file is either one line (the password; user and domain from the
-// host) or two (line 1 DOMAIN\user, user@domain or user; line 2 the password: the shape chats used before this existed).
-// Lockout guard: a refused login marks the host, and nothing tries it again until the file changes (a new password).
+// domain, where the login is, and the last outcome. Where the login is (private issue #41, 2026-12-22): the vault secret remote/<host>
+// (`vault` on the host; lib/remote-vault.mjs: build never holds the value, a vault run hands it to the client through a FIFO), the default
+// for every new host while the vault runs; or, for hosts saved before and servers with no vault (REMOTE_LOGINS=file), a login file
+// (`cred`): one line (the password; user and domain from the host) or two (line 1 DOMAIN\user, user@domain or user; line 2 the
+// password: the shape chats used before this existed). toVault() moves a file into the vault and deletes it once the copy checks out.
+// Lockout guard: a refused login marks the host, and nothing tries it again until the password changes (the file's or the secret's time).
 import { spawn, execFile } from 'node:child_process';
 import { promises as fs, constants as FS } from 'node:fs';
 import net from 'node:net';
@@ -22,6 +25,7 @@ import { DESK_SLICE } from './desktop.mjs';
 import { killGroup } from './desktop-drivers.mjs';
 import { pidStarted, procStart, procGroup } from './proc-id.mjs';
 import { rdpForward } from './machine-rdp.mjs';
+import { loginName, feedRun, testRun, useError, makeFifo } from './remote-vault.mjs';
 
 const RUN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'remote-run.sh');
 export const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
@@ -57,8 +61,9 @@ export const fromLog = (txt) => {
 export const whoOf = (l) => { const s = String(l || '').trim(); const b = s.indexOf('\\'); if (b > 0) return { domain: s.slice(0, b), user: s.slice(b + 1) }; const a = s.lastIndexOf('@'); return a > 0 ? { user: s.slice(0, a), domain: s.slice(a + 1) } : { user: s, domain: '' }; };
 
 export class Remotes {
-	constructor({ file, credDir, home = os.homedir(), desktops, tunnel = null, systemd = true, freerdp = 'xfreerdp3', vncviewer = 'vncviewer', dataDir = null, off = false, roots = null, opensslConf = '' } = {}) {
-		Object.assign(this, { file, credDir: credDir || path.join(home, '.config'), home, desktops, tunnel, systemd, freerdp, vncviewer, dataDir, off });
+	constructor({ file, credDir, home = os.homedir(), desktops, tunnel = null, systemd = true, freerdp = 'xfreerdp3', vncviewer = 'vncviewer', dataDir = null, off = false, roots = null, opensslConf = '', vault = null, fifoDir = null } = {}) {
+		Object.assign(this, { file, credDir: credDir || path.join(home, '.config'), home, desktops, tunnel, systemd, freerdp, vncviewer, dataDir, off, vault });
+		this.fifoDir = fifoDir || (desktops?.dir ? path.join(desktops.dir, 'logins') : null); // the FIFOs a vault login reaches its client through
 		this.rdpEnv = opensslConf ? { OPENSSL_CONF: opensslConf } : {}; // FreeRDP only: OpenSSL's legacy provider for NTLM's MD4/RC4 (lib/config.mjs FREERDP_OPENSSL_CONF)
 		this.roots = roots || [...secretRoots(), this.credDir]; // where a login file may be: a secret form's places, and this server's own login folder
 		this.fwd = new Map(); // desktop id -> a paired machine's RDP forward (lib/machine-rdp.mjs)
@@ -86,6 +91,10 @@ export class Remotes {
 	defaultCred(name, protocol) { return path.join(this.credDir, protocol, `${name}.cred`); }
 	// the login file: there or not, when it changed, one or two lines; the value is read here and goes nowhere but the clients' stdin
 	async login(h) {
+		if (h.vault) { // in the vault: whether it is there and when it was last set (the lockout guard's "changed"); never the value
+			const m = this.vault ? await this.vault.meta(h.vault).then((x) => x || false, () => null) : null;
+			return m == null ? { exists: false, down: true, vault: h.vault } : { exists: Boolean(m), vault: h.vault, mtime: m ? m.rotated || m.created || 0 : undefined, two: false, who: null, loose: false };
+		}
 		const p = this.abs(h.cred);
 		const st = await fs.lstat(p).catch(() => null);
 		if (!st?.isFile()) return { exists: false, path: p };
@@ -94,6 +103,7 @@ export class Remotes {
 	}
 	// missing | refused (until the file changes) | ok (last test or connect worked) | failed (could not reach it) | saved (never tried)
 	state(h, l) {
+		if (l.down) return 'unavailable'; // a vault login while the vault is not running
 		if (!l.exists) return 'missing';
 		const s = h.status || {};
 		const same = s.mtime != null ? l.mtime === s.mtime : !(l.mtime > s.at); // the outcome is about this very file
@@ -104,7 +114,7 @@ export class Remotes {
 	async pub(h) {
 		const l = await this.login(h);
 		return { name: h.name, address: h.address, protocol: h.protocol, port: h.port || null, user: h.user || (l.who?.user ?? null), domain: h.domain || (l.who?.domain || null), via: h.via || null,
-			cred: this.tilde(this.abs(h.cred)), login: this.state(h, l), loginSaved: l.mtime || null, status: h.status || null, loose: Boolean(l.loose), tunnel: this.tunnelDesk(h.name)?.id || null };
+			cred: h.vault ? null : this.tilde(this.abs(h.cred)), vault: h.vault || null, login: this.state(h, l), loginSaved: l.mtime || null, status: h.status || null, loose: Boolean(l.loose), tunnel: this.tunnelDesk(h.name)?.id || null };
 	}
 	async list() { await this.load(); return Promise.all([...this.hosts.values()].sort((a, b) => a.name.localeCompare(b.name)).map((h) => this.pub(h))); }
 	clients() { return { rdp: this.freerdp, vnc: this.vncviewer }; }
@@ -126,18 +136,30 @@ export class Remotes {
 		const via = b.via === undefined ? old?.via || '' : String(b.via || '').trim();
 		if (via && !/^[A-Za-z0-9._-]{1,64}$/.test(via)) throw err(400, 'via: a tunnel machine name');
 		let cred = old?.cred || this.tilde(this.defaultCred(name, protocol));
+		// a new host's login goes to the vault while it runs (b.vault: connect's own pick); a file Ben names stays a file
+		let vault = b.cred ? null : old ? old.vault || null : this.vault && (await this.vault.available()) ? b.vault || loginName(name) : null;
 		if (b.cred) { const t = await checkTarget(String(b.cred), { cwd: this.home, dataDir: this.dataDir, home: this.home, roots: this.roots }); cred = this.tilde(t.path); }
 		else if (old && old.protocol !== protocol && old.cred === this.tilde(this.defaultCred(name, old.protocol))) cred = this.tilde(this.defaultCred(name, protocol));
-		const h = { ...(old || {}), name, address, protocol, port, user, domain, via, cred, added: old?.added || Date.now(), by: old?.by || by };
+		const h = { ...(old || {}), name, address, protocol, port, user, domain, via, cred, ...(vault ? { vault } : {}), added: old?.added || Date.now(), by: old?.by || by };
+		if (!vault) delete h.vault;
 		// the old outcome no longer says anything, except a refusal: only a new password lifts that (lockout guard; review)
 		if (old && h.status?.state !== 'refused' && (old.address !== address || old.user !== user || old.domain !== domain || old.protocol !== protocol)) delete h.status;
 		this.hosts.set(name, h); await this.save();
+		// a vault login now sent somewhere else: the grants chats hold were approved for the old destination, so they go (review)
+		if (old?.vault && vault === old.vault && this.vault && ['address', 'port', 'protocol', 'user', 'domain', 'via'].some((k) => String(old[k] ?? '') !== String(h[k] ?? ''))) await this.vault.revokeAll(old.vault).then((n) => n && console.log(`[remote] ${name}: ${n} grant(s) on ${old.vault} revoked (its destination changed)`), (e) => console.error(`[remote] ${name}: could not revoke grants on ${old.vault} (${e.message})`));
 		console.log(`[remote] ${old ? 'changed' : 'added'} ${name} (${protocol} ${address}${port ? `:${port}` : ''}) by ${by}`);
 		return this.pub(h);
 	}
 	// Ben's password from the sheet: written like a secret form (lib/secrets.mjs: new 0600 file, renamed into place); write-only
 	async setPassword(name, value) {
 		const h = this.get(name);
+		if (h.vault) { // Ben typed it in the sheet (form: true: the vault's stage 2 trusts a replace he typed himself)
+			if (!this.vault) throw err(503, 'the vault is not available on this server');
+			await this.vault.put(h.vault, secretBody(value), { label: `${PROTOS[h.protocol]} password for ${h.name}`, replace: true, form: true }).catch((e) => { throw err(e.down ? 503 : 500, useError(e)); });
+			h.status = { state: 'saved', at: Date.now() }; await this.save();
+			console.log(`[remote] password replaced for ${name} (vault)`);
+			return this.pub(h);
+		}
 		const t = await checkTarget(this.abs(h.cred), { cwd: this.home, dataDir: this.dataDir, home: this.home, roots: this.roots });
 		const l = await this.login(h);
 		if (l.two && !h.user && l.who) { h.user = l.who.user; h.domain = h.protocol === 'rdp' ? l.who.domain : ''; } // the user was only in the old file's line 1
@@ -150,17 +172,52 @@ export class Remotes {
 		const h = this.get(name);
 		this.hosts.delete(h.name); await this.save();
 		let forgot = false, kept = null;
-		if (forget) {
-			const p = this.abs(h.cred), rel = path.relative(this.credDir, p);
-			if (rel.startsWith('..') || path.isAbsolute(rel) || !/^(rdp|vnc)\/[^/]+\.cred$/.test(rel.split(path.sep).join('/'))) kept = `${this.tilde(p)} is not one of build's own login files (${this.tilde(this.credDir)}/rdp|vnc/*.cred), so it was left`;
-			else if ([...this.hosts.values()].some((o) => this.abs(o.cred) === p)) kept = `another saved host uses ${this.tilde(p)}, so it was left`;
-			else {
-				const st = await fs.lstat(p).catch(() => null);
-				if (st?.isFile()) { const fh = await fs.open(p, FS.O_WRONLY | FS.O_NOFOLLOW); try { await fh.write(Buffer.alloc(st.size)); await fh.sync(); } finally { await fh.close(); } await fs.unlink(p); forgot = true; }
-			}
-		}
-		console.log(`[remote] removed ${h.name}${forgot ? ' and its login file' : ''}`);
+		if (forget && h.vault) {
+			if ([...this.hosts.values()].some((o) => o.vault === h.vault)) kept = `another saved host uses ${h.vault}, so it was left`;
+			else if (!this.vault) kept = `the vault is not available, so ${h.vault} was left in it`;
+			else forgot = await this.vault.del(h.vault).then(() => true, (e) => { kept = `${h.vault} was left in the vault (${useError(e)})`; return false; });
+		} else if (forget) ({ forgot, kept } = await this.forgetFile(this.abs(h.cred)));
+		console.log(`[remote] removed ${h.name}${forgot ? ' and its login' : ''}`);
 		return { removed: h.name, forgot, ...(kept ? { kept } : {}) };
+	}
+	// a login file: overwritten and removed, if it is one of build's own (rdp|vnc/*.cred under credDir) and no saved host uses it
+	async forgetFile(p) {
+		const rel = path.relative(this.credDir, p);
+		if (rel.startsWith('..') || path.isAbsolute(rel) || !/^(rdp|vnc)\/[^/]+\.cred$/.test(rel.split(path.sep).join('/'))) return { forgot: false, kept: `${this.tilde(p)} is not one of build's own login files (${this.tilde(this.credDir)}/rdp|vnc/*.cred), so it was left` };
+		if ([...this.hosts.values()].some((o) => !o.vault && this.abs(o.cred) === p)) return { forgot: false, kept: `another saved host uses ${this.tilde(p)}, so it was left` };
+		const st = await fs.lstat(p).catch(() => null);
+		if (!st?.isFile()) return { forgot: false, kept: null };
+		const fh = await fs.open(p, FS.O_WRONLY | FS.O_NOFOLLOW); try { await fh.write(Buffer.alloc(st.size)); await fh.sync(); } finally { await fh.close(); }
+		await fs.unlink(p);
+		return { forgot: true, kept: null };
+	}
+	// Move a host's login file into the vault (private issue #41): put it as remote/<host>, have the vault compare its copy with the file
+	// (a run that gets the value on stdin and exits 0 only when it equals the file's password line), and only then point the host at the
+	// vault and overwrite and remove the file. A failed check deletes the new secret again and leaves everything as it was.
+	// `use` acts for a chat ({chat, approved | assertion}): the compare is a use, so it needs Ben's approval like any other.
+	async toVault(name, use = {}) {
+		await this.load();
+		const h = this.get(name);
+		if (h.vault) throw err(409, `${h.name}'s login is already in the vault (${h.vault})`);
+		if (!this.vault || !(await this.vault.available())) throw err(503, 'the vault is not running on this server');
+		const l = await this.login(h);
+		if (!l.exists) throw err(409, `${h.name} has no login file to move (${this.tilde(l.path)})`);
+		if (!l.pw) throw err(409, `${h.name}'s login file has no password line`);
+		const vname = loginName(h.name);
+		if (await this.vault.meta(vname, { fresh: true })) throw err(409, `the vault already has ${vname}; remove it there first, or set the password again in the Remote computers sheet`);
+		await this.vault.put(vname, l.pw, { label: `${PROTOS[h.protocol]} password for ${h.name}` });
+		const line = l.two ? '2' : '1';
+		const check = { argv: ['/bin/sh', '-c', 'v=$(cat); f=$(sed -n "$2p" "$1" | tr -d "\\r"); [ -n "$v" ] && [ "$v" = "$f" ]', 'remote-verify', l.path, line], cwd: '/', env: { PATH: '/usr/bin:/bin' }, inject: { how: 'stdin' }, timeout_s: 20 };
+		const why = await this.vault.run(vname, check, use).then((r) => (r.exit === 0 ? null : 'the vault\'s copy did not match the file'), (e) => useError(e));
+		if (why) { await this.vault.del(vname).catch((e) => console.error(`[remote] ${h.name}: could not take ${vname} back out (${e.message})`)); return { moved: false, msg: why, host: await this.pub(h) }; }
+		if (l.two && !h.user && l.who) { h.user = l.who.user; h.domain = h.protocol === 'rdp' ? l.who.domain : ''; } // line 1 named the user
+		h.vault = vname;
+		const nl = await this.login(h);
+		if (h.status && (h.status.mtime != null || h.status.state === 'refused') && nl.mtime != null) h.status.mtime = nl.mtime; // the same password: its outcome (a refusal above all) carries over
+		await this.save();
+		const f = await this.forgetFile(l.path);
+		console.log(`[remote] ${h.name}: login moved into the vault as ${vname}${f.forgot ? ', file removed' : ''}`);
+		return { moved: true, vault: vname, fileRemoved: f.forgot, ...(f.kept ? { kept: f.kept } : {}), host: await this.pub(h) };
 	}
 	// mtime: the login file the attempt used. A refusal is never overwritten by an outcome for that same file (a VNC probe, a late answer)
 	setStatus(h, state, msg = null, mtime = null) {
@@ -174,23 +231,29 @@ export class Remotes {
 	tunnelDesk(name) { const n = String(name).toLowerCase(); return this.desktops?.list().find((d) => d.kind === 'tunnel' && (d.id === `t-${n}` || String(d.display).toLowerCase() === n)) || null; }
 
 	// Test: RDP signs in and out at once (+auth-only: no session, nobody bumped); VNC only says what the server offers
-	async test(name) {
+	async test(name, { use = {} } = {}) {
 		const h = this.get(name);
 		if (this.busy.has(h.name)) throw err(409, `a login for ${h.name} is already being tried; wait for it`);
-		const p = this.testNow(h).finally(() => this.busy.delete(h.name));
+		const p = this.testNow(h, use).finally(() => this.busy.delete(h.name));
 		this.busy.set(h.name, { what: 'test', p });
 		return p;
 	}
-	async testNow(h) {
+	async testNow(h, use = {}) {
 		const name = h.name, l = await this.login(h);
 		if (h.protocol === 'vnc') return this.probeVnc(h, l.mtime ?? null);
+		if (l.down) throw err(503, `${name}'s login is in the vault, which is not running`);
 		if (!l.exists) throw err(409, `no login saved for ${name}`);
 		if (this.state(h, l) === 'refused') throw err(409, `${name}'s login was refused at ${new Date(h.status.at).toLocaleString()}; replace the password before trying again (lockout guard)`);
 		const who = this.who(h, l);
 		if (!who.user) throw err(409, `${name} has no user name: add one`);
 		if (h.via) throw err(409, `${name} is reached through the tunnel; Connect tests it`);
+		const args = [`/v:${this.target(h)}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', ...RDP_TEST];
+		if (l.vault) { // the vault runs FreeRDP with the value on stdin; nothing was tried when the use itself fails
+			let r; try { r = await this.vault.run(h.vault, testRun(this.freerdp, args, { opensslConf: this.rdpEnv.OPENSSL_CONF, env: { HOME: this.home } }), use); } catch (e) { return { state: 'failed', msg: useError(e), host: await this.pub(h) }; }
+			return this.tested(h, l, { code: r.exit, buf: `${r.stdout || ''}\n${r.stderr || ''}` });
+		}
 		const out = await new Promise((resolve) => {
-			const p = spawn(this.freerdp, [`/v:${this.target(h)}`, `/u:${who.user}`, ...(who.domain ? [`/d:${who.domain}`] : []), '/from-stdin:force', '+auth-only', '/cert:ignore', "/auth-pkg-list:!kerberos", '/log-level:INFO'],
+			const p = spawn(this.freerdp, args,
 				{ env: cleanEnv({ DISPLAY: '', ...this.rdpEnv }), stdio: ['pipe', 'pipe', 'pipe'] });
 			let buf = ''; const add = (d) => { buf = (buf + d).slice(-65536); };
 			p.stdout.on('data', add); p.stderr.on('data', add);
@@ -199,6 +262,10 @@ export class Remotes {
 			p.on('close', (code) => { clearTimeout(t); resolve({ code, buf }); });
 			p.stdin.on('error', () => {}); p.stdin.end(`${l.pw}\n`);
 		});
+		return this.tested(h, l, out);
+	}
+	async tested(h, l, out) {
+		const name = h.name;
 		const r = fromLog(out.buf) || (out.code === 0 || AUTH_ONLY_OK.test(out.buf) ? { state: 'ok', msg: 'signed in and out (test only: no session was opened)' } : { state: 'failed', msg: out.buf.trim().split('\n').at(-1)?.slice(0, 160) || `exit ${out.code}` });
 		this.setStatus(h, r.state, r.msg, l.mtime);
 		console.log(`[remote] test ${name}: ${r.state}`);
@@ -227,7 +294,20 @@ export class Remotes {
 	target(h, port = null) { const a = IP6_RE.test(h.address) && h.address.includes(':') ? `[${h.address}]` : h.address; const p = port || h.port; return h.protocol === 'vnc' ? `${a}::${p || 5900}` : `${a}${p ? `:${p}` : ''}`; }
 
 	/* Connect: one call from a chat (remote_connect) or the sheet. Answers {kind: 'tunnel'|'need-login'|'refused'|'remote', ...}. */
-	async connect(a = {}, { session = null, by = 'tool' } = {}) {
+	// the saved host a remote_connect call will sign in to with a vault login (its approval card: lib/remotetools.mjs), else null
+	async savedFor(a = {}) {
+		await this.load();
+		const name = String(a.host || a.name || '').trim().toLowerCase();
+		if (!name || (!a.protocol && !a.address && this.tunnelDesk(name))) return null;
+		let h = this.hosts.get(name);
+		if (!h && !a.address) { const ms = this.machineScreen(name); if (ms) h = this.hosts.get(machineName(ms)); }
+		if (!h) h = this.hosts.get(NAME_RE.test(name) ? name : String(a.address || name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63)); // as connect() names it
+		return h?.vault ? h : null;
+	}
+	fifoOf(h) { return path.join(this.fifoDir, `${h.name}.fifo`); }
+	feedFor(h) { return feedRun(this.fifoOf(h)); }
+	// `use`: who the vault login is used for ({chat, approved | assertion}; lib/remote-vault.mjs)
+	async connect(a = {}, { session = null, by = 'tool', use = {} } = {}) {
 		if (this.off) throw err(503, 'remote connections are turned off on this server (REMOTE_CONNECT=0)');
 		await this.load();
 		let name = String(a.host || a.name || '').trim().toLowerCase();
@@ -236,7 +316,7 @@ export class Remotes {
 		let h = this.hosts.get(name);
 		const ms = !h && !a.address ? this.machineScreen(name) : null;
 		if (ms) { // a paired Windows machine: RDP through its agent, saved like any host (its own login; the sheet changes it)
-			const mname = String(ms.machine.name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63) || ms.machine.id;
+			const mname = machineName(ms);
 			h = this.hosts.get(mname);
 			if (!h) { await this.upsert({ name: mname, address: '127.0.0.1', protocol: 'rdp', user: a.user || this.desktops.get(ms.id)?.user || '', via: ms.machine.id }, { by }); h = this.hosts.get(mname); }
 		}
@@ -247,16 +327,16 @@ export class Remotes {
 			if (!h && (a.protocol || a.user || a.address)) {
 				// Security (review): a host a chat adds never takes over a login file that is already there: it may hold another machine's
 				// password, and the chat chose the address. It gets a file of its own, so Ben types the password for THIS address (a form).
-				const proto = a.protocol || 'rdp', def = this.defaultCred(name, proto);
-				const taken = by === 'tool' && (await fs.lstat(def).then(() => true, () => false));
-				await this.upsert({ name, address, protocol: proto, port: a.port, user: a.user, domain: a.domain, ...(taken ? { cred: path.join(path.dirname(def), `${name}-${randomBytes(3).toString('hex')}.cred`) } : {}) }, { by });
+				const proto = a.protocol || 'rdp', def = this.defaultCred(name, proto), inVault = this.vault && (await this.vault.available()), fresh = `${name}-${randomBytes(3).toString('hex')}`;
+				const taken = by === 'tool' && (inVault ? Boolean(await this.vault.meta(loginName(name), { fresh: true }).catch(() => null)) : await fs.lstat(def).then(() => true, () => false));
+				await this.upsert({ name, address, protocol: proto, port: a.port, user: a.user, domain: a.domain, ...(taken ? (inVault ? { vault: loginName(fresh) } : { cred: path.join(path.dirname(def), `${fresh}.cred`) }) : {}) }, { by });
 				h = this.hosts.get(name);
 			}
 			if (!h) throw err(404, `no saved host "${name}": give protocol (rdp or vnc) and user to add it, or an address`);
 		} else {
 			// a saved host is used as saved: only Ben changes its address, user, domain, port or protocol (the sheet), or a chat could send
 			// its saved password somewhere else (review)
-			const noLogin = !(await this.login(h)).exists, dport = h.protocol === 'vnc' ? 5900 : 3389;
+			const l0 = await this.login(h), noLogin = !l0.exists && !l0.down, dport = h.protocol === 'vnc' ? 5900 : 3389;
 			const fill = noLogin ? ['user', 'domain'].filter((k) => !h[k] && a[k]) : []; // a user name for a host with no password yet (need-user): allowed (review)
 			const diff = [['address', a.address, h.address], ['user', a.user, h.user], ['domain', a.domain, h.domain], ['port', a.port, h.port ?? dport], ['protocol', a.protocol, h.protocol]].filter(([k, x, y]) => !fill.includes(k) && x != null && x !== '' && String(x).toLowerCase() !== String(y ?? '').toLowerCase());
 			if (!diff.length && fill.length) { await this.upsert({ name: h.name, ...Object.fromEntries(fill.map((k) => [k, a[k]])) }, { by }); h = this.hosts.get(h.name); } // upsert stores a new object
@@ -265,14 +345,15 @@ export class Remotes {
 		const cur = this.busy.get(h.name);
 		if (cur?.what === 'connect') return cur.p;
 		if (cur) throw err(409, `a login for ${h.name} is already being tried (a test); wait for it`);
-		const p = this.open(h, { session, by, width: a.width, height: a.height }).finally(() => this.busy.delete(h.name));
+		const p = this.open(h, { session, by, use, width: a.width, height: a.height }).finally(() => this.busy.delete(h.name));
 		this.busy.set(h.name, { what: 'connect', p });
 		return p;
 	}
-	async open(h, { session, by, width, height }) {
+	async open(h, { session, by, use, width, height }) {
 		const l = await this.login(h);
+		if (l.down) return { kind: 'unavailable', msg: useError({ down: true }), host: await this.pub(h) };
 		if (h.protocol === 'rdp' && !h.user && !l.who?.user) return { kind: 'need-user', host: await this.pub(h) }; // before a form: it names the user
-		if (!l.exists) return { kind: 'need-login', host: await this.pub(h), path: l.path };
+		if (!l.exists) return { kind: 'need-login', host: await this.pub(h), ...(l.vault ? { vault: l.vault } : { path: l.path }) };
 		if (this.state(h, l) === 'refused') return { kind: 'refused', host: await this.pub(h), msg: h.status.msg };
 		const who = this.who(h, l);
 		if (l.two && !h.user && who.user) { h.user = who.user; h.domain = who.domain; await this.save(); } // remember who it is, so a new password can be one line
@@ -282,10 +363,10 @@ export class Remotes {
 		if (have && (await this.clientAlive(D.get(have.id)))) return { kind: 'remote', desktop: have, already: true, host: await this.pub(h) };
 		const d = have || await D.start({ label: `${PROTOS[h.protocol]} · ${h.name}`, session, by, width, height, light: true });
 		const r = D.get(d.id);
-		try { return await this.run1(h, l, who, r, { have, by }); }
+		try { return await this.run1(h, l, who, r, { have, by, use }); }
 		catch (e) { await this.killClient(r).catch(() => {}); if (!have) await D.stop(r.id, `${h.name}: ${e.message}`.slice(0, 120)).catch(() => {}); else if (r.preFit) await this.unprobe(r); throw e; } // nothing left half-made (review)
 	}
-	async run1(h, l, who, r, { have, by }) {
+	async run1(h, l, who, r, { have, by, use }) {
 		const D = this.desktops, d = r;
 		await fs.rm(this.logOf(r), { force: true });
 		const pm = h.via ? this.paired(h.via) : null; // a paired machine (lib/machine-rdp.mjs): RDP through its agent
@@ -309,7 +390,12 @@ export class Remotes {
 			...(viaM ? { RC_VIA_BIN: this.tunnel.bin, RC_VIA_ID: viaM.id, RC_VIA_PORT: String(h.port || (h.protocol === 'vnc' ? 5900 : 3389)), RC_LOCAL_PORT: String(lport), ...(this.tunnel.relay ? { TUNNEL_RELAY: this.tunnel.relay } : {}) } : {}) };
 		const line = l.two ? '2' : '1';
 		r.remote = { host: h.name, protocol: h.protocol, at: Date.now() };
-		await this.launch(r, [RUN, h.protocol, l.path, line, '--', ...args], env);
+		const fifo = l.vault ? await makeFifo(this.fifoDir, this.fifoOf(h), (f) => run('mkfifo', ['-m', '600', f])) : null;
+		await this.launch(r, [RUN, h.protocol, fifo || l.path, fifo ? '1' : line, '--', ...args], env);
+		if (fifo) { // the vault hands the value to the client through the FIFO; a use it refuses ends the attempt with nothing tried
+			const bad = await this.feed(r, h, fifo, use);
+			if (bad) { await this.killClient(r); if (!have) await D.stop(r.id, `${h.name}: login not handed over`).catch(() => {}); else if (fit) await this.unprobe(r); return { kind: 'failed', msg: bad, host: await this.pub(h) }; }
+		}
 		D.save(); if (by === 'tool') D.touch(r.id, `connecting to ${h.name} (${PROTOS[h.protocol]})`); // the page says "Claude: …" only for Claude's
 		console.log(`[remote] connect ${h.name} (${h.protocol} ${addr}${viaM ? ` via tunnel ${viaM.name}` : pm ? ` through ${pm.label}'s agent` : ''}) on :${r.id} by ${by}`);
 		const out = await this.watch(r, h.protocol);
@@ -331,6 +417,23 @@ export class Remotes {
 		}
 		if (out.state === 'ok') { this.setStatus(h, 'ok', 'connected', l.mtime); if (fit) await this.fit(r, h).catch((e) => console.log(`[remote] ${h.name}: fit failed (${e.message})`)); }
 		return { kind: 'remote', desktop: D.pub(r), state: out.state === 'ok' ? 'connected' : 'starting', host: await this.pub(h) };
+	}
+	// One vault use writes the login into the FIFO the client is reading; null when handed over (or the client ended first: watch()
+	// then reads why from its log), else why not. A client gone before it opened the FIFO would leave the vault's writer waiting, so
+	// it is opened here once (nothing read) to let the writer fail at once.
+	async feed(r, h, fifo, use) {
+		let done = false, died = false;
+		const p = this.vault.run(h.vault, feedRun(fifo), use).then((x) => (x.exit === 0 ? null : `the login could not be handed to the client (exit ${x.exit})`), (e) => useError(e)).finally(() => { done = true; });
+		while (!done) {
+			await Promise.race([p, wait(500)]);
+			if (!done && !died && !(await this.clientAlive(r))) { died = true; await fs.open(fifo, FS.O_RDONLY | FS.O_NONBLOCK).then((fh) => fh.close(), () => {}); }
+		}
+		const bad = await p;
+		// whatever happened, a writer still waiting to open the FIFO (a vault run that timed out: its `cat` may outlive the kill) gets a reader
+		// that closes at once, so it fails instead of holding the value; then the FIFO goes
+		await fs.open(fifo, FS.O_RDONLY | FS.O_NONBLOCK).then((fh) => fh.close(), () => {});
+		await fs.rm(fifo, { force: true }).catch(() => {});
+		return died ? null : bad;
 	}
 	// VNC: TigerVNC shows the remote screen pixel for pixel and cannot scale, so full screen on a 1280x800 desktop showed only a Mac's
 	// top-left corner (Ben, 2026-12-05: "make it so build can see the whole screen native to the app"). On the oversized desktop the
@@ -429,4 +532,6 @@ export class Remotes {
 		return { state: 'starting' };
 	}
 }
+const machineName = (ms) => String(ms.machine.name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63) || ms.machine.id;
+const RDP_TEST = ['+auth-only', '/cert:ignore', '/auth-pkg-list:!kerberos', '/log-level:INFO'];
 const freePort = () => new Promise((resolve, reject) => { const s = net.createServer(); s.on('error', reject); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });

@@ -40,6 +40,18 @@ test('an ok job: record, log, cache, env, cwd', async () => {
 	} finally { t.done(); }
 });
 
+test('a job with a paired machine is refused by this runner, not run here (public sync review 2026-12-22)', async () => {
+	const t = setup();
+	try {
+		mkdirSync(path.join(t.jobsDir, 'm'), { recursive: true });
+		writeFileSync(path.join(t.jobsDir, 'm', 'job.toml'), 'type = "claude"\nrunner = "build"\nprompt = "hi"\nmachine = "laptop"\ncwd = "~/x"\n');
+		const ran = [];
+		assert.equal(await execJob('m', { ...t.opts, claude: async (a) => { ran.push(a); return { code: 0, stdout: '', stderr: '' }; } }), 2);
+		assert.deepEqual(ran, [], 'claude never ran');
+		assert.match(t.runs('m')[0].summary, /machine = "laptop" needs build's own clock/);
+	} finally { t.done(); }
+});
+
 test('a failing job exits with its rc; the push rules are cjob\'s (ok to failed once, then recovered)', async () => {
 	const t = setup({ f: 'command = "echo broke; exit 3"' });
 	try {

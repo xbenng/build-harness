@@ -84,7 +84,7 @@ for (const [name, vp, phone] of [['desktop', { width: 1280, height: 860 }, false
 	let ids = await drawn();
 	check(`${name}: one header, its chats under it (A2, A3), newest first`, (await heads()).join() === 'pp-alpha' && await asRun(A2) && await asRun(A3) && ids.indexOf(A2) < ids.indexOf(A3), JSON.stringify([await heads(), await asRun(A2)]));
 	check(`${name}: the pinned chat A1 stays in Pinned only (not in the group, once)`, !(await asRun(A1)) && ids.filter((i) => i === A1).length === 1);
-	const order = await p.evaluate(() => [...document.querySelector('#sessions').children].map((c) => c.classList.contains('slabel') ? 'L:' + c.textContent.trim() : c.classList.contains('projhead-wrap') ? 'H' : c.dataset.id || c.className));
+	const order = await p.evaluate(() => [...document.querySelector('#sessions').children].filter((c) => !c.classList.contains('grpmore')).map((c) => c.classList.contains('slabel') ? 'L:' + c.textContent.trim() : c.classList.contains('pinhead-wrap') ? 'L:Pinned' : c.classList.contains('projhead-wrap') ? 'H' : c.dataset.id || c.className)); // the Pinned fold header (12-17) counts as its label; group footers (js/group-more.js) are left out
 	const iPinned = order.indexOf('L:Pinned'), iH = order.indexOf('H'), iRecent = order.findIndex((x) => /^L:Recent/.test(x));
 	check(`${name}: Pinned label, A1, header, A2, A3, then Recent; no label of its own`, iPinned === 0 && order[1] === A1 && iH === 2 && order.indexOf(A2) > 2 && order.indexOf(A3) > 2 && iRecent > order.indexOf(A3) && order.filter((x) => x.startsWith('L:')).length === 2, JSON.stringify(order.slice(0, 8)));
 	const recentIds = ids.slice(ids.indexOf(A3) + 1);
@@ -200,10 +200,10 @@ for (const [name, vp, phone] of [['desktop', { width: 1280, height: 860 }, false
 	// (the fixture chats are idle: a zero count is not drawn, shown above)
 	// show more: eight, then the rest by tap
 	await api('PUT', '/api/prefs', { pinnedProjects: ['pp-gamma'], tab: 'x' }); await p.waitForTimeout(1500);
-	check(`${name}: a group of ten shows eight and "Show 2 more of 2"`, (await p.evaluate(() => document.querySelectorAll('.srow-wrap.projrun').length)) === 8 && /Show 2 more of 2/.test(await p.textContent('.projmore').catch(() => '')));
+	check(`${name}: a group of ten shows eight and "Show 2 more"`, (await p.evaluate(() => document.querySelectorAll('.srow-wrap.projrun').length)) === 8 && /^Show 2 more$/.test(await p.textContent('.projmore .gm-more').catch(() => ''))); // 5 a press since 2026-12-22 (js/group-more.js)
 	check(`${name}: newest first (the youngest fixture chat on top)`, (await drawn()).indexOf(G[0]) < (await drawn()).indexOf(G[7]));
-	await p.click('.projmore'); await p.waitForTimeout(500);
-	check(`${name}: tapping Show more draws the rest`, (await p.evaluate(() => document.querySelectorAll('.srow-wrap.projrun').length)) === 10 && !(await p.$('.projmore')));
+	await p.click('.projmore .gm-more'); await p.waitForTimeout(500);
+	check(`${name}: tapping Show more draws the rest (the footer keeps its collapse button)`, (await p.evaluate(() => document.querySelectorAll('.srow-wrap.projrun').length)) === 10 && !(await p.$('.projmore .gm-more')) && Boolean(await p.$('.projmore .gm-fold')));
 	// the keyboard's list order: S.visible follows the drawn order (⌥↓ walks it)
 	const walk = await p.evaluate(() => [...document.querySelectorAll('#sessions .srow')].map((r) => r.dataset.id));
 	check(`${name}: the group's rows are drawn after the pinned chat and before Recent`, walk.indexOf(A1) < walk.indexOf(G[0]) && walk.indexOf(G[9]) < walk.indexOf(A2) || walk.indexOf(G[9]) < walk.indexOf(B1));

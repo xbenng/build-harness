@@ -4,7 +4,8 @@
 // screen, opened here), remove (optionally deleting the login file). desk.js calls remoteSheet(ctx) with its own helpers.
 const STATE = {
 	missing: ['no login', 'No password saved yet'], saved: ['saved', 'Saved, not tried yet'], ok: ['worked', 'The last test or connection worked'],
-	refused: ['refused', 'The login was refused: it is not tried again until you enter a new password (account lockout guard)'], failed: ['unreachable', 'Could not reach it last time']
+	refused: ['refused', 'The login was refused: it is not tried again until you enter a new password (account lockout guard)'], failed: ['unreachable', 'Could not reach it last time'],
+	unavailable: ['vault off', 'Its login is in the vault, which is not running']
 };
 const when = (ms) => (ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
@@ -50,7 +51,7 @@ export async function connect(ctx, x, close = () => {}) { // also the RDP button
 		if (r.kind === 'need-login') { ctx.note('Enter the password first', 3000); return editSheet(ctx, r.host, { pw: true }); }
 		if (r.kind === 'need-user') { ctx.note('Add the user name first', 3000); return editSheet(ctx, r.host); }
 		if (r.kind === 'refused') { ctx.note(`${x.name}: the login was refused${r.msg ? ` (${r.msg})` : ''}. Enter the right password.`, 6000); return editSheet(ctx, r.host, { pw: true }); }
-		if (r.kind === 'failed') { ctx.note(`${x.name}: ${r.msg}`, 7000); return remoteSheet(ctx); }
+		if (r.kind === 'failed' || r.kind === 'unavailable') { ctx.note(`${x.name}: ${r.msg}`, 7000); return remoteSheet(ctx); }
 		ctx.note(r.state === 'connected' ? `Connected to ${x.name}` : `${x.name} is starting…`, 3000);
 		close(); await ctx.load(); ctx.open(r.desktop.id);
 	} catch (e) { ctx.note(e.message, 6000); }
@@ -86,9 +87,9 @@ function editSheet(ctx, x, { pw = false } = {}) {
 		isNew ? [h('label', null, 'Name ', h('small', null, '(what you and Claude call it)')), name] : null,
 		h('label', null, 'Protocol'), proto, h('label', null, 'Address'), addr, h('label', null, 'Port'), port,
 		h('label', null, 'User'), user, domRow,
-		h('label', null, 'Password ', h('small', null, x?.login === 'refused' ? '(the saved one was refused: enter the right one)' : '(saved on this machine only; never shown again)')), pass,
+		h('label', null, 'Password ', h('small', null, x?.login === 'refused' ? '(the saved one was refused: enter the right one)' : !x ? '(never shown again)' : x.vault ? '(kept in the vault; never shown again)' : '(saved in a file on this machine; never shown again)')), pass,
 		h('details', { class: 'rh-more' }, h('summary', null, 'More'), h('label', null, 'Through the tunnel ', h('small', null, '(for a machine off the LAN: RDP over tunnel forward)')), via,
-			x ? h('p', { class: 'hint' }, `Login file: ${x.cred}`) : null),
+			x ? h('p', { class: 'hint' }, x.vault ? `Login: ${x.vault} in the vault` : `Login file: ${x.cred} (a plain file any chat can read: ask Claude to move it into the vault with remote_login_to_vault)`) : null),
 		h('div', { class: 'row' }, save, h('button', { class: 'btn quiet', type: 'button', onclick: () => remoteSheet(ctx) }, 'Back'), remove));
 	sync();
 	setTimeout(() => (pw ? pass : isNew ? name : addr).focus(), 50);
@@ -99,7 +100,7 @@ function removeSheet(ctx, x) {
 	const forget = h('input', { type: 'checkbox', id: 'rm-forget' });
 	const close = sheet(h('h3', null, `Remove ${x.name}?`),
 		h('p', { class: 'hint mt-0' }, 'It leaves the list. A session that is open keeps running until its desktop is stopped.'),
-		h('label', { class: 'check', for: 'rm-forget' }, forget, ` Also delete its login file (${x.cred})`),
+		h('label', { class: 'check', for: 'rm-forget' }, forget, x.vault ? ` Also delete its login (${x.vault} in the vault)` : ` Also delete its login file (${x.cred})`),
 		h('div', { class: 'row' },
 			h('button', { class: 'btn', type: 'button', onclick: async () => { try { await api('DELETE', `/api/remote/${x.name}${forget.checked ? '?forget=1' : ''}`); note(`Removed ${x.name}`); remoteSheet(ctx); } catch (e) { note(e.message, 5000); } } }, 'Remove'),
 			h('button', { class: 'btn quiet', type: 'button', onclick: () => editSheet(ctx, x) }, 'Cancel')));

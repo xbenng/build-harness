@@ -26,6 +26,10 @@ const pathsFor = () => { const dataDir = DATA_DIR; return { dataDir, jobsDir: JO
 /* The job: job.toml from JOBS_DIR (every call bounded by a timer: a stalled share hangs open/stat/read for good), checked, cached as
    STATE/<name>/job.json. The cache stands in only when the folder itself is unavailable (timeout, EIO, ESTALE ...): a job.toml that is
    gone (ENOENT) or broken is an error, never a reason to keep running an old copy. */
+// a job with machine runs a chat on a paired machine, which only build's own clock can start; this runner would run it here instead
+// (public sync review 2026-12-22: a timer left from before machine was added kept firing). Refused, as jobs-builtin evalJob does under units.
+const localOnly = (name, job) => { if (job.machine != null && String(job.machine).trim().toLowerCase() !== 'local') throw new Error(`${name}: machine = "${job.machine}" needs build's own clock (JOBS_CLOCK=systemd runs jobs on this computer); not run`); return job; };
+
 export async function loadJob(name, { jobsDir, stateDir, readTimeoutMs = 15_000, warn = () => {} }) {
 	const cache = path.join(stateDir, name, 'job.json'), file = path.join(jobsDir, name, 'job.toml');
 	let toml = null, mtime = null;
@@ -35,11 +39,11 @@ export async function loadJob(name, { jobsDir, stateDir, readTimeoutMs = 15_000,
 		if (e.code === 'ENOENT' && (await bounded(fs.stat(jobsDir), readTimeoutMs, `stat ${jobsDir}`).then(() => true, () => false))) throw new Error(`${file} does not exist (the job was deleted?)`);
 		let raw; try { raw = JSON.parse(await fs.readFile(cache, 'utf8')).job; if (!raw) throw new Error('empty'); } catch { throw new Error(`cannot read ${file} (${e.message}) and there is no cached copy`); }
 		warn(`[build-job] ${name}: job.toml unreadable (${e.message}); using the cached copy`);
-		return { job: checkJob(name, raw), source: 'cache' };
+		return { job: localOnly(name, checkJob(name, raw)), source: 'cache' };
 	}
 	const r = await parseToml(toml);
 	if (!r.ok) throw new Error(r.error);
-	const job = checkJob(name, r.data);
+	const job = localOnly(name, checkJob(name, r.data));
 	// the cache is jobs-builtin.mjs's own (STATE/<name>/job.json = { job, toml, mtime }), refreshed here too so a run keeps it current
 	try { await fs.mkdir(path.dirname(cache), { recursive: true }); await fs.writeFile(cache + '.tmp', JSON.stringify({ job, toml, mtime })); await fs.rename(cache + '.tmp', cache); } catch {}
 	return { job, source: 'toml' };
@@ -77,7 +81,7 @@ async function execInner(name, opts, run, out) {
 		const result = await finishRun({ dir: o.dir, id, logPath: o.logPath, log: o.log, trigger, start, end: Date.now(), rec });
 		if (!rec.skipped) { const args = pushArgs(name, job, result, prevOk); if (args) await push(args, !result.ok); }
 		// an ok claude run's chat is filed away; a failed or timed-out one stays visible in the sidebar for Ben to see
-		if (result.ok && !rec.skipped && result.session_id && result.account) await markFn({ session: result.session_id, account: result.account, cwd: result.cwd || null, job: name, at: start });
+		if (result.ok && !rec.skipped && result.account) for (const session of new Set([result.extract?.session, result.session_id].filter(Boolean))) await markFn({ session, account: result.account, cwd: result.cwd || null, job: name, at: start }); // a two-pass run: its first pass too
 		await pokeFn();
 		return rcOf(result);
 	};

@@ -59,6 +59,11 @@
    },
    {
     "k": "other",
+    "cls": "grpmore pinmore",
+    "text": ""
+   },
+   {
+    "k": "other",
     "cls": "slabel scratchlbl",
     "text": "RecentHidden · Archived 2"
    },
@@ -532,6 +537,7 @@
   "s1",
   "s2",
   "s3",
+  "",
   "RecentHidden · Archived 2",
   "s4",
   "s5",
@@ -561,7 +567,7 @@
   "s29",
   "s30"
  ],
- "scratchHidden": 30,
+ "scratchHidden": 31,
  "livingMark": {
   "svg": true,
   "rects": 15,

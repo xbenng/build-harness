@@ -157,7 +157,7 @@ function reconcile(box, kids) {
 let FLIP_IDS = [], FLIP_KEY = '';
 function flipStart(box, rows, oldRows) {
 	const ids = rows.map((r) => r.id), prev = FLIP_IDS; FLIP_IDS = ids;
-	const key = [S.q || '', S.qAll, S.account, S.project, S.showScratch, S.hideScratch, S.showJobs, S.live, S.jobsOpen, S.moreOpen, S.archivedN, [...S.jobOpen].join(','), [...(S.jobAll || [])].join(','), S.archOpen, S.archShow, JSON.stringify(S.projFold), JSON.stringify(S.sectFold), JSON.stringify(S.groupShow)].join('\x1f'), was = FLIP_KEY; FLIP_KEY = key;
+	const key = [S.q || '', S.qAll, S.account, S.project, S.showScratch, S.hideScratch, S.showJobs, S.live, S.jobsOpen, S.moreOpen, S.archivedN, [...S.jobOpen].join(','), [...(S.jobAll || [])].join(','), S.archOpen, S.archShow, JSON.stringify(S.projFold), JSON.stringify(S.sectFold), JSON.stringify(S.groupShow), JSON.stringify(S.groupMax)].join('\x1f'), was = FLIP_KEY; FLIP_KEY = key;
 	if (key !== was) return null; // a chip, the search box or the scratch toggle changed WHICH chats are listed: that is not chats moving
 	if (S.q || !prev.length || ids.length === prev.length && ids.every((id, i) => id === prev[i])) return null;
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.visibilityState !== 'visible') return null;

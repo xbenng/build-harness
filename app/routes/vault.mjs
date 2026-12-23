@@ -8,10 +8,10 @@
 // Stage 2 (docs/features/vault.md): an approval is a passkey assertion over a challenge the vault issued; build forwards it and never
 // treats its own verification as enough. vaultApproval() is what /respond runs for a vault or sudo card.
 import { VAULT_LOCAL_APPROVE } from '../lib/config.mjs';
-import { vaultGrants, vaultAudit, vaultList, vaultRevoke, validName, VaultError, fromThisMachine, vaultCheck, vaultCall, vaultChallenge, vaultSudoPending, vaultSudoAnswer, faceOptions, assertionShape } from '../lib/vault.mjs';
+import { vaultGrants, vaultAudit, vaultList, vaultRevoke, validName, VaultError, madeOnThisMachine, vaultCheck, vaultCall, vaultChallenge, vaultSudoPending, vaultSudoAnswer, faceOptions, assertionShape } from '../lib/vault.mjs';
 
 const vaultStatus = (e) => (e.down ? 503 : e.code === 'not_found' ? 404 : e.code === 'forbidden' ? 403 : e.code === 'bad_request' ? 400 : e.code === 'needs_approval' ? 401 : 502);
-const thisMachine = (req, who) => (who?.local || fromThisMachine(req)) && !VAULT_LOCAL_APPROVE;
+const thisMachine = (req, who) => madeOnThisMachine(req, who) && !VAULT_LOCAL_APPROVE; // the Pi's forwarded address counts too (lib/vault.mjs)
 
 // What /respond does for a vault or sudo card (called with `pending.vault`). Throws an HttpError to refuse; returns when /respond may go on
 // to answer the card. Nothing approves without a fresh assertion once the card is a stage 2 one, and an approval is never taken from a
@@ -113,6 +113,6 @@ export async function vaultRoute({ req, res, seg, M, who, v, body, json, HttpErr
 export function vaultReplaceRefusal(form, b, who, req) {
 	const replacing = form?.replace === true || (Array.isArray(form?.fields) && form.fields.some((f) => f?.vault && f.replace)); // a multi-field form marks replace per field
 	if (!form?.vault || !replacing || b?.cancel === true) return null;
-	if (!(who?.local || fromThisMachine(req)) || VAULT_LOCAL_APPROVE) return null;
+	if (!thisMachine(req, who)) return null;
 	return 'A form that replaces a vault secret is saved only from the build page, not from a request made on this machine.';
 }

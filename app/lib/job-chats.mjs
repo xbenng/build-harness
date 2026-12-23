@@ -61,7 +61,7 @@ export async function catchUpJobChats(chat, { stateDir, accounts, perJob = 5, ma
 		for (const f of files) {
 			let r; try { r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
 			if (!r.ok || r.skipped || !r.session_id || !r.account || !((r.start || 0) * 1000 > now - maxAgeMs)) continue; // only a claude run that went ok (build-job records the account)
-			try { if (await markJobChat(chat, accounts, { session: r.session_id, account: r.account, cwd: r.cwd, job: name, at: Math.round(r.start * 1000) }, find ? { find } : {})) n++; } catch {} // the same checks as the route: no transcript or a used chat is skipped
+			for (const session of new Set([r.extract?.session, r.session_id].filter(Boolean))) try { if (await markJobChat(chat, accounts, { session, account: r.account, cwd: r.cwd, job: name, at: Math.round(r.start * 1000) }, find ? { find } : {})) n++; } catch {} // the same checks as the route: no transcript or a used chat is skipped
 		}
 	}
 	if (n) log(`[jobs] filed ${n} scheduled claude run(s) under Archived (origin job)`);

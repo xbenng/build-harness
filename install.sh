@@ -58,11 +58,13 @@ set -euo pipefail
 # Everything is in one function, called on one line, and ends with exec: when bash reads the script from a pipe it never reads past it.
 # BUILD_RELEASE_BASE / BUILD_RELEASE_RAW override the download addresses (tests, mirrors).
 # Releases are signed (ECDSA P-256 / SHA-256, scripts/release.sh): releases.json and build-<v>.tar.gz.sha256 each have a .sig next to them, checked here
-# with openssl against the public keys below (release-keys/ in the repo has the same PEMs; a test keeps the two in step). A second key here is how a
-# key is rotated. BUILD_RELEASE_PUBKEY (a PEM file) replaces them for a test, and only when an address is overridden, so it cannot weaken a real install.
+# with openssl against the public keys below (release-keys/ in the repo has the same PEMs and keys.json their roles; a test keeps them in step). Each key's
+# file name carries its roles (key-N.edge.stable.pem): the stable channel takes a version only from stable.json signed by a stable key (version and the
+# bundle's sha256), or from releases.json while a stable key signs it. BUILD_RELEASE_PUBKEY (a PEM file, both roles; or a folder of key-N.<roles>.pem) replaces them for a test, and only
+# when an address is overridden, so it cannot weaken a real install.
 bootstrap() {
 	local base=${BUILD_RELEASE_BASE:-https://github.com/xbenng/build-harness/releases} raw=${BUILD_RELEASE_RAW:-https://raw.githubusercontent.com/xbenng/build-harness/main}
-	local dir=$HOME/build channel= version= a args=() n v url insecure=0
+	local dir=$HOME/build channel= version= a args=() n v url insecure=0 stsha= ckrole=any
 	set -- "$@"
 	while (($#)); do a=$1; case $a in
 		--dir) dir=${2:?--dir needs a folder}; shift 2 ;; --channel) channel=${2:?}; args+=(--channel "$channel"); shift 2 ;;
@@ -80,9 +82,9 @@ bootstrap() {
 	if ((insecure)); then echo "install: WARNING: --insecure-no-verify: the release signature is NOT checked" >&2
 	else
 		command -v openssl >/dev/null || { echo "install: openssl is needed to check the release signature. Install it, or pass --insecure-no-verify to skip the check (not recommended)." >&2; exit 1; }
-		if [[ -n ${BUILD_RELEASE_PUBKEY:-} && -n ${BUILD_RELEASE_BASE:-}${BUILD_RELEASE_RAW:-} ]]; then cp "$BUILD_RELEASE_PUBKEY" "$t/key-0.pem" || { echo "install: cannot read BUILD_RELEASE_PUBKEY" >&2; exit 1; }
+		if [[ -n ${BUILD_RELEASE_PUBKEY:-} && -n ${BUILD_RELEASE_BASE:-}${BUILD_RELEASE_RAW:-} ]]; then { if [[ -d $BUILD_RELEASE_PUBKEY ]]; then cp "$BUILD_RELEASE_PUBKEY"/key-*.pem "$t/"; else cp "$BUILD_RELEASE_PUBKEY" "$t/key-0.edge.stable.pem"; fi; } || { echo "install: cannot read BUILD_RELEASE_PUBKEY" >&2; exit 1; }
 		else
-			cat >"$t/key-1.pem" <<'PEM'
+			cat >"$t/key-1.edge.stable.pem" <<'PEM'
 # key 89d9d4a31937a1f0 (release-2026)
 -----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK5G2O3CE+cH/FpmUSR4Myr0ZvK57
@@ -91,21 +93,38 @@ psVBp22JIzVKSjNJu6EXebNJpTSIInwh75FKG5rEZHUcjoWf1Luj1USF5A==
 PEM
 		fi
 	fi
-	verify_sig() { # verify_sig FILE SIG
+	verify_sig() { # verify_sig FILE SIG [ROLE]: ROLE stable = only keys whose file name says .stable.
 		local k; ((insecure)) && return 0
 		[[ -s $2 ]] || return 1
-		for k in "$t"/key-*.pem; do openssl dgst -sha256 -verify "$k" -signature "$2" "$1" >/dev/null 2>&1 </dev/null && return 0; done
+		for k in "$t"/key-*.pem; do [[ ${3:-any} == any || ${k##*/} == *".$3."* ]] || continue; openssl dgst -sha256 -verify "$k" -signature "$2" "$1" >/dev/null 2>&1 </dev/null && return 0; done
 		return 1
 	}
 	if [[ -z $version ]]; then
-		# one signed index on main for both channels (stable = channels.stable; releases are immutable once published, 2026-12-18)
-		local iurl=$raw/releases.json
-		fetch "$iurl" >"$t/releases.json" 2>/dev/null || { echo "install: could not read the release list at $iurl" >&2; exit 1; }
-		# a missing signature file is as bad as a wrong one
-		fetch "$iurl.sig" >"$t/releases.json.sig" 2>/dev/null || : >"$t/releases.json.sig"
-		verify_sig "$t/releases.json" "$t/releases.json.sig" || { echo "install: the release list $iurl is not signed by a trusted release key: not installing from it" >&2; exit 1; }
-		# releases.json is written pretty-printed by release-lib.mjs (one "key": "value" per line), which this reads without jq
-		version=$(sed -n "s/^ *\"$channel\": *\"\([^\"]*\)\".*/\1/p" "$t/releases.json" | head -1)
+		# releases.json and stable.json are written pretty-printed by release-lib.mjs (one "key": "value" per line), which this reads without jq
+		jv() { sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" "$2" | head -1; }
+		# stable: a stable key's stable.json first (it names the bundle's sha256; it needs nothing the edge key signed, so revoking that key
+		# does not stop stable), else releases.json when a stable key signed it
+		if [[ $channel == stable ]] && ((insecure == 0)); then
+			fetch "$raw/stable.json" >"$t/stable.json" 2>/dev/null || : >"$t/stable.json"
+			fetch "$raw/stable.json.sig" >"$t/stable.json.sig" 2>/dev/null || : >"$t/stable.json.sig"
+			if [[ -s $t/stable.json ]] && verify_sig "$t/stable.json" "$t/stable.json.sig" stable; then
+				local exp iso='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$'
+				version=$(jv version "$t/stable.json"); stsha=$(jv sha256 "$t/stable.json"); exp=$(jv expires "$t/stable.json")
+				[[ $(jv channel "$t/stable.json") == stable && $stsha =~ ^[0-9a-f]{64}$ && $(jv bundle "$t/stable.json") == "build-$version.tar.gz" && $exp =~ $iso && $(jv issued "$t/stable.json") =~ $iso ]] || { echo "install: stable.json is signed but not readable: not installing from it" >&2; exit 1; }
+				[[ $(date -u +%Y-%m-%dT%H:%M:%S) < "${exp:0:19}" ]] || { echo "install: the stable release statement expired on $exp: not installing from it" >&2; exit 1; }
+			fi
+		fi
+		if [[ -z $stsha ]]; then
+			# one signed index on main for both channels (stable = channels.stable; releases are immutable once published, 2026-12-18)
+			local iurl=$raw/releases.json
+			fetch "$iurl" >"$t/releases.json" 2>/dev/null || { echo "install: could not read the release list at $iurl" >&2; exit 1; }
+			# a missing signature file is as bad as a wrong one
+			fetch "$iurl.sig" >"$t/releases.json.sig" 2>/dev/null || : >"$t/releases.json.sig"
+			verify_sig "$t/releases.json" "$t/releases.json.sig" || { echo "install: the release list $iurl is not signed by a trusted release key: not installing from it" >&2; exit 1; }
+			if [[ $channel == edge ]]; then version=$(jv edge "$t/releases.json")
+			elif verify_sig "$t/releases.json" "$t/releases.json.sig" stable; then version=$(jv stable "$t/releases.json"); ckrole=stable
+			else echo "install: the stable channel is not signed by a stable release key: not installing from it" >&2; exit 1; fi
+		fi
 		[[ -n $version ]] || { if [[ $channel == stable ]]; then echo "install: the stable channel has no release yet (try --channel edge)" >&2; else echo "install: the $channel channel has no release yet" >&2; fi; exit 1; }
 	fi
 	[[ $version =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9]+$ ]] || { echo "install: odd version '$version'" >&2; exit 1; }
@@ -113,14 +132,20 @@ PEM
 	echo "install: downloading build $version ($channel) into $dir"
 	fetch "$url/$n" >"$t/$n" || { echo "install: could not download $url/$n" >&2; exit 1; }
 	# no checksum = no install (install.ps1 and the updater refuse the same way)
-	fetch "$url/$n.sha256" >"$t/$n.sha256" 2>/dev/null || { echo "install: could not download $url/$n.sha256: not installing an unchecked download" >&2; exit 1; }
-	want=$(cut -d' ' -f1 "$t/$n.sha256"); have=$( (sha256sum "$t/$n" 2>/dev/null || shasum -a 256 "$t/$n") | cut -d' ' -f1)
-	fetch "$url/$n.sha256.sig" >"$t/$n.sha256.sig" 2>/dev/null || : >"$t/$n.sha256.sig"
-	verify_sig "$t/$n.sha256" "$t/$n.sha256.sig" || { echo "install: the checksum $url/$n.sha256 is not signed by a trusted release key (releases made before signing began have no signature; --insecure-no-verify skips this check)" >&2; exit 1; }
-	[[ -n $want && $want == "$have" ]] || { echo "install: the download does not match its checksum" >&2; exit 1; }
-	# the signed checksum names the file it is for: an older signed checksum replayed under this version's address is refused
-	local named _h; read -r _h named _ <"$t/$n.sha256" || true; named=${named#\*}
-	[[ $named == "$n" ]] || { echo "install: the checksum file is for '${named:-?}', not $n" >&2; exit 1; }
+	have=$( (sha256sum "$t/$n" 2>/dev/null || shasum -a 256 "$t/$n") | cut -d' ' -f1)
+	if [[ -n $stsha ]]; then
+		# a stable key's statement fixed the bundle's hash itself: the download must be exactly that (no .sha256 needed)
+		[[ $stsha == "$have" ]] || { echo "install: the download does not match the stable release statement" >&2; exit 1; }
+	else
+		fetch "$url/$n.sha256" >"$t/$n.sha256" 2>/dev/null || { echo "install: could not download $url/$n.sha256: not installing an unchecked download" >&2; exit 1; }
+		want=$(cut -d' ' -f1 "$t/$n.sha256")
+		fetch "$url/$n.sha256.sig" >"$t/$n.sha256.sig" 2>/dev/null || : >"$t/$n.sha256.sig"
+		verify_sig "$t/$n.sha256" "$t/$n.sha256.sig" "$ckrole" || { echo "install: the checksum $url/$n.sha256 is not signed by a trusted release key (releases made before signing began have no signature; --insecure-no-verify skips this check)" >&2; exit 1; }
+		[[ -n $want && $want == "$have" ]] || { echo "install: the download does not match its checksum" >&2; exit 1; }
+		# the signed checksum names the file it is for: an older signed checksum replayed under this version's address is refused
+		local named _h; read -r _h named _ <"$t/$n.sha256" || true; named=${named#\*}
+		[[ $named == "$n" ]] || { echo "install: the checksum file is for '${named:-?}', not $n" >&2; exit 1; }
+	fi
 	mkdir -p "$dir" && tar -xzf "$t/$n" -C "$dir" --strip-components=1 || { echo "install: could not unpack into $dir" >&2; exit 1; }
 	rm -rf "$t"; trap - EXIT   # (the exec below replaces this shell, so the trap would never run)
 	# a terminal for the questions, when there is one (stdin is the script itself here)

@@ -45,6 +45,68 @@ for (h, want) in [("build.example.net", "example.net"), ("example.net", "example
 }
 ran += 1; if LinkPolicy.site(of: nil) != nil { failed += 1; print("FAIL site(of: nil)") }
 
+// opensOutside: what may leave the app. The same table is apps/windows/tests/Checks.cs.
+let server = URL(string: "https://build.example.net")!
+let page = LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0)   // build's own page
+let preview = LinkPolicy.Origin(scheme: "", host: "", port: 0)                      // the sandboxed HTML preview (opaque origin)
+let other = LinkPolicy.Origin(scheme: "https", host: "evil.example", port: 0)
+func outside(_ what: String, _ url: String, from: LinkPolicy.Origin?, main: Bool, gesture: Bool, _ want: Bool, server s: URL? = server) {
+	ran += 1
+	let got = LinkPolicy.opensOutside(URL(string: url)!, from: from, mainFrame: main, server: s, gesture: gesture)
+	if got != want { failed += 1; print("FAIL outside \(what): \(url) main=\(main) gesture=\(gesture) -> \(got), want \(want)") }
+}
+// build's own page: links, its VS Code button and pop-outs (after an await: no gesture)
+outside("chat link", "https://example.com/a", from: page, main: true, gesture: true, true)
+outside("link opened after an await", "https://example.com/a", from: page, main: true, gesture: false, true)
+outside("mailto", "mailto:someone@example.com", from: page, main: true, gesture: true, true)
+outside("VS Code after a fetch", "vscode://vscode-remote/tunnel+vm/home/x.txt:1", from: page, main: true, gesture: false, true)
+outside("buildapp", "buildapp://s/abc", from: page, main: true, gesture: true, true)
+outside("http", "http://192.168.1.5:8080/", from: page, main: true, gesture: true, true)
+outside("scheme in capitals", "HTTPS://example.com/", from: page, main: true, gesture: true, true)
+outside("tel link in a chat", "tel:+15555550100", from: page, main: true, gesture: true, true)
+outside("sms link in a chat", "sms:+15555550100", from: page, main: true, gesture: true, true)
+outside("preview tel clicked", "tel:+15555550100", from: preview, main: false, gesture: true, false)
+let previewTop = LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/api/file")
+outside("preview as a top window, vscode", "vscode://vscode.git/clone?url=x", from: previewTop, main: true, gesture: false, false)
+outside("preview as a top window, web clicked", "https://example.com/", from: previewTop, main: true, gesture: true, true)
+// never, from anywhere
+for u in ["file:///etc/passwd", "smb://host/share", "afp://host/x", "ftp://host/x", "callto:x", "ssh://host", "x-apple.systempreferences:com.apple.preference.security",
+          "itms-services://?action=download-manifest&url=https://x", "someapp://do?x=1", "vnc://host", "javascript:alert(1)", "data:text/html,x", "about:blank"] {
+	outside("refused scheme", u, from: page, main: true, gesture: true, false)
+	outside("refused scheme from the preview", u, from: preview, main: false, gesture: true, false)
+}
+// a frame inside the page (the HTML preview): only a web link the user clicked
+outside("preview link clicked", "https://example.com/", from: preview, main: false, gesture: true, true)
+outside("preview window.open, no click", "https://example.com/", from: preview, main: false, gesture: false, false)
+outside("preview mailto clicked", "mailto:a@example.com", from: preview, main: false, gesture: true, false)
+outside("preview vscode clicked", "vscode://file/etc/passwd", from: preview, main: false, gesture: true, false)
+outside("preview buildapp", "buildapp://s/abc", from: preview, main: false, gesture: true, false)
+// a window the preview opened (its top frame, not build's origin), another site, nothing known
+outside("pop-up of the preview, vscode", "vscode://x", from: preview, main: true, gesture: true, false)
+outside("pop-up of the preview, web clicked", "https://example.com/", from: preview, main: true, gesture: true, true)
+outside("another site's top frame, mailto", "mailto:a@example.com", from: other, main: true, gesture: true, false)
+outside("server's origin but a subframe", "vscode://x", from: page, main: false, gesture: true, false)
+outside("no source frame", "vscode://x", from: nil, main: false, gesture: false, false)
+outside("no server set", "vscode://x", from: page, main: true, gesture: true, false, server: nil)
+outside("no server set, web clicked", "https://example.com/", from: page, main: true, gesture: true, true, server: nil)
+// isServer: scheme, host and port must all match (0 = the default port)
+for (o, s, want) in [(page, "https://build.example.net", true), (LinkPolicy.Origin(scheme: "https", host: "BUILD.example.net", port: 443), "https://build.example.net", true),
+                     (LinkPolicy.Origin(scheme: "http", host: "build.example.net", port: 0), "https://build.example.net", false),
+                     (LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 8443), "https://build.example.net", false),
+                     (LinkPolicy.Origin(scheme: "http", host: "192.168.1.142", port: 3009), "http://192.168.1.142:3009", true),
+                     (LinkPolicy.Origin(scheme: "http", host: "192.168.1.142", port: 0), "http://192.168.1.142:3009", false),
+                     (LinkPolicy.Origin(scheme: "https", host: "build.example.net.evil.example", port: 0), "https://build.example.net", false),
+                     (preview, "https://build.example.net", false),
+                     (LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/api/file"), "https://build.example.net", false),
+                     (LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/s/tok123"), "https://build.example.net", false),
+                     (LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/"), "https://build.example.net", true),
+                     (LinkPolicy.Origin(scheme: "http", host: "[fd00::5]", port: 3009), "http://[fd00::5]:3009", true),
+                     (LinkPolicy.Origin(scheme: "http", host: "fd00::5", port: 3009), "http://[fd00::5]:3009", true),
+                     (LinkPolicy.Origin(scheme: "http", host: "fd00::6", port: 3009), "http://[fd00::5]:3009", false)] {
+	ran += 1
+	if LinkPolicy.isServer(o, URL(string: s)!) != want { failed += 1; print("FAIL isServer(\(o), \(s)), want \(want)") }
+}
+
 // Before/after for the report: the old rule (WebShell.isGate until 2026-11-24) on the links that broke
 func oldIsGate(_ u: URL) -> Bool { let h = u.host?.lowercased() ?? ""; return h.hasSuffix("google.com") || u.path.hasPrefix("/auth") || u.path.hasPrefix("/oauth") }
 for s in ["https://mail.google.com/mail/?authuser=someone@example.com#all/1a1cbdca1d33d88a", "https://docs.google.com/document/d/abc/edit"] {

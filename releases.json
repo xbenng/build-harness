@@ -1,9 +1,73 @@
 {
   "channels": {
-    "edge": "2026.12.21-3",
+    "edge": "2026.12.22-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.22-1",
+      "date": "2026-12-23",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.22-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:9b11216a845fc970f60f71f5c966a13dbf32fa806184ac9d1bc937cb6a3e6ab9",
+          "sizeBytes": 4041411671
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.22-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:8c05dd4835a126651720456f0350db1d133336bd053f53a21a1c01c8622a7818",
+          "sizeBytes": 2682156733
+        }
+      },
+      "changes": [
+        "Progress bars for chats on paired machines (#44) (#86) (by Thomas Willson)",
+        "Rename a paired machine; show which agent it runs (#43) (#85) (by Thomas Willson)",
+        "Chats on paired machines do not run local models (#46) (#84) (by Thomas Willson)",
+        "Activity view: git and file checks only for this computer's chats (#45) (#83) (by Thomas Willson)",
+        "Tools mention tunnel machines only where the tunnel command is set up (#33) (#82) (by Thomas Willson)",
+        "A build profile's own Claude sign-in on a paired machine (#41, step 2) (#81) (by Thomas Willson)",
+        "Secret forms for machine chats: checked and written on that machine (#40) (#80) (by Thomas Willson)",
+        "Claude Code's version on each paired machine, with an update when it is older (#42) (#76) (by Thomas Willson)",
+        "A chat moved to a paired machine's profile says so in the chat (#41) (#75) (by Thomas Willson)",
+        "Run_script for chats on paired machines (#40) (#74) (by Thomas Willson)",
+        "Memory explorer on paired machines (#39) (#73) (by Thomas Willson)",
+        "Settings: Ten pages, scope labels, #/settings/<page> (#52, part 2) (#72) (by Thomas Willson)",
+        "Settings as pages: a tree on the left, one page at a time (#52, part 1) (#71) (by Thomas Willson)",
+        "Pair a reinstalled machine again as itself, keeping its chats (#38) (#67) (by Thomas Willson)",
+        "A terminal on a paired machine survives a dropped connection (#37) (#66) (by Thomas Willson)",
+        "Side chats and forks of long machine chats work; a machine that stops answering says so (#64) (#65) (by Thomas Willson)",
+        "A turn running on a machine finishes when build restarts (#35) (#63) (by Thomas Willson)",
+        "Send attachments to a machine in pieces (#36) (#61) (by Thomas Willson)",
+        "Keep a paired machine's chat list and projects on disk (#34) (#59) (by Thomas Willson)",
+        "Summaries, /rename, auto-naming and ask_chat for chats on machines (#32) (#58) (by Thomas Willson)",
+        "Search the chats of paired machines by what was said in them (#31) (#57) (by Thomas Willson)",
+        "A terminal on Windows machines, through a ConPTY helper built on the machine (#30) (#56) (by Thomas Willson)",
+        "Make the keyboard shortcuts findable (#53) (#55) (by Thomas Willson)",
+        "Scheduled Claude jobs can run on a paired machine (#51) (by Thomas Willson)",
+        "Restart Claude: a new process on the same conversation, to pick up new MCP servers, plugins and settings (#25) (by Thomas Willson)",
+        "Message box: measured again when a file opening beside the chat makes it narrower (#24) (by Thomas Willson)",
+        "File names one chat passes to another name their computer, so the links open anywhere (#23) (by Thomas Willson)",
+        "Skills, plugins and tools per machine: a full / list in every chat, and Tools & connectors for paired machines (#22) (by Thomas Willson)",
+        "Open in VS Code on paired machines: their own tunnel (found, signed in, started and stopped from build) or SSH (#21) (by Thomas Willson)",
+        "Fixed: A chat can no longer approve its own secret request by going out through build's public address and back."
+      ]
+    },
     {
       "version": "2026.12.21-3",
       "date": "2026-12-21",

@@ -1,0 +1,7 @@
+{
+  "about": "Which release key may sign what (docs/features/packaging.md \"Signed releases\"). roles: edge = releases.json and edge bundles; stable = stable.json, the stable channel and revoked.json. notAfter: the key's last day (UTC), null = no end. revoked: key ids never trusted again. A *.pem not listed here is not trusted.",
+  "keys": [
+    { "file": "release-2026.pem", "id": "89d9d4a31937a1f0", "roles": ["edge", "stable"], "notAfter": null }
+  ],
+  "revoked": []
+}

@@ -184,7 +184,7 @@ const KIND_WORD = { ask: 'Needs you', failed: 'Stopped', done: 'Finished' };
 function card(it) {
 	const open = () => { el.remove(); dismissed(it.sid); if (it.url) { if (it.url.startsWith('/#')) go(it.url.slice(1)); else location.href = it.url; } };
 	// the chat's own colour (Ben, 2026-12-04: "the notification toasts should be the color of the chat they come from"): its identicon's, as the open chat's accent
-	const el = h('div', { class: `notice k-${it.kind || 'done'}${it.sid ? ' chat' : ''}`, 'data-sid': it.sid || '', style: it.sid ? `--nc:${identColor(it.sid)}` : null },
+	const el = h('div', { class: `notice k-${it.kind || 'done'}${it.sid ? ' chat' : ''}`, 'data-sid': it.sid || '', 'data-mark-c': it.sid || null, 'data-mark-v': it.sid ? '--nc' : null, style: it.sid ? `--nc:${identColor(it.sid)}` : null },
 		h('button', { class: 'nmain', type: 'button', onclick: open, title: 'Open' },
 			h('span', { class: 'nkind' }, KIND_WORD[it.kind] || ''), h('b', null, it.title || 'Build'), it.body ? h('span', { class: 'nbody' }, it.body.replace(/^(Needs you|Stopped):\s*/, '')) : null), // the label already says it
 		h('button', { class: 'nclose', type: 'button', 'aria-label': 'Dismiss', onclick: () => { el.remove(); dismissed(it.sid); } }, icon('close', 18)));

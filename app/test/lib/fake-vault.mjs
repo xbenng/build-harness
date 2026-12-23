@@ -9,8 +9,11 @@
 // request (`challenge` op); sudo requests (`v.sudoRequest({chat, command, cwd})`) wait in sudo_pending until sudo_answer. The check follows
 // vaultd.verify_assertion: pinned key, type, origin, RP id hash, UP+UV flags, ES256 over authData||sha256(clientDataJSON), counter,
 // single-use challenge (expires after `challengeMs`) with purpose and binding. A failed check uses the challenge up.
+// `v.exec = true` makes `run` really run argv (env, cwd, timeout_s; the value on stdin for inject stdin) and answer its exit and output with
+// the value scrubbed, like vaultd; `v.execValue = (s) => …` changes what it injects (a test of a copy that does not match).
 // As a script: node test/lib/fake-vault.mjs <socket> (an e2e instance's VAULT_SOCKET).
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createHash, randomBytes, createVerify } from 'node:crypto';
 import { end } from './end.mjs';
@@ -78,6 +81,18 @@ export async function startFakeVault(sock) {
 		return g ? { decision: 'allow', reason: 'granted', grant_until: g.until } : { decision: 'ask', reason: 'no grant in this chat yet' };
 	};
 	const log = (row) => audit.unshift({ at: Date.now(), ...row });
+	const execRun = (run, value, name) => new Promise((resolve) => {
+		const t0 = Date.now(), inj = run.inject || {};
+		const env = { ...(run.env || {}), ...(inj.how === 'env' ? { [inj.var]: value } : {}) };
+		const p = spawn(run.argv[0], run.argv.slice(1), { cwd: run.cwd || '/', env, stdio: ['pipe', 'pipe', 'pipe'] });
+		let so = '', se = '';
+		p.stdout.on('data', (d) => { so += d; }); p.stderr.on('data', (d) => { se += d; });
+		const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, (run.timeout_s || 120) * 1000);
+		const scrub = (x) => x.split(value).join(`«secret:${name}»`);
+		p.on('error', (e) => { clearTimeout(timer); resolve({ exit: 127, stdout: '', stderr: e.message, truncated: false, duration_ms: Date.now() - t0 }); });
+		p.on('close', (code, sig) => { clearTimeout(timer); resolve({ exit: code ?? (sig ? 128 : 1), stdout: scrub(so), stderr: scrub(se), truncated: false, duration_ms: Date.now() - t0 }); });
+		p.stdin.on('error', () => {}); p.stdin.end(inj.how === 'stdin' ? value : '');
+	});
 	async function handle(req) {
 		seen.push(req);
 		const ok = (o = {}) => ({ ok: true, ...o }), bad = (code, error) => ({ ok: false, code, error });
@@ -178,6 +193,7 @@ export async function startFakeVault(sock) {
 				}
 				s.uses++; s.last_used = Date.now();
 				log({ op: 'use', name: s.name, identity: `chat:${chat}`, chat, title: req.for.title, mode: req.mode, detail, decision: how, exit: 0, reason: req.reason });
+				if (req.mode === 'run' && state.exec) return ok(await execRun(req.run, state.execValue ? state.execValue(s.value) : s.value, s.name));
 				if (req.mode === 'run') return ok({ exit: 0, stdout: `ran: ${req.run.argv.join(' ')} inject=${req.run.inject.how}${req.run.inject.var ? ':' + req.run.inject.var : ''}`, stderr: '', truncated: false, duration_ms: 3 });
 				if (req.mode === 'type' && s.site && s.name.startsWith('sites/')) { // vaultd + vault-exec: click required, the page in front must be the site
 					if (!Array.isArray(req.type.click)) return bad('bad_request', 'type.click: [x, y] of the field');

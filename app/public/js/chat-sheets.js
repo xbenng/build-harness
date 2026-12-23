@@ -4,7 +4,7 @@
 // pure helpers come from core.js, the app-level pieces they need are handed in by app.js (ctx), and initChatSheets() hands back the sheets
 // app.js opens. The sheet framework itself (openSheet, keyList, radioList...) is js/sheets.js, passed in through ctx.
 import { h, $, api, ago, trunc, toast, fail, swipeUpSend } from '/js/core.js'; import { letter, layoutChar, kl } from '/js/keys.js';
-import { askConfirm } from '/js/confirm.js'; import { restartClaude } from '/js/restart-claude.js';
+import { askConfirm } from '/js/confirm.js';
 import { identicon, identUrl, MARKS } from '/js/marks.js';
 import { discloseRow } from '/js/sheets.js';
 import { icon } from '/js/icons.js';
@@ -461,7 +461,7 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 		st.bgTasks.length ? [h('h3', null, 'Running in the background'), st.bgTasks.map((t) => h('div', { class: 'opt' }, h('span', { class: 'ol' }, h('b', null, t.description || t.type), h('span', null, t.type === 'local_bash' ? 'shell command' : t.type === 'local_agent' ? 'subagent' : t.type)), t.type === 'local_agent' ? h('button', { class: 'pill-btn', type: 'button', onclick: () => subagentSheet(st.id, t) }, 'Open') : t.hasOutput ? h('button', { class: 'pill-btn', type: 'button', onclick: () => taskOutputSheet(st.id, t) }, 'Output') : null, h('button', { class: 'pill-btn', type: 'button', onclick: async (e) => { e.target.disabled = true; await api('POST', `/api/sessions/${st.id}/stop-task`, { taskId: t.id }).catch(fail); closeSheet(); } }, 'Stop')))] : null,
 		h('div', { class: 'row more' },
 			h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { const r = await api('POST', `/api/sessions/${st.id}/fork`, {}); closeSheet(); await loadSessions(); go(`#/s/${r.id}`); toast('Forked. This is the copy.'); } catch (e) { fail(e); } } }, icon('fork', 18), 'Fork'),
-			h('button', { class: 'btn sm', type: 'button', disabled: Boolean(st.restartWanted), title: 'Loads new settings, MCP servers, plugins and skills. The conversation stays.', onclick: () => restartClaude(st.id).then(closeSheet) }, icon('refresh', 18), st.restartWanted ? 'Restarts when done' : 'Restart Claude'),
+			h('button', { class: 'btn sm', type: 'button', disabled: Boolean(st.restartWanted), title: 'Loads new settings, MCP servers, plugins and skills. The conversation stays.', onclick: () => import('/js/restart-claude.js').then((m) => m.restartClaude(st.id)).then(closeSheet, fail) }, icon('refresh', 18), st.restartWanted ? 'Restarts when done' : 'Restart Claude'),
 			h('button', { class: 'btn sm', type: 'button', disabled: !st.awake || st.state !== 'idle' || st.bgTasks.length > 0 || st.tasks?.some((t) => t.background), onclick: () => api('POST', `/api/sessions/${st.id}/sleep`, {}).then(closeSheet, fail) }, icon('sleep', 18), 'Sleep now')),
 		h('div', { class: 'sub mt-3' }, `Chat id ${st.id.slice(0, 8)} · claude --resume ${st.id}`)
 	));

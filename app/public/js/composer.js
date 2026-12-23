@@ -3,7 +3,6 @@
 // message's action list. Moved verbatim out of app.js (roadmap stage 5, 2026-11-27) like settings.js: pure helpers come from core.js,
 // the app-level pieces are handed in by app.js (ctx). `R`, `stuck` and `ACCENT` are `let`s that app.js reassigns, so they are read and
 // written through `app` (accessors defined in app.js), never copied. The keyboard map stays in app.js and calls in through what this returns.
-import { restartClaude } from '/js/restart-claude.js';
 import { h, $, api, trunc, toast, fail, lsGet, lsSet, smooth, fitHeight } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { Trail } from '/js/gesture.js';
 import { initStash } from '/js/stash.js';
@@ -114,7 +113,7 @@ async function submit(when) {
 	const cp = /^\/compact(-note)?(?:\s+([\s\S]*))?$/.exec(text);
 	if (cp) { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return api('POST', `/api/sessions/${S.current}/compact`, { note: Boolean(cp[1]), extra: cp[2]?.trim() || undefined }).then((x) => toast(x.queued ? 'Compacts when this turn ends.' : 'Compacting.'), fail); }
 	if (text === '/shortcuts') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return dispatchEvent(new Event('build-shortcuts')); } // js/shortcuts.js opens its sheet
-	if (text === '/restart') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return restartClaude(S.current); }
+	if (text === '/restart') { $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return import('/js/restart-claude.js').then((m) => m.restartClaude(S.current), fail); } // loaded on first use, not at boot
 	// /btw (2026-12-04, js/btw.js): a side question in a card above the box, never sent to the chat; works mid-turn. Attachments stay
 	const bw = /^\/btw(?:\s+([\s\S]*))?$/.exec(text);
 	if (bw) { if (!bw[1]?.trim()) { toast('Type a question after /btw: Claude answers it beside the chat, without stopping its work.'); return; } const at = S.current; if (!(await btwAsk(bw[1].trim(), at)) || S.current !== at) return; /* one still out, the module did not load, or he moved to another chat while it loaded: the box is left alone */ $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return; }

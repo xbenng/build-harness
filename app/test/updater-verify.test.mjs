@@ -28,10 +28,12 @@ const okConfig = () => ({ services: { build: { image: 'ghcr.io/acme/thing-app@sh
 const setConfig = (c) => writeFileSync(CFG, typeof c === 'string' ? c : JSON.stringify(c));
 
 const V = '2026.12.20-2';
+const bundles = {}; // one build per version: tar -czf stamps the time, so a second build in another second has other bytes (and another sha256)
 function bundle(version = V) {
+	if (bundles[version]) return bundles[version];
 	const b = path.join(W, 'b', `build-${version}`); rmSync(path.join(W, 'b'), { recursive: true, force: true }); mkdirSync(b, { recursive: true });
 	writeFileSync(path.join(b, 'compose.yaml'), 'name: x\n'); writeFileSync(path.join(b, 'VERSION'), `${version}\n`);
-	execFileSync('tar', ['-C', path.join(W, 'b'), '-czf', path.join(W, 'b.tgz'), `build-${version}`]); return readFileSync(path.join(W, 'b.tgz'));
+	execFileSync('tar', ['-C', path.join(W, 'b'), '-czf', path.join(W, 'b.tgz'), `build-${version}`]); return (bundles[version] = readFileSync(path.join(W, 'b.tgz')));
 }
 let files = {};
 const sign = (data, k = KEY) => crypto.sign('sha256', Buffer.from(data), k.privateKey);
@@ -51,8 +53,8 @@ const { server } = await import('../updater/updater.mjs');
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const U = `http://127.0.0.1:${server.address().port}`;
 const call = (m, p, b) => fetch(U + p, { method: m, headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
-async function prepare() {
-	const r = await call('POST', '/prepare', { version: V }); assert.equal(r.status, 202, await r.clone().text());
+async function prepare(channel, version = V) {
+	const r = await call('POST', '/prepare', { version, ...(channel ? { channel } : {}) }); assert.equal(r.status, 202, await r.clone().text());
 	for (let i = 0; i < 200; i++) { const j = (await (await call('GET', '/status')).json()).job; if (j && j.state !== 'running') return j; await new Promise((x) => setTimeout(x, 25)); }
 	throw new Error('prepare did not finish');
 }
@@ -114,4 +116,77 @@ test('compose files that do not load, or print no JSON, are refused (fail closed
 	let j = await prepare(); assert.equal(j.state, 'failed'); assert.match(j.error, /do not load, so they were not checked: invalid compose file/);
 	setConfig('not json'); j = await prepare(); assert.equal(j.state, 'failed'); assert.match(j.error, /did not print JSON/);
 	assert.ok(!staged());
+});
+
+// ---- keys by role (audit 2026-12-19, #36): KEY may sign edge only, STABLE signs the stable channel; keys.json says so ----
+const STABLE = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+const idOf = (k) => crypto.createHash('sha256').update(k.publicKey.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
+const split = (over = {}) => {
+	writeFileSync(path.join(KEYS, 's.pem'), STABLE.publicKey.export({ type: 'spki', format: 'pem' }));
+	writeFileSync(path.join(KEYS, 'keys.json'), JSON.stringify({ keys: [{ file: 'k.pem', id: idOf(KEY), roles: ['edge'] }, { file: 's.pem', id: idOf(STABLE), roles: ['stable'] }], revoked: [], ...over }));
+};
+const unsplit = () => { rmSync(path.join(KEYS, 's.pem'), { force: true }); rmSync(path.join(KEYS, 'keys.json'), { force: true }); };
+const statement = (tgz, o = {}) => JSON.stringify({ channel: 'stable', version: V, bundle: `build-${V}.tar.gz`, sha256: crypto.createHash('sha256').update(tgz).digest('hex'), issued: new Date().toISOString(), expires: new Date(Date.now() + 864e5).toISOString(), ...o }, null, 2);
+const fresh = () => { setConfig(okConfig()); rmSync(path.join(INSTALL, '.updates'), { recursive: true, force: true }); };
+test('split keys: stable takes only what the stable key signed; the edge key alone cannot move it', async () => {
+	split();
+	try {
+		const tgz = bundle(), stIdx = JSON.stringify({ channels: { edge: V, stable: V }, releases: [{ version: V }] }, null, 2);
+		const base = { '/main/releases.json': stIdx, '/main/releases.json.sig': sign(stIdx) };
+		// the edge key's index names stable = V, nothing from the stable key: refused
+		release(base); fresh(); let j = await prepare('stable'); assert.equal(j.state, 'failed'); assert.match(j.error, /not signed by a stable release key/);
+		// a stable.json the EDGE key signed: refused the same way
+		let st = statement(tgz); release({ ...base, '/main/stable.json': st, '/main/stable.json.sig': sign(st) }); fresh();
+		j = await prepare('stable'); assert.equal(j.state, 'failed'); assert.match(j.error, /not signed by a stable release key/);
+		// the stable key's statement: prepared, and its sha256 is what ties the bundle (no .sha256 file needed)
+		const g = release({ ...base, '/main/stable.json': st, '/main/stable.json.sig': sign(st, STABLE) }); delete files[`${g.n}.sha256`]; delete files[`${g.n}.sha256.sig`]; fresh();
+		j = await prepare('stable'); assert.equal(j.state, 'done', j.error); assert.ok(staged());
+		// edge on the same keys: the edge key's list and checksum are enough
+		release(base); fresh(); j = await prepare('edge'); assert.equal(j.state, 'done', j.error);
+		// the stable key's statement for another bundle: the download does not match it
+		st = statement(Buffer.from('other')); release({ ...base, '/main/stable.json': st, '/main/stable.json.sig': sign(st, STABLE) }); fresh();
+		j = await prepare('stable'); assert.equal(j.state, 'failed'); assert.match(j.error, /does not match its checksum/);
+		// expired, or a version that is not the one asked for
+		st = statement(tgz, { expires: new Date(Date.now() - 1000).toISOString() }); release({ ...base, '/main/stable.json': st, '/main/stable.json.sig': sign(st, STABLE) }); fresh();
+		j = await prepare('stable'); assert.equal(j.state, 'failed'); assert.match(j.error, /statement expired/);
+		st = statement(tgz); release({ ...base, '/main/stable.json': st, '/main/stable.json.sig': sign(st, STABLE) }); fresh();
+		j = await prepare('stable', '2026.12.20-7'); assert.equal(j.state, 'failed'); assert.match(j.error, /is not the stable release/);
+	} finally { unsplit(); }
+});
+test('split keys: a stable-signed revoked.json stops the edge key at once and is remembered; the edge key cannot revoke the stable one', async () => {
+	split();
+	try {
+		const rv = JSON.stringify({ revoked: [idOf(KEY)], issued: new Date().toISOString() });
+		release({ '/main/revoked.json': rv, '/main/revoked.json.sig': sign(rv, STABLE) }); fresh();
+		let j = await prepare('edge'); assert.equal(j.state, 'failed'); assert.match(j.error, /no release keys|not from a trusted release key/);
+		// the list taken down again: this install still remembers it (.updates/revoked-keys.json is kept across prepares)
+		release(); setConfig(okConfig()); rmSync(path.join(INSTALL, '.updates/stage'), { recursive: true, force: true });
+		j = await prepare('edge'); assert.equal(j.state, 'failed', 'remembered');
+		assert.deepEqual(JSON.parse(readFileSync(path.join(INSTALL, '.updates/revoked-keys.json'), 'utf8')), [idOf(KEY)]);
+		// signed by the edge key: ignored (the unattended key cannot revoke the stable one)
+		const rv2 = JSON.stringify({ revoked: [idOf(STABLE)] });
+		const tgz = bundle(), st = statement(tgz); release({ '/main/stable.json': st, '/main/stable.json.sig': sign(st, STABLE), '/main/revoked.json': rv2, '/main/revoked.json.sig': sign(rv2), '/main/releases.json.sig': sign(JSON.stringify({ channels: { edge: V, stable: null }, releases: [{ version: V }] }, null, 2), STABLE) }); fresh();
+		j = await prepare('stable'); assert.equal(j.state, 'done', j.error);
+	} finally { unsplit(); }
+});
+test('keys.json that names a missing key or a wrong id trusts nothing (a typo never widens a key)', async () => {
+	for (const over of [{ keys: [{ file: 'nope.pem', id: idOf(KEY), roles: ['edge'] }] }, { keys: [{ file: 'k.pem', id: '0000000000000000', roles: ['edge', 'stable'] }] }, { keys: [{ file: 'k.pem', id: idOf(KEY), roles: ['admin'] }] }]) {
+		split(over); release(); fresh();
+		const j = await prepare('edge'); assert.equal(j.state, 'failed'); assert.match(j.error, /keys\.json/);
+	}
+	unsplit();
+});
+
+test('updater: an older stable.json than one it already took is refused (remembered in .updates/stable-seen.json)', async () => {
+	split();
+	try {
+		const tgz = bundle(), newer = statement(tgz, { issued: new Date().toISOString() });
+		release({ '/main/stable.json': newer, '/main/stable.json.sig': sign(newer, STABLE) }); fresh();
+		let j = await prepare('stable'); assert.equal(j.state, 'done', j.error);
+		const older = statement(tgz, { issued: new Date(Date.now() - 864e5).toISOString() });
+		release({ '/main/stable.json': older, '/main/stable.json.sig': sign(older, STABLE) }); setConfig(okConfig()); rmSync(path.join(INSTALL, '.updates/stage'), { recursive: true, force: true });
+		j = await prepare('stable'); assert.equal(j.state, 'failed'); assert.match(j.error, /before one this install already took/);
+		writeFileSync(path.join(INSTALL, '.updates/revoked-keys.json'), '{}'); rmSync(path.join(INSTALL, '.updates/stable-seen.json'));
+		j = await prepare('stable'); assert.equal(j.state, 'done', `a revoked-keys.json that is not a list does not break prepare: ${j.error}`);
+	} finally { unsplit(); }
 });

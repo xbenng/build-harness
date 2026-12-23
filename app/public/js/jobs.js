@@ -1,7 +1,7 @@
 // Scheduled-jobs view of the page (#/jobs): the JB state, its painters and the job sheet. Moved verbatim out of app.js as the first
 // ES module; the pure helpers come from core.js and the app-level pieces it needs are handed in by app.js (ctx) so there is no import cycle, and it hands back what app.js calls.
 import { cardKeys } from '/js/tabkeys.js';
-import { machinePick, tomlMachine } from '/js/jobs-machine.js';
+let JM = null; const jobsMachine = () => (JM ? Promise.resolve(JM) : import('/js/jobs-machine.js').then((m) => (JM = m))); // the "Runs on" picker (#51): loaded when a job sheet opens, not at boot (one request less on every page load)
 import { emptyState, h, $, api, toast, fail, ago, trunc, lsGet, lsSet } from '/js/core.js';
 export function initJobs(ctx) {
 const { openSheet, closeSheet, S, $app, $input, go, md, syncViewSel, saveDraft, loadSessions, openViewer } = ctx;
@@ -91,6 +91,7 @@ const jobHelp = () => JB.data.help || CJOB_HELP;
 const jbWord = (st) => st === 'unsynced' && BUILTIN() ? 'has errors' : JB_WORD[st] || st;
 async function jobSheet(name, { tab = 'runs', run = null } = {}) {
 	let d; try { d = await api('GET', `/api/jobs/${name}`); } catch (e) { return fail(e); }
+	const { machinePick, tomlMachine } = await jobsMachine().catch(() => ({ machinePick: () => null, tomlMachine: (t) => t }));
 	const box = h('div', { class: 'jb-sheet' });
 	const st = { tab, run };
 	const act = (action, msg) => async () => { try { await jbAct(name, action); toast(msg); setTimeout(() => refresh(), 900); loadJobs(); } catch (e) { fail(e); } };
@@ -104,6 +105,8 @@ async function jobSheet(name, { tab = 'runs', run = null } = {}) {
 		if (d.wake) row('Wakes', h('a', { href: `#/s/${d.wake.session}`, onclick: (e) => { e.preventDefault(); closeSheet(); go(`#/s/${d.wake.session}`); } }, wakeName(d.wake)),
 			h('div', { class: 'dim' }, `an existing chat, sent the prompt through build · busy: ${d.wake.ifBusy} · asking you: ${d.wake.ifAsking} · gone: ${d.wake.ifGone}`));
 		else row('Type', d.type === 'claude' ? `Claude, ${d.model}${d.account && d.account !== 'personal' ? ` on the ${d.account} account` : ''}` : 'command');
+		if (d.guard) row('Guard', [d.guard.untrusted ? `untrusted input${d.guard.twoPass ? ', two passes' : ''}` : 'trusted input', d.guard.maxTurns ? `max ${d.guard.maxTurns} turns` : '', d.guard.maxCost != null ? `max $${d.guard.maxCost} a run` : ''].filter(Boolean).join(' · '));
+		for (const w of d.warnings || []) row('Warning', h('span', { class: 'bad' }, w));
 		if (BUILTIN() && d.type === 'claude' && (JB.data.machines || d.machine)) {
 			row('Runs on', machinePick(JB.data.machines || [], d.machine || null, async (to) => {
 				try { await jbAct(name, 'save', { toml: tomlMachine(d.toml, to) }); toast(to ? 'Saved. The folder must exist on that machine.' : 'Saved'); } catch (e) { fail(e); }
@@ -121,7 +124,7 @@ async function jobSheet(name, { tab = 'runs', run = null } = {}) {
 		if (d.current) list.append(h('button', { type: 'button', class: 'jb-run cur', onclick: () => { st.tab = 'log'; st.run = null; paint(); } }, h('span', { class: 'tspin' }), h('span', { class: 'jb-when' }, 'now'), h('span', { class: 'jb-sum' }, `running for ${dur((Date.now() - d.current.start) / 1000)} · tap to follow the log`)));
 		for (const r of d.runs) list.append(h('button', { type: 'button', class: 'jb-run' + (r.ok ? '' : ' bad'), onclick: () => { st.tab = 'log'; st.run = r; paint(); } },
 			h('span', { class: 'jb-ok' }, r.skipped ? '↷' : r.ok ? '✓' : `✗${r.rc}`), h('span', { class: 'jb-when' }, new Date(r.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
-			h('span', { class: 'jb-meta' }, [dur(r.duration), usd(r.cost), r.trigger !== 'timer' ? r.trigger : ''].filter(Boolean).join(' · ')), h('span', { class: 'jb-sum' }, trunc(r.summary.split('\n')[0], 120))));
+			h('span', { class: 'jb-meta' }, [dur(r.duration), usd(r.cost), r.limit ? (r.limit === 'max_turns' ? 'turn limit' : 'spend cap') : '', r.trigger !== 'timer' ? r.trigger : ''].filter(Boolean).join(' · ')), h('span', { class: 'jb-sum' }, trunc(r.summary.split('\n')[0], 120))));
 		return list;
 	};
 	const logPane = () => {
@@ -187,13 +190,14 @@ function newJobSheet() {
 	const name = h('input', { class: 'field', type: 'text', placeholder: 'name, e.g. backup-photos', 'aria-label': 'Job name', autocapitalize: 'off', spellcheck: 'false' });
 	const kind = { v: 'cmd' };
 	const tpl = () => BUILTIN() ? (kind.v === 'claude'
-		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # calendar (daily, *:0/15, Sat 10:00 Europe/London) or cron; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\ncwd = "~"\ntimeout = "30min"\nnotify = "failure"            # failure | always | never\nenabled = true\npersistent = true             # run once after build was down at the scheduled time\n`
+		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # calendar (daily, *:0/15, Sat 10:00 Europe/London) or cron; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\nmax_cost_usd = 2.0             # spend cap per run, in dollars\n# untrusted_input = true       # reads mail, texts or web pages: then list allowed_tools = ["…"]; every other tool is refused\ncwd = "~"\ntimeout = "30min"\nnotify = "failure"            # failure | always | never\nenabled = true\npersistent = true             # run once after build was down at the scheduled time\n`
 		: `description = ""\ntype = "cmd"\nschedule = "daily"             # calendar (hourly, *:0/15, Mon..Fri 08:00) or cron (0 8 * * 1-5); delete = manual only\ncommand = "echo hello"\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\n`)
 		: kind.v === 'claude'
 		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # systemd OnCalendar; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\nneeds_nas = true\n`
 		: `description = ""\ntype = "cmd"\nschedule = "daily"             # systemd OnCalendar: hourly, *:0/15, Mon..Fri 08:00 …; delete = manual only\ncommand = "echo hello"\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\nneeds_nas = true\n`;
 	const ta = h('textarea', { class: 'jb-toml', spellcheck: 'false', rows: 14 }); ta.value = tpl();
-	const where = h('div', { class: 'bd-opts' }), paintWhere = () => { where.replaceChildren(...(BUILTIN() && kind.v === 'claude' && JB.data.machines ? ['Runs on', machinePick(JB.data.machines, null, (to) => { ta.value = tomlMachine(ta.value, to); })] : [])); };
+	const where = h('div', { class: 'bd-opts' }), paintWhere = () => { where.replaceChildren(...(BUILTIN() && kind.v === 'claude' && JB.data.machines && JM ? ['Runs on', JM.machinePick(JB.data.machines, null, (to) => { ta.value = JM.tomlMachine(ta.value, to); })] : [])); };
+	if (!JM) jobsMachine().then(paintWhere, () => {});
 	const seg = h('div', { class: 'bd-seg' }, ['cmd', 'claude'].map((k) => h('button', { type: 'button', class: k === kind.v ? 'on' : '', onclick: (e) => { kind.v = k; for (const b of seg.children) b.classList.toggle('on', b === e.currentTarget); ta.value = tpl(); paintWhere(); } }, k === 'cmd' ? 'Command' : 'Claude prompt')));
 	const msg = h('div', { class: 'sub jb-msg' }, '');
 	const create = async () => {

@@ -90,8 +90,8 @@ param(
 # [Validate*] attribute may reject its own default (the values are checked by hand), and the variables are removed again below.
 # BUILD_RELEASE_BASE / BUILD_RELEASE_RAW override the addresses (tests, mirrors).
 # Releases are signed (ECDSA P-256 / SHA-256, DER, made by scripts/release.sh): releases.json and build-<v>.tar.gz.sha256 each have a .sig next to
-# them, checked below against the public keys in $trustedKeys (the same keys as release-keys/ in the repo; a test keeps them in step; a second key
-# is how a key is rotated). The check works in Windows PowerShell 5.1 and PowerShell 7: the key is built from the SubjectPublicKeyInfo's raw point
+# them, checked below against the public keys in $trustedKeys (the same keys and roles as release-keys/ and its keys.json; a test keeps them in
+# step). The stable channel takes a version only from stable.json signed by a key with the stable role, or from releases.json while such a key signs it. The check works in Windows PowerShell 5.1 and PowerShell 7: the key is built from the SubjectPublicKeyInfo's raw point
 # as a CNG blob (no ImportSubjectPublicKeyInfo, which 5.1 lacks) and the DER signature is converted to the r||s form .NET verifies.
 # BUILD_RELEASE_PUBKEY (a PEM file) replaces the keys for a test, and only when an address is overridden, so it cannot weaken a real install.
 function Invoke-Bootstrap($bound) {
@@ -103,11 +103,12 @@ function Invoke-Bootstrap($bound) {
   function Http-Status($ex) { while ($ex) { if ($ex -is [System.Net.WebException] -and $ex.Response) { return [int]$ex.Response.StatusCode }; $ex = $ex.InnerException }; return 0 }
   function Q($v) { return "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent([string]$v) + "'" }   # also the curly quotes PowerShell treats as single quotes
   # ---- release signatures ----
+  # each key with its roles (release-keys/keys.json): edge = releases.json and edge bundles, stable = stable.json and the stable channel
   $trustedKeys = @(
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK5G2O3CE+cH/FpmUSR4Myr0ZvK57psVBp22JIzVKSjNJu6EXebNJpTSIInwh75FKG5rEZHUcjoWf1Luj1USF5A=="   # 89d9d4a31937a1f0 (release-2026)
+    @{ k = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK5G2O3CE+cH/FpmUSR4Myr0ZvK57psVBp22JIzVKSjNJu6EXebNJpTSIInwh75FKG5rEZHUcjoWf1Luj1USF5A=="; roles = "edge stable" }   # 89d9d4a31937a1f0 (release-2026)
   )
   if ($env:BUILD_RELEASE_PUBKEY -and ($env:BUILD_RELEASE_BASE -or $env:BUILD_RELEASE_RAW)) {
-    $trustedKeys = @((@(Get-Content -LiteralPath $env:BUILD_RELEASE_PUBKEY) | Where-Object { $_ -notmatch '^-----' }) -join "")
+    $trustedKeys = @(@{ k = ((@(Get-Content -LiteralPath $env:BUILD_RELEASE_PUBKEY) | Where-Object { $_ -notmatch '^-----' }) -join ""); roles = "edge stable" })
   }
   # DER SEQUENCE { INTEGER r, INTEGER s } (what openssl writes) -> 64 bytes r||s (what .NET verifies); $null when it is not that shape
   function Convert-DerSignature([byte[]]$der) {
@@ -137,12 +138,13 @@ function Invoke-Bootstrap($bound) {
     [Array]::Copy($spki, 27, $blob, 8, 64)
     try { return [System.Security.Cryptography.CngKey]::Import($blob, [System.Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob) } catch { return $null }
   }
-  # $true when sigBytes (DER) is a valid signature of data by one of the trusted keys
-  function Test-ReleaseSignature([byte[]]$data, [byte[]]$sigBytes) {
+  # $true when sigBytes (DER) is a valid signature of data by one of the trusted keys ($role "stable": only keys with that role)
+  function Test-ReleaseSignature([byte[]]$data, [byte[]]$sigBytes, [string]$role = "any") {
     $rs = Convert-DerSignature $sigBytes
     if (-not $rs) { return $false }
-    foreach ($b64 in $trustedKeys) {
-      $ck = Import-P256Key $b64
+    foreach ($tk in $trustedKeys) {
+      if ($role -ne "any" -and (" " + $tk.roles + " ") -notlike "* $role *") { continue }
+      $ck = Import-P256Key $tk.k
       if (-not $ck) { continue }
       $ec = New-Object System.Security.Cryptography.ECDsaCng($ck)
       try {
@@ -224,23 +226,50 @@ function Invoke-Bootstrap($bound) {
     $insecure = [bool]$bound["InsecureNoVerify"]
     if ($insecure) { Write-Host "install: WARNING: -InsecureNoVerify: the release signature is NOT checked" -ForegroundColor Yellow }
     # the file's bytes, only when its .sig next to it is a valid signature (a missing signature is as bad as a wrong one)
-    function Get-Signed([string]$u) {
+    function Get-Signed([string]$u, [string]$role = "any") {
       $data = $wc.DownloadData($u)
       if (-not $insecure) {
         $sig = $null
         try { $sig = $wc.DownloadData("$u.sig") } catch { }
-        if (-not $sig -or -not (Test-ReleaseSignature $data $sig)) { throw "$u is not signed by a trusted release key: not installing from it (releases made before signing began have no signature; -InsecureNoVerify skips this check)" }
+        if (-not $sig -or -not (Test-ReleaseSignature $data $sig $role)) { throw "$u is not signed by a trusted release key: not installing from it (releases made before signing began have no signature; -InsecureNoVerify skips this check)" }
       }
       return $data
     }
-    $ver = $Version
+    $ver = $Version; $stSha = $null; $ckRole = "any"
     if (-not $ver) {
-      $idx = $null
-      # one signed index on main for both channels (stable = channels.stable; releases are immutable once published, 2026-12-18)
-      try { $idx = [System.Text.Encoding]::UTF8.GetString((Get-Signed "$raw/releases.json")) }
-      catch { if ((Http-Status $_.Exception) -eq 404) { throw "no release list at $raw/releases.json" } elseif ($_.Exception.Message -like "*trusted release key*") { throw $_.Exception.Message } else { throw "network error reading $raw/releases.json: $($_.Exception.Message)" } }
-      try { $j = ($idx.TrimStart([char]0xFEFF) | ConvertFrom-Json) } catch { throw "the release list is not readable: $($_.Exception.Message)" }
-      if ($j -and $j.channels) { $ver = [string]$j.channels.$ch }
+      # stable: a stable key's stable.json first (it names the bundle's sha256, and needs nothing the edge key signed, so revoking that key
+      # does not stop stable), else releases.json when a stable key signed it
+      if ($ch -eq "stable" -and -not $insecure) {
+        $stData = $null; $stSig = $null
+        try { $stData = $wc.DownloadData("$raw/stable.json"); $stSig = $wc.DownloadData("$raw/stable.json.sig") } catch { $stData = $null }
+        if ($stData -and $stSig -and (Test-ReleaseSignature $stData $stSig "stable")) {
+          $stText = [System.Text.Encoding]::UTF8.GetString($stData).TrimStart([char]0xFEFF)
+          try { $st = ($stText | ConvertFrom-Json) } catch { $st = $null }
+          if (-not $st -or [string]$st.channel -ne "stable" -or [string]$st.sha256 -cnotmatch '^[0-9a-f]{64}$' -or [string]$st.bundle -ne ("build-" + [string]$st.version + ".tar.gz") -or $stText -notmatch '"issued"\s*:\s*"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z"' -or $stText -notmatch '"expires"\s*:\s*"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z)"') { throw "stable.json is signed but not readable: not installing from it" }
+          # the date as written (PowerShell 7 would turn the parsed one into a local DateTime), read as UTC; $Matches is the last test's, expires
+          $expText = $Matches[1]
+          $exp = [DateTime]::Parse($expText, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)
+          if ($exp -le [DateTime]::UtcNow) { throw "the stable release statement expired on ${expText}: not installing from it" }
+          $ver = [string]$st.version; $stSha = [string]$st.sha256
+        }
+      }
+      if (-not $stSha) {
+        # one signed index on main for both channels (stable = channels.stable; releases are immutable once published, 2026-12-18); its bytes
+        # and signature are read once and checked for each role
+        $idxBytes = $null; $idxSig = $null
+        try { $idxBytes = $wc.DownloadData("$raw/releases.json") }
+        catch { if ((Http-Status $_.Exception) -eq 404) { throw "no release list at $raw/releases.json" } else { throw "network error reading $raw/releases.json: $($_.Exception.Message)" } }
+        if (-not $insecure) {
+          try { $idxSig = $wc.DownloadData("$raw/releases.json.sig") } catch { }
+          if (-not $idxSig -or -not (Test-ReleaseSignature $idxBytes $idxSig)) { throw "$raw/releases.json is not signed by a trusted release key: not installing from it (releases made before signing began have no signature; -InsecureNoVerify skips this check)" }
+        }
+        try { $j = ([System.Text.Encoding]::UTF8.GetString($idxBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json) } catch { throw "the release list is not readable: $($_.Exception.Message)" }
+        if ($ch -eq "edge") { if ($j -and $j.channels) { $ver = [string]$j.channels.edge } }
+        else {
+          if (-not $insecure -and -not (Test-ReleaseSignature $idxBytes $idxSig "stable")) { throw "the stable channel is not signed by a stable release key: not installing from it" }
+          if ($j -and $j.channels) { $ver = [string]$j.channels.stable }; $ckRole = "stable"
+        }
+      }
       if (-not $ver) {
         if ($ch -eq "stable") { throw "the stable channel has no release yet (try -Channel edge)" } else { throw "the $ch channel has no release yet" }
       }
@@ -252,13 +281,18 @@ function Invoke-Bootstrap($bound) {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     $tgz = Join-Path $tmp $n
     try { $wc.DownloadFile("$url/$n", $tgz) } catch { throw "could not download $url/$n ($($_.Exception.Message))" }
-    $want = $null
-    $wantFor = $null
-    try { $sumParts = ([System.Text.Encoding]::UTF8.GetString((Get-Signed "$url/$n.sha256")).Trim() -split '\s+'); $want = $sumParts[0]; if ($sumParts.Count -gt 1) { $wantFor = $sumParts[1].TrimStart('*') } } catch { if ($_.Exception.Message -like "*trusted release key*") { throw $_.Exception.Message } }
-    if (-not $want) { throw "no checksum published for $ver ($url/$n.sha256): not installing an unchecked download" }
-    if ($wantFor -ne $n) { throw "the checksum file is for '$wantFor', not $n (a signed checksum of another release is not accepted)" }
     $have = (Get-FileHash -Algorithm SHA256 -Path $tgz).Hash
-    if ($have -ne $want) { throw "the download does not match its checksum" }
+    if ($stSha) {
+      # a stable key's statement fixed the bundle's hash itself (no .sha256 needed)
+      if ($have -ne $stSha) { throw "the download does not match the stable release statement" }
+    } else {
+      $want = $null
+      $wantFor = $null
+      try { $sumParts = ([System.Text.Encoding]::UTF8.GetString((Get-Signed "$url/$n.sha256" $ckRole)).Trim() -split '\s+'); $want = $sumParts[0]; if ($sumParts.Count -gt 1) { $wantFor = $sumParts[1].TrimStart('*') } } catch { if ($_.Exception.Message -like "*trusted release key*") { throw $_.Exception.Message } }
+      if (-not $want) { throw "no checksum published for $ver ($url/$n.sha256): not installing an unchecked download" }
+      if ($wantFor -ne $n) { throw "the checksum file is for '$wantFor', not $n (a signed checksum of another release is not accepted)" }
+      if ($have -ne $want) { throw "the download does not match its checksum" }
+    }
     Write-Host "install: checksum ok"
     if ($bound["DryRun"]) {
       Write-Host "install: -DryRun: would unpack build $ver into $dir (keeping .env and your data) and run its install.ps1 $($fwd -join ' ')"

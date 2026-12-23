@@ -9,6 +9,8 @@ import path from 'node:path';
 import { json, body, file, HttpError } from '../lib/http.mjs';
 import * as FV from '../lib/files.mjs';
 import * as RF from '../lib/remote.mjs';
+import { parseMap, toContainer, isWinPath } from '../lib/host-history.mjs';
+import { hostHistoryConfig } from '../lib/config.mjs';
 import { guessRel, guessOnMachine, relName, tail } from '../lib/fileguess.mjs';
 import { createOffice } from '../lib/office.mjs';
 import { createPdfOutline } from '../lib/pdf-outline.mjs';
@@ -29,6 +31,18 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	// "<machine id>:<path>": a file on a paired machine (lib/remote-machine.mjs) named so it opens the same from any chat, a new tab,
 	// a pin or search; the viewer answers a paired machine's files with paths in this form. null when the host is not a paired machine.
 	const machineRef = (raw) => { let ref = null; try { ref = RF.parseRemote(raw); } catch {} const m = ref && chat.paired?.get?.(ref.host); return m ? { m, p: ref.p } : null; };
+	// A Windows host's own path (C:\Users\you\Documents\x.html, or C:/…, with an optional :LINE) in a chat's reply, in host mode (HOST_PATH_MAP,
+	// lib/host-history.mjs): the file is the mapped container folder's, so it is opened there. A drive path under no mapped folder cannot be
+	// reached from here and says so. With no HOST_PATH_MAP the path is left alone (the ssh form host:C:\path, lib/remote.mjs).
+	const winMap = parseMap(hostHistoryConfig().map);
+	const mapWin = (raw, v) => {
+		if (!winMap.length || (v?.machine && v.machine !== 'local')) return raw; // a chat on a paired machine: its C:\ paths are that machine's
+		const sp = FV.splitLine(raw), p = sp.line ? sp.p : raw;
+		if (!isWinPath(p)) return raw;
+		const ctr = toContainer(p, winMap);
+		if (!ctr) throw new HttpError(403, `${p} is outside the Windows folders shared with build (${winMap.map((m) => m.win).join(', ')}): it cannot be opened here. Move or copy it into one of them.`);
+		return ctr + (sp.line ? raw.slice(sp.p.length) : '');
+	};
 	const machinePath = (raw) => machineRef(FV.splitLine(raw).p) || machineRef(raw);
 	const ownFile = (raw) => /^local:(?=[/~])/.test(raw); // "local:<path>": a file on this server, as a chat on a machine was told of it (lib/file-carry.mjs)
 	// the absolute path of what chat v calls `p`, on v's own computer, or null (lib/file-carry.mjs writes it out for another chat)
@@ -90,10 +104,12 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	   "Can the viewer open this" for each path the chat mentions, by the viewer's own rules: a local path costs a realpath and a
 	   stat; a path on another machine one ssh stat (hosts side by side, one path at a time on each, bounded by lib/remote.mjs's timeouts). Nothing is read. */
 	const FILE_WHY = (st) => (st === 404 ? 'not found' : st === 403 ? 'not allowed' : st === 502 ? 'unreachable' : st === 504 ? 'timed out' : 'cannot open');
-	async function fileState(raw, v, sid, defaultHost) {
+	async function fileState(raw0, v, sid, defaultHost) {
+		let raw = raw0;
 		try {
 			if (!raw || raw.includes('\0') || raw.length > 4096) throw new HttpError(400, 'bad path');
 			if (ownFile(raw)) { raw = raw.slice(6); v = null; }
+			raw = mapWin(raw, v);
 			const named = machinePath(raw);
 			if (named || (v?.machine && v.machine !== 'local')) { // a chat on a paired machine: its paths are that machine's (lib/remote-machine.mjs fileInfo, the agent's own rules)
 				const m = named ? named.m : chat.machineOf(v); let lastErr = null;
@@ -142,6 +158,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 		const own = ownFile(raw); if (own) raw = raw.slice(6);
 		const sid = url.searchParams.get('session') || '';
 		const v = !own && UUID.test(sid) ? await chat.view(sid).catch(() => null) : null;
+		raw = mapWin(raw, v);
 		const defaultHost = REMOTE_DEFAULTS[v?.account || DEFAULT_ACCOUNT] || null;
 		const named = machinePath(raw);
 		if (named) return serveRemote(req, res, url, raw, null, named.m, ''); // "<machine id>:<path>", from whichever chat (or none)

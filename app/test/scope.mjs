@@ -4,6 +4,7 @@
 //     perf: after merge (<groups>; ...)       ->  no perf run before the merge: the perf watch measures master after the deploy
 //     perf: none                              ->  no perf run
 //     smoke: all | none | <check> <check> ...  ->  npm run smoke -- --changed   runs exactly that list (smoke-run.mjs imports smokeFor)
+//                                               a passing run is recorded; deploy/ship.sh refuses a change whose list has no pass on record (test/smoke-gate.mjs)
 // Changed = committed since the merge-base with base, plus uncommitted and untracked files.
 // The smoke map is by feature: every stub boots the whole page, so a file the map does not know, or one the whole page shares (app.js,
 // index.html, js/core.js, the stub harness), means the full smoke. A page change always adds CORE (the boot checks, ~1 s each).
@@ -49,6 +50,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-guess', 'session-*']],
 	[/^app\/public\/js\/theme\.js$/, ['theme-md-stub']],
 	[/^app\/public\/js\/(history|scroll-memory|session|model-label|view-history)\.js$/, ['session-*', 'e2e-glide', 'transcript-stub', 'header-fit-stub', 'typing-jitter-stub']], // typing-jitter-stub: the suggestion editor (session.js) and following the end (scroll-memory.js)
+	[/^app\/public\/js\/(marks|session|sysmsg|notices|transcript|markdown)\.js$/, ['marks-title-stub']], // the header's colour and title, marks the list does not name (GET /api/marks, 2026-12-21)
 	[/^app\/public\/js\/(find|shell)\.js$/, ['shell-*', 'popout-chat-stub']],
 	[/^app\/public\/js\/focus\.js$/, ['focus-return-stub', 'sheets-stub', 'e2e-shortcuts']],
 	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'swipe-send-stub', 'thought-fly-stub', 'move-stub', 'e2e-default-folder', 'swipe-close-stub']],
@@ -101,7 +103,20 @@ const SMOKE_MAP = [
 	[/^app\/lib\/pdf-text\.mjs$/, ['e2e-text-layer']],
 	[/^app\/lib\/(pdf-outline|docx-headings)\.mjs$/, ['e2e-outline']] // e2e-office starts its own instance: real LibreOffice conversions
 ];
+// server files -> the smoke checks that run them for real: each starts a THROWAWAY instance of this checkout's server (test/instance.sh) and drives
+// the real page against it, so a server change that breaks the page is caught before the merge (2026-12-22, audit TEST-1 / CI-7). Stub checks are
+// never named here: they run a fake API, so a server change cannot reach them. A server file this list (or SMOKE_MAP) does not name gets no smoke.
+// Areas with no instance-backed check in the smoke list yet (public share links: e2e-share*.mjs need SHARE_PORT and are run by hand) stay out.
+const SERVER_MAP = [
+	// the request path every page uses: boot, the chat list, opening a chat, the feed (the HOT list's server side)
+	[/^app\/(server\.mjs|lib\/(chat|feed[\w-]*|session-index|transcripts|http|auth|gate)\.mjs|routes\/(sessions|feed|app|pins|prefs)\.mjs)$/, ['e2e-sidebar-jump', 'e2e-shortcuts', 'e2e-file-guess']],
+	[/^app\/(lib\/notify\.mjs|routes\/push\.mjs)$/, ['e2e-notice-dismiss']], // toasts and their dismissal on every open page
+	[/^app\/(lib\/files\.mjs|routes\/(files|previews)\.mjs)$/, ['e2e-file-guess', 'e2e-csv', 'e2e-file-places']], // the viewer on real files
+	[/^app\/(lib\/(search|recent-files)\.mjs|routes\/search\.mjs)$/, ['e2e-search-all']],
+	[/^app\/(lib\/wallpower\.mjs|routes\/host\.mjs)$/, ['e2e-wall-power']]
+];
 const PAGE_BOOT = /^app\/public\/(app\.js|app\.css|index\.html|sw\.js|js\/[^/]+\.js)$/; // loaded by the page at boot: the page perf group
+const MAPS = [...SMOKE_MAP, ...SERVER_MAP];
 const SERVER = /^app\/(server\.mjs|lib\/|routes\/)/;                                        // the api perf group
 
 /** checks: the smoke runner's check names (for '*' and for a changed check script). Returns { perf: [...groups], perfRequired: a request-path or page-boot file changed (perf before the merge), hot: those files, smoke: 'all' | [...], why: {file: reason} } */
@@ -120,8 +135,9 @@ export function scopeOf(files, checks = []) {
 		if (gold) { add([checks.includes(gold) ? gold : gold.replace(/-stub$/, '-*')]); why[f] = 'the golden of a smoke check'; continue; }
 		const check = /^app\/test\/([^/]+)\.mjs$/.exec(f)?.[1];
 		if (check && checks.includes(check)) { add([check]); why[f] = 'a smoke check'; continue; }
-		const hit = SMOKE_MAP.find(([r]) => r.test(f));
-		if (hit) { if (f.startsWith('app/public/') && hit[1].length) add(CORE); add(hit[1]); why[f] = hit[1].length ? hit[1].join(' ') : 'no smoke check loads it'; continue; }
+		// EVERY entry that names the file counts (a file such as chat-sheets.js is in several); an entry with no checks adds none and hides no other
+		const hits = MAPS.filter(([r]) => r.test(f));
+		if (hits.length) { const names = [...new Set(hits.flatMap(([, n]) => n))]; if (f.startsWith('app/public/') && names.length) add(CORE); add(names); why[f] = names.length ? names.join(' ') : 'no smoke check loads it'; continue; }
 		if (f.startsWith('app/public/')) { all = true; why[f] = 'a page file the map does not know: full smoke (add it to SMOKE_MAP in test/scope.mjs)'; continue; }
 		why[f] = 'no smoke'; // server code, tests, docs, scripts, tools, deploy
 	}
