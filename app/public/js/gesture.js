@@ -84,3 +84,26 @@ export function wheelStroke(gap = GAP_MS) {
 }
 // pixels per wheel unit: lines (Firefox) are 16 px; a page is `page` px where a caller cares (app.js), else 1 as the other copies had it
 export const wheelK = (e, page = 1) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page : 1);
+
+// ↓ mid-coast (2026-12-23): WebKit and Android Chrome drop the click of a tap that stops a flick's coast, so a still touch runs `run` on
+// touchend (its click deduped); stopCoast() halts the coast with one frame of .coast-stop. Why and tests: docs/features/transcript-and-motion.md.
+const COAST_SLOP_PX = 10, COAST_DEDUPE_MS = 800;
+
+export function initCoastTap({ el, run, slop = COAST_SLOP_PX }) {
+	let t0 = null, ranAt = -1e9; const P = { passive: true };
+	el.addEventListener('touchstart', (e) => { const t = e.touches.length === 1 ? e.touches[0] : null; t0 = t ? { x: t.clientX, y: t.clientY } : null; }, P);
+	el.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (t0 && t && Math.hypot(t.clientX - t0.x, t.clientY - t0.y) > slop) t0 = null; }, P);
+	el.addEventListener('touchcancel', () => { t0 = null; }, P);
+	el.addEventListener('touchend', (e) => {
+		const tap = t0 && !e.touches.length; t0 = null;
+		if (!tap || el.disabled || el.hidden) return;
+		if (e.cancelable) e.preventDefault();
+		ranAt = performance.now(); run({ touch: true });
+	}, { passive: false });
+	el.addEventListener('click', () => { if (performance.now() - ranAt < COAST_DEDUPE_MS) return; run({ touch: false }); });
+}
+
+export function stopCoast(sc, then) {
+	sc.classList.add('coast-stop');
+	requestAnimationFrame(() => { sc.classList.remove('coast-stop'); then?.(); });
+}

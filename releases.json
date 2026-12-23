@@ -1,9 +1,47 @@
 {
   "channels": {
-    "edge": "2026.12.23-1",
+    "edge": "2026.12.23-2",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.23-2",
+      "date": "2026-12-23",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.23-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:ac9c62b324d0525f1833f53fcdf854611759aecd4ba4225f704abdbe627978c9",
+          "sizeBytes": 4041598488
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.23-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:6ab416f0bdb66371e20bf38ef943f60286cb831463680c76c537a8f76a1cfb0b",
+          "sizeBytes": 2682163700
+        }
+      },
+      "changes": [
+        "Files: Swiping the files pane out on an iPad is smooth now: the pane no longer stalls as it starts or while your finger moves.",
+        "Reloading build is quicker: the page's code is now kept by the browser between reloads instead of being checked again file by file.",
+        "Chats: Screen readers now hear when Claude finishes a reply (with its first sentence) and when a question or approval card appears in the open chat.",
+        "Chats: Tapping the jump-to-latest arrow now works on iPhone and iPad even while the chat is still scrolling from a flick."
+      ]
+    },
     {
       "version": "2026.12.23-1",
       "date": "2026-12-23",

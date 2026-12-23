@@ -163,6 +163,7 @@ button.thead:hover { background: var(--sunken); }
 .tstop:hover { color: var(--bad); }
 
 .log { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 12px 8px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } /* never sideways (Ben, 2026-12-23, iPad: "I can scroll to the right on this chat": a run of shell text taken for one long inline formula, js/markdown.js); a scroller clips both ways anyway, so this only takes the sideways scroll away */
+.log.coast-stop { overflow-y: hidden; scrollbar-gutter: stable; } /* one frame, to halt a flick's coast before the ↓ jump (js/gesture.js); the gutter keeps a classic scrollbar's width, so a touchscreen laptop does not rewrap */
 .log > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 /* iPad: the chat's right side went blank while a finger scrolled it, then came back when the scroll stopped (Ben, 2026-12-23,
    "side gets clipped when scrolling then flashes"). WebKit paints a tall scroller in 512-device-px tile columns and, while a
@@ -844,6 +845,7 @@ input, textarea, select { font-size: max(16px, 1em); }
 .fsech .sub { font-weight: 400; letter-spacing: 0; }
 .fopen { margin-left: auto; text-transform: none; letter-spacing: 0; font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px; border-radius: var(--r-8); }
 .fopen:hover { color: var(--accent); background: var(--surface); }
+.vfiles .frow, .vfiles .fdir .vrow { content-visibility: auto; contain-intrinsic-size: auto 44px; } /* the files pane's rows off screen are not styled or laid out: showing a long list (a pull by a finger reuses the chat's last one) costs only the rows in sight; Ben, 12-23: "still jittery" */
 .frow { align-items: center; font-family: unset; } .frow .vn, .frow .fwhere { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .frow .fnm { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .frow .fwhere { font-size: var(--fs-11); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1909,7 +1911,7 @@ html[data-theme="obsidian"] .drawer-foot .newbtn:hover { border-color: var(--lin
 .voscrim[hidden] { display: none; }
 @media (min-width: 900px) {
 	.viewer.voverlay { position: fixed; inset: 0; margin: auto; z-index: var(--z-viewer); width: min(94vw, 1200px); height: 92vh; max-width: 94vw; max-height: 92vh; border: 1px solid var(--line); border-radius: var(--r-8); box-shadow: var(--shadow-3); overflow: hidden; animation: vo-in var(--dur-2) var(--ease-out); transition: width var(--dur-2) var(--ease-out), height var(--dur-2) var(--ease-out); }
-	#app.vpull > .viewer { position: absolute; top: 0; right: 0; bottom: 0; z-index: var(--z-viewer); box-shadow: var(--shadow-3); } /* while a finger pulls it out: over the chat, which keeps its width (no reflow under the finger) */
+	#app.vpull > .viewer { position: absolute; top: 0; right: 0; bottom: 0; z-index: var(--z-viewer); contain: layout paint style; } /* while a finger pulls it out: over the chat, which keeps its width (no reflow under the finger); its own border, no shadow to raster on the moving layer, its layout kept to itself */
 	.viewer.voverlay .view-head { padding-top: 6px; } /* a centred card, already clear of an iPad's status bar: no inset of its own */
 	.viewer.voverlay .view-resize, .viewer.voverlay .vpin, .viewer.voverlay .vraw, .viewer.voverlay .vback:disabled { display: none; } /* a lean header (Ben's list: pop out, copy path, download); all back in the pane */
 }

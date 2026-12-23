@@ -30,3 +30,17 @@ export function versionedPath(seg) {
 	if (rest.length === 2 && rest[0] === 'js' && /^[\w-]+\.js$/.test(rest[1])) return rest;
 	return null;
 }
+
+// The module files of the last few page versions, exactly as server.mjs's pageVersion() read them to hash them (2026-12-23, public issue
+// #115). A /v/<version>/… request is answered from here, so (1) it can be cached for good ("immutable", lib/http.mjs sendKept): that
+// URL can only ever carry that version's bytes, and (2) a page left open across a page-only deploy (no restart) that imports a module
+// on first use still gets its own version's copy, never the new file next to its old app.js. A file the next version did not change
+// shares the same Buffer, so an extra version costs only what changed. A version not kept (evicted, or from before a restart): null.
+const KEEP = 8, KEPT = new Map(); // version -> Map(rel 'app.js' | 'js/x.js' -> Buffer), oldest first
+export function keepVersion(version, files) {
+	const last = [...KEPT.values()].at(-1), m = new Map();
+	for (const [rel, buf] of files) { const old = last?.get(rel); m.set(rel, old && old.equals(buf) ? old : buf); }
+	KEPT.delete(version); KEPT.set(version, m);
+	while (KEPT.size > KEEP) KEPT.delete(KEPT.keys().next().value);
+}
+export const keptFile = (version, rel) => KEPT.get(version)?.get(rel) || null;

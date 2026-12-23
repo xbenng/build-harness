@@ -9,7 +9,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { pageHtml, versionedPath } from '../lib/page-html.mjs';
+import { pageHtml, versionedPath, keepVersion, keptFile } from '../lib/page-html.mjs';
 import { CSP } from '../lib/http.mjs';
 
 const SRC = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -49,6 +49,20 @@ test('versionedPath maps only /v/<version>/app.js and /v/<version>/js/<name>.js'
 		assert.equal(versionedPath(seg), null, seg.join('/'));
 });
 
+// public issue #115: each version's module bytes are kept, so /v/<old>/… still answers the old bytes after a page-only deploy
+test('keepVersion: old versions keep their bytes, unchanged files share one Buffer, the oldest go past 8', () => {
+	keepVersion('k1', new Map([['app.js', Buffer.from('a1')], ['js/x.js', Buffer.from('x')]]));
+	keepVersion('k2', new Map([['app.js', Buffer.from('a2')], ['js/x.js', Buffer.from('x')]]));
+	assert.equal(String(keptFile('k1', 'app.js')), 'a1');
+	assert.equal(String(keptFile('k2', 'app.js')), 'a2');
+	assert.equal(keptFile('k1', 'js/x.js'), keptFile('k2', 'js/x.js')); // the same Buffer
+	assert.equal(keptFile('k2', 'js/nope.js'), null);
+	assert.equal(keptFile('nope', 'app.js'), null);
+	for (let i = 3; i <= 9; i++) keepVersion(`k${i}`, new Map([['app.js', Buffer.from(`a${i}`)]]));
+	assert.equal(keptFile('k1', 'app.js'), null);
+	assert.equal(String(keptFile('k2', 'app.js')), 'a2');
+});
+
 // the real server: / carries the map and its hash in the CSP; /v/ serves only app.js and js/*.js
 test('server: / and /v/ paths', async () => {
 	const D = mkdtempSync(path.join(os.tmpdir(), 'page-html-')), port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -63,7 +77,21 @@ test('server: / and /v/ paths', async () => {
 	const body = html.match(/<script type="importmap">([^<]*)<\/script>/)[1];
 	assert.ok(csp.includes(`'sha256-${createHash('sha256').update(body).digest('base64')}'`), csp);
 	const status = async (p) => (await fetch(B + p)).status;
-	for (const p of [`/v/${v}/app.js`, `/v/${v}/js/core.js`, '/v/old/js/scroll-memory.js', '/app.js', '/js/core.js']) assert.equal(await status(p), 200, p);
+	for (const p of [`/v/${v}/app.js`, `/v/${v}/js/core.js`, '/app.js', '/js/core.js']) assert.equal(await status(p), 200, p);
 	for (const p of [`/v/${v}/index.html`, `/v/${v}/js/..%2Fapp.js`, `/v/${v}/js/nope.js`, '/v/.x/app.js', `/v/${v}/js/sub/a.js`]) assert.equal(await status(p), 404, p);
 	assert.match((await fetch(`${B}/v/${v}/js/core.js`)).headers.get('content-type'), /javascript/);
+	// public issue #115: the current version's modules are cached for good; another version's are never stored; unversioned files revalidate
+	const cur = await fetch(`${B}/v/${v}/js/core.js`), cc = (r) => r.headers.get('cache-control');
+	assert.equal(cc(cur), 'private, max-age=31536000, immutable');
+	assert.equal(await cur.text(), readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8'));
+	assert.equal(cur.headers.get('etag'), null); // immutable: never revalidated, so no validator bytes
+	assert.equal(cur.headers.get('x-frame-options'), null); assert.equal(cur.headers.get('x-content-type-options'), 'nosniff'); // a script is never framed; nosniff stays
+	assert.equal(cc(await fetch(`${B}/v/${v}/app.js`, { headers: { 'accept-encoding': 'identity' } })), 'private, max-age=31536000, immutable');
+	const old = await fetch(`${B}/v/old/js/core.js`); // a version this server does not hold: never today's bytes under its URL
+	assert.equal(old.status, 404); assert.equal(cc(old), 'no-store');
+	assert.equal(await status(`/v/${v}/app.js/`), 404);
+	const css = await fetch(`${B}/app.css`);
+	assert.equal(cc(css), 'no-cache');
+	assert.equal((await fetch(`${B}/app.css`, { headers: { 'if-none-match': css.headers.get('etag') } })).status, 304);
+	assert.equal((await fetch(`${B}/js`, { redirect: 'manual' })).status, 302);
 });

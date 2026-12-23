@@ -24,7 +24,8 @@
 //        (br), the longest /healthz delay (probe in a separate process, test/perf/probe.mjs) during a list after expiry and during 5
 //        concurrent callers, their wall time, the big chat's server-side open;
 //   page (one instance, headless Chromium, a fresh context per run): desktop and a phone (390x844, CPU x4): requests, bytes on the wire,
-//        DOMContentLoaded, first sidebar row on screen, script time; the warm reload; the big chat opened in the page.
+//        DOMContentLoaded, first sidebar row on screen, script time; the warm reload (its request count leaves out what the browser's
+//        cache answered: the round trips, 2026-12-23); the big chat opened in the page.
 // --calibrate measures TWO full passes (about 10 minutes, in the background, on a quiet box) and rewrites the baselines and limits in
 // budgets.json: do it on purpose, after a change that is accepted to cost time, say why in the commit, and put the budgets.json diff next to
 // master's numbers (a recalibration on the same branch absorbs any regression). Limits: time = max(baseline x 1.25, baseline + 10 ms, the
@@ -74,7 +75,7 @@ for (const k of ['desktop', 'phone']) {
 		[`${k}_load_requests`]: [`page load ${n}: requests`, 'count'], [`${k}_load_bytes`]: [`page load ${n}: bytes on the wire`, 'bytes'], [`${k}_load_js_bytes`]: [`page load ${n}: script bytes on the wire (own budget)`, 'bytes'],
 		[`${k}_load_dcl_ms`]: [`page load ${n}: DOMContentLoaded`, 'ms'], [`${k}_load_rows_ms`]: [`page load ${n}: first sidebar row on screen`, 'ms'],
 		[`${k}_load_script_ms`]: [`page load ${n}: script time`, 'ms'],
-		[`${k}_warm_requests`]: [`warm reload ${n}: requests`, 'count'], [`${k}_warm_bytes`]: [`warm reload ${n}: bytes on the wire`, 'bytes'],
+		[`${k}_warm_requests`]: [`warm reload ${n}: requests (cache hits left out)`, 'count'], [`${k}_warm_bytes`]: [`warm reload ${n}: bytes on the wire`, 'bytes'],
 		[`${k}_warm_dcl_ms`]: [`warm reload ${n}: DOMContentLoaded`, 'ms'], [`${k}_warm_rows_ms`]: [`warm reload ${n}: first sidebar row on screen`, 'ms'],
 		[`${k}_open_big_ms`]: [`big chat opened in the page ${n}: tap to last message on screen`, 'ms']
 	});
@@ -211,7 +212,8 @@ async function preparePage(browser, kind) {
 	await ctx.addInitScript(ROWS_INIT);
 	const page = await ctx.newPage(), cdp = await ctx.newCDPSession(page), reqs = new Map();
 	cdp.on('Network.requestWillBeSent', (e) => { if (e.request.url.startsWith('data:') || reqs.has(e.requestId)) return; reqs.set(e.requestId, { url: e.request.url, method: e.request.method, type: e.type, t: now(), enc: 0, hdr: 0, stream: 0, done: false }); });
-	cdp.on('Network.responseReceived', (e) => { const r = reqs.get(e.requestId); if (r) { r.status = e.response.status; r.hdr = e.response.encodedDataLength || 0; } });
+	cdp.on('Network.responseReceived', (e) => { const r = reqs.get(e.requestId); if (r) { r.status = e.response.status; r.hdr = e.response.encodedDataLength || 0; if (e.response.fromDiskCache || e.response.fromPrefetchCache) r.cached = true; } });
+	cdp.on('Network.requestServedFromCache', (e) => { const r = reqs.get(e.requestId); if (r) r.cached = true; }); // the browser's own cache answered: no round trip (the warm reload's count)
 	cdp.on('Network.dataReceived', (e) => { const r = reqs.get(e.requestId); if (r) r.stream += e.encodedDataLength || 0; });
 	cdp.on('Network.loadingFinished', (e) => { const r = reqs.get(e.requestId); if (r) { r.enc = e.encodedDataLength; r.done = true; r.tEnd = now(); } });
 	cdp.on('Network.loadingFailed', (e) => { const r = reqs.get(e.requestId); if (r) { r.done = true; r.tEnd = now(); } });
@@ -281,7 +283,7 @@ async function pageRuns(fx, devices) {
 				await page.reload({ waitUntil: 'commit', timeout: 60000 });
 				await settle(reqs, t0);
 				nt = await navTiming(page); rs = counted(reqs, t0);
-				push(`${kind}_warm_requests`, rs.length); push(`${kind}_warm_bytes`, rs.reduce((a, r) => a + wireOf(r), 0)); push(`${kind}_warm_dcl_ms`, nt.dcl); push(`${kind}_warm_rows_ms`, nt.rows);
+				push(`${kind}_warm_requests`, rs.filter((r) => !r.cached).length); push(`${kind}_warm_bytes`, rs.reduce((a, r) => a + wireOf(r), 0)); push(`${kind}_warm_dcl_ms`, nt.dcl); push(`${kind}_warm_rows_ms`, nt.rows);
 				await sleep(500);
 				const ms = await openBig(page, fx.big.id, 'PERF-END-big'); if (ms == null) throw new Error('the big chat never reached the screen'); push(`${kind}_open_big_ms`, ms);
 				log(`page ${kind} ${i + 1}/${RUNS}: load ${samples[`${kind}_load_requests`].at(-1)} req ${(samples[`${kind}_load_bytes`].at(-1) / 1024).toFixed(0)} KB dcl ${Math.round(nt.dcl)} rows ${Math.round(samples[`${kind}_load_rows_ms`].at(-1))} script ${Math.round(samples[`${kind}_load_script_ms`].at(-1))} | warm ${samples[`${kind}_warm_requests`].at(-1)} req rows ${Math.round(samples[`${kind}_warm_rows_ms`].at(-1))} | open big ${Math.round(ms)}`);

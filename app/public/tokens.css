@@ -80,5 +80,7 @@ html[data-theme="obsidian"] { --k-read: #8fb8f2; --k-edit: #f2c94c; --k-write: #
 .scroll-short { max-height: 120px; overflow: auto; }
 /* a monospace text box for prompts (chat prompt, shared prompt segments); .field.mono-edit so it wins over app.css's later .field font */
 .field.mono-edit, .mono-edit { width: 100%; resize: vertical; font-family: var(--mono); font-size: var(--fs-13); }
+/* for screen readers only: drawn nowhere, still read (#sr-say, the announcer in index.html; design guide §12) */
+.sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* the hidden text box a copy falls back to when the Clipboard API is refused */
 .clip-ghost { position: fixed; top: 0; left: 0; opacity: 0; pointer-events: none; }

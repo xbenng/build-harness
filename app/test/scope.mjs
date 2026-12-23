@@ -41,6 +41,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/row-menu-key\.js$/, ['e2e-shortcuts', 'sidebar-stub']], // a sidebar row's menu from the keyboard
 	[/^app\/public\/js\/(shortcuts|chat-sheets|tabkeys)\.js$/, ['e2e-shortcuts', 'e2e-link-rclick', 'sheets-stub']], // the shortcut list and the keys it adds (docs/features/keyboard-shortcuts.md)
 	[/^app\/(public\/js\/group-more\.js|test\/e2e-group-more\.mjs)$/, ['e2e-group-more', 'e2e-sections', 'sidebar-stub']], // one Show more / Show less for Pinned, pinned projects and sections (the check starts its own instance)
+	[/^app\/test\/coast-tap-stub\.mjs$/, ['coast-tap-stub']], // the ↓ button mid-coast on a phone (initCoastTap in js/gesture.js)
 	[/^app\/(public\/js\/sidebar-jump\.js|test\/e2e-sidebar-jump\.mjs)$/, ['e2e-sidebar-jump']], // the sidebar's jump buttons (the check starts its own instance)
 	[/^app\/(public\/js\/(sections|sidebar-drag)\.js|lib\/sections\.mjs|routes\/sections\.mjs)$/, ['e2e-sections', 'e2e-group-more', 'sidebar-stub', 'status-chip-stub']], // custom sidebar sections (the check starts its own instance)
 	[/^app\/public\/js\/composer\.js$/, ['composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],

@@ -5,6 +5,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, statSy
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
+import { versionedPath, keepVersion, keptFile } from '../lib/page-html.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const server = readFileSync(path.join(root, 'server.mjs'), 'utf8');
@@ -16,12 +17,15 @@ test('pageVersion() changes when a file in public/js changes, and not for other 
 	for (const f of ['index.html', 'app.js', 'app.css', 'sw.js']) writeFileSync(path.join(PUBLIC, f), f);
 	mkdirSync(path.join(PUBLIC, 'js')); mkdirSync(path.join(PUBLIC, 'voice'));
 	writeFileSync(path.join(PUBLIC, 'js', 'jobs.js'), 'one'); writeFileSync(path.join(PUBLIC, 'voice', 'voice.js'), 'one');
-	const pageVersion = new Function('PUBLIC', 'path', 'existsSync', 'statSync', 'readFileSync', 'readdirSync', 'createHash', `${fn[0]}\nreturn pageVersion;`)(PUBLIC, path, existsSync, statSync, readFileSync, readdirSync, createHash);
+	const pageVersion = new Function('PUBLIC', 'path', 'existsSync', 'statSync', 'readFileSync', 'readdirSync', 'createHash', 'versionedPath', 'keepVersion', `${fn[0]}\nreturn pageVersion;`)(PUBLIC, path, existsSync, statSync, readFileSync, readdirSync, createHash, versionedPath, keepVersion);
 	const v0 = pageVersion();
+	assert.equal(String(keptFile(v0, 'js/jobs.js')), 'one'); assert.equal(String(keptFile(v0, 'app.js')), 'app.js'); // what /v/<v0>/… answers (public issue #115)
+	assert.equal(keptFile(v0, 'index.html'), null, 'only what versionedPath serves is kept');
 	writeFileSync(path.join(PUBLIC, 'voice', 'voice.js'), 'two'); utimesSync(path.join(PUBLIC, 'voice', 'voice.js'), new Date(), new Date(Date.now() + 5000));
 	assert.equal(pageVersion(), v0, 'voice/ is not part of the page version');
 	writeFileSync(path.join(PUBLIC, 'js', 'jobs.js'), 'two'); utimesSync(path.join(PUBLIC, 'js', 'jobs.js'), new Date(), new Date(Date.now() + 5000));
-	assert.notEqual(pageVersion(), v0, 'a changed module must change the version');
+	const v1 = pageVersion(); assert.notEqual(v1, v0, 'a changed module must change the version');
+	assert.equal(String(keptFile(v1, 'js/jobs.js')), 'two'); assert.equal(String(keptFile(v0, 'js/jobs.js')), 'one', 'the old version keeps its own bytes');
 });
 
 test('the lock lets the page modules load, and index.html loads app.js as a module', () => {

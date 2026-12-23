@@ -18,37 +18,37 @@ import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion } fr
    header: the file starts at the top, and the grip strip at its foot carries the only controls, ‹ back (when there is a
    back stack), full screen and ✕ (grip(); its back button follows the stack each time the viewer repaints its header), and the
    header's "Updated" / "Deleted" mark, mirrored. */
-/* Pulling the files pane out with a finger (Ben, 2026-12-23, Quick thought: "Make the file viewer gesture animate pulling out the pane when
-   swiping left", after the wide layout's swipe of 12-22 only snapped it open at the lift). One pull for both layouts: the phone's swipe on
-   the chat (app.js) and the wide layout's (initWideFilesSwipe below) call begin() once the stroke is clearly theirs, move(dx) per touchmove
-   and end() at the lift. begin() opens the pane off screen to the right; in the wide layout it lies over the chat while it moves
-   (#app.vpull), so the transcript does not reflow under the finger, and takes its room beside the chat once it has settled open. end()
-   settles it (design guide §11): open past 30% of the pane's width (160 px at most) or on a leftward flick (over 0.5 px/ms, the last 100 ms), back out and
-   closed otherwise, a rightward flick closes it even past 30%; over --dur-2 at most, shorter when the finger was already fast (as if it
-   carried on at its speed), --ease-out; Reduce Motion: at once. A touch the system cancelled settles by distance alone. */
+/* Pulling the files pane out with a finger (Ben, 2026-12-23: "Make the file viewer gesture animate pulling out the pane when swiping left"),
+   shared by the phone's swipe (app.js) and the wide layout's (initWideFilesSwipe): begin() once the stroke is clearly theirs, move(dx), end() at
+   the lift, which settles it by distance and flick (design guide §11). The wide layout lays it over the chat while it moves (#app.vpull), so
+   the transcript does not reflow under the finger. Thresholds, timing and why: docs/features/file-viewer.md ("The pane follows the finger"). */
 const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160; // px: a full-width pane on a big screen (an iPad in portrait, 834) opens past 160 px, not 250
-export function initFilesPull({ V, $app, wide, open, close }) {
-	let p = null, settleT = 0, mo = null; // p: the pull under way { w: the pane's width, x: px pulled out, trail, wide }; mo: drops .vpulled when the viewer closes
-	const at = (el, x, w) => { el.style.transform = `translateX(${Math.round(w - x)}px)`; };
-	return {
-		get on() { return p !== null; },
+// Smooth on an iPad (Ben, 12-23: "still jittery"): no layout, fetch or rebuild while the finger moves (open(): the pane's frame, the chat's last
+// list or "Loading…"; fill() two frames into the settle, a compositor transition), the width read at the lift, one transform write a frame.
+export function initFilesPull({ V, $app, wide, open, fill, warm, close }) {
+	let p = null, settleT = 0, mo = null; // p: the pull under way { x: px pulled out, trail, wide, cur, raf }; mo: drops .vpulled when the viewer closes
+	const hook = () => { if (mo || !V.el) return; mo = new MutationObserver(() => { if (V.el.hidden) V.el.classList.remove('vpulled'); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); V.body.addEventListener('scroll', () => { V.scrolledFiles = V.body.scrollTop > 2; }, { passive: true }); }; // a list left scrolled is not reused (it would jump to the top once filled; read in its own scroll, no layout)
+	if (warm && matchMedia('(pointer: coarse)').matches) setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => { warm(); hook(); }), 2000); // the viewer's element made (hidden) when idle on a touch screen: the first pull does not lay the page out
+	const at = (el, x) => { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; }; // max(): never past its resting place, with no width read
+	return { get on() { return p !== null; },
 		begin(ts) {
 			clearTimeout(settleT); open();
-			if (!mo && V.el) { mo = new MutationObserver(() => { if (V.el.hidden) V.el.classList.remove('vpulled'); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); }
+			hook();
 			V.el.classList.add('vpulled'); // the phone split shade's drop-in animation stays off for this opening (removed while hidden, so it never restarts)
 			const w = wide.matches; if (w) $app.classList.add('vpull');
 			V.el.classList.remove('vsettle'); V.el.classList.add('vpulling');
-			p = { w: V.el.getBoundingClientRect().width || innerWidth, x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur }; at(V.el, 0, p.w);
+			p = { x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur, raf: 0 }; at(V.el, 0);
 		},
-		move(dx, ts) { if (!p) return; p.x = Math.max(0, Math.min(p.w, -dx)); p.trail.push(p.x, ts); at(V.el, p.x, p.w); },
+		move(dx, ts) { const q = p; if (!q) return; q.x = Math.max(0, Math.min(innerWidth, -dx)); q.trail.push(q.x, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(V.el, q.x); }); },
 		end(ts, lifted) {
-			const s = p; p = null; if (!s) return;
-			const v = lifted && s.trail.moved ? s.trail.speed(ts) : 0; // px/ms, + toward open
-			const keep = v > FLICK_V || (v >= -FLICK_V && s.x > Math.min(s.w * OPEN_SHARE, OPEN_MAX)), el = V.el, left = keep ? s.w - s.x : s.x;
-			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; el.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (!keep && V.cur === s.cur && !el.hidden) close(); }; // not if a row tapped while it slid out (or a chat switch) put something else in it
-			if (reduceMotion() || left < 1) return done();
+			const s = p; p = null; if (!s) return; cancelAnimationFrame(s.raf);
+			const el = V.el, w = el.offsetWidth || innerWidth, x = Math.min(s.x, w), v = lifted && s.trail.moved ? s.trail.speed(ts) : 0; // px/ms, + toward open
+			const keep = v > FLICK_V || (v >= -FLICK_V && x > Math.min(w * OPEN_SHARE, OPEN_MAX)), left = keep ? w - x : x, mine = () => V.cur === s.cur && !el.hidden; // not if a row tapped while it slid (or a chat switch) put something else in it
+			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; el.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (!keep && mine()) close(); };
+			if (reduceMotion() || left < 1) { done(); if (keep && mine()) fill(); return; }
 			const ms = Math.round(Math.max(90, Math.min(180, Math.abs(v) > 0.05 ? left / Math.abs(v) : 180)));
-			el.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); at(el, keep ? s.w : 0, s.w);
+			el.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); at(el, keep ? w : 0);
+			if (keep) requestAnimationFrame(() => requestAnimationFrame(() => { if (mine()) fill(); }));
 			settleT = setTimeout(done, ms + 30);
 		},
 	};
