@@ -404,10 +404,10 @@ const HIDDEN = process.env.FILE_HIDE === "1" ? FV.hidden : () => null;
 import { execFile } from 'node:child_process';
 import net from 'node:net';
 import { Duplex, Writable } from 'node:stream';
-import { Vscode } from './lib/vscode.mjs'; import { setDeployedCommit } from './lib/site.mjs';
+import { Vscode } from './lib/vscode.mjs'; import { setDeployedCommit, setFoundTunnel, VSCODE_TUNNEL } from './lib/site.mjs'; import { MachineCode, watchLocalName } from './lib/machine-code.mjs';
 import { cleanPinnedProjects, PIN_PROJECTS_MAX, PIN_PROJECT_NAME_MAX } from './lib/pinned-projects.mjs'; import { prefsCompact } from './lib/compaction.mjs'; import { DefaultFolders } from './lib/default-folder.mjs'; import { NestedProjects } from './lib/nested-projects.mjs'; import { cardDraftPut } from './lib/card-drafts.mjs';
 const RUN_DIR = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
-const vscode = new Vscode({ runDir: process.env.VSCODE_RUN_DIR || RUN_DIR, home: FILE_HOME, cli: process.env.VSCODE_CLI || null, tunnelUnit: process.env.VSCODE_TUNNEL_UNIT || 'code-tunnel.service', tunnelCli: process.env.VSCODE_TUNNEL_CLI || undefined, systemctl: process.env.VSCODE_SYSTEMCTL || 'systemctl' });
+const vscode = new Vscode({ runDir: process.env.VSCODE_RUN_DIR || RUN_DIR, home: FILE_HOME, cli: process.env.VSCODE_CLI || null, tunnelUnit: process.env.VSCODE_TUNNEL_UNIT || 'code-tunnel.service', tunnelCli: process.env.VSCODE_TUNNEL_CLI || undefined, systemctl: process.env.VSCODE_SYSTEMCTL || 'systemctl' }); if (!VSCODE_TUNNEL) watchLocalName(setFoundTunnel); // no tunnel name set: the one this server runs, found by itself (issue #49)
 /* build restarting itself: the restart has to run OUTSIDE build's cgroup (stopping build stops everything in it), so it is a transient
    systemd timer + service two seconds out, like deploy.sh --delayed. Only when this process IS build.service's main process: a test
    instance started from a chat inherits the unit's environment and cgroup, and must never restart the live service. RESTART_NOW_CMD
@@ -509,7 +509,7 @@ const ROUTES = new Routes([
 	...meRoutes({ auth }),
 	...usageRoutes({ chat, DEFAULT_ACCOUNT }),
 	...projectsRoutes({ projects, root: PROJECTS, home: HOME, defaults, nested: nestedProjects, paired: () => chat.machineProjects && { machines: chat.machineProjects.machines(), projects: chat.machineProjects.list(), newMachines: Object.fromEntries(ACCOUNTS.map((a) => [a.name, null])), newMachineFor: chat.newMachineFor } }),
-	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects, code: () => chat.machineCode, updater: () => chat.agentUpdater }),
+	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects, code: () => (chat.machineCode ||= new MachineCode({ dir: path.join(DATA, 'machines'), remotes: () => chat.paired || null })), updater: () => chat.agentUpdater }), // code: `local` (this server's VS Code) works without paired machines too
 	...restartRoutes({ chat, restartSelf }), ...updatesRoutes({ updates }),
 	...shareRoutes({ setShareEnabled: (on) => shares.setEnabled(on), shareInfo, chat }), ...shareItemRoutes({ items: () => SHI, chat, HOME, DATA, FILE_ROOTS, FILE_RULES, base: () => SHARE_BASE, isOn: () => shares.enabled }), ...shareUploadRoutes({ chat, board, defaults, DATA, HOME, PROJECTS, SCRATCH, ACCOUNTS, DEFAULT_ACCOUNT, UUID }), // phone share: lib/share-upload.mjs
 	...outboxRoutes({ DATA, chat, UUID }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)

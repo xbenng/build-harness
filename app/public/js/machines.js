@@ -1,8 +1,7 @@
 // App Settings → Machines (docs/dev/remote-machines.md): the computers build can run chats on through build-agent, each with its state,
 // its Claude sign-in and New chat / Sign in / Remove; Add a machine shows the one command to run on the new machine and waits for it to
 // pair. signIn(m) is also what a remote chat's "Claude was signed out" card opens (js/signin.js). settings.js imports
-// this module only when the server has MESH_RELAY set or paired machines, so an install without the feature loads none of it; nothing
-// here runs at load.
+// this module for every server: without a relay the section is only VS Code on this server (issue #49); nothing here runs at load.
 import { h, api, ago, toast, fail, goHash } from '/js/core.js';
 import { askConfirm } from '/js/confirm.js';
 
@@ -69,12 +68,15 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `New chat on ${m.name}`, title: m.online ? `Start a chat on ${m.name}` : `${m.name} is offline`, onclick: () => newChat(m) }, 'New chat'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Rename ${m.name}`, onclick: () => rename(m) }, 'Rename'),
 			h('button', { class: 'pill-btn', type: 'button', 'aria-label': `Remove ${m.name}`, onclick: () => remove(m) }, 'Remove'));
+		// build's own computer (issue #49): its VS Code tunnel, which the page's Open in VS Code uses; shown with or without a relay
+		const here = h('button', { class: 'btn', type: 'button', onclick: () => import('/js/machine-code.js').then((c) => c.codeSheet({ id: 'local', name: 'this server' }, { openSheet }), fail) }, 'VS Code on this server');
+		if (!st.enabled && !st.machines.length) return h('div', { id: 'machines-box' }, h('h3', null, 'VS Code on this server'), h('div', { class: 'sub mb-3' }, 'Open folders from build in VS Code on your own computer, through a VS Code tunnel on this server. Other computers to run chats on need a relay (MESH_RELAY).'), h('div', { class: 'row' }, here));
 		return h('div', { id: 'machines-box' }, h('h3', null, 'Machines'),
 			h('div', { class: 'sub mb-3' }, 'Other computers build can run chats on, through build-agent and your relay. A chat there uses that computer’s files, tools and Claude login; build only shows it.'),
 			!st.connected ? h('div', { class: 'sub mb-3 mach-warn', role: 'status' }, `Not connected to the relay ${st.relay}${st.error ? ` (${st.error})` : ''}. If it is new, add this server to it: `,
 				h('code', { class: 'mach-cmd' }, st.addOwner), ' ', h('button', { class: 'btn sm', type: 'button', onclick: () => copy(st.addOwner) }, 'Copy')) : null,
 			st.machines.length ? st.machines.map(row) : h('div', { class: 'sub' }, 'No machines yet.'), st.machines.some((m) => /^darwin/.test(m.platform || '')) ? macHint() : null,
-			h('div', { class: 'row mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine')),
+			h('div', { class: 'row gap-2 mt-1' }, h('button', { class: 'btn go', type: 'button', disabled: !st.connected || undefined, onclick: () => pairSheet(st, again) }, 'Add a machine'), here),
 			st.machines.length ? newMachinePref(st) : null,
 			h('div', { class: 'sub mt-2' }, `This server’s key: ${st.fingerprint}. A machine shows it when it pairs: they should match.`));
 	}

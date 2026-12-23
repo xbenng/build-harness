@@ -7,7 +7,7 @@ import { launch, ctx, check, summary } from './lib/browser.mjs';
 const [BASE] = process.argv.slice(2), SHOTS = process.env.SHOTS || os.tmpdir();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGES = ['Chats', 'Machines', 'Look', 'Voice & meetings', 'Notifications', 'Security & sharing', 'Claude accounts', 'Tools & prompts', 'This device', 'About & updates'];
-const SHOWN = PAGES.filter((p) => p !== 'Machines'); // no relay on the test server: the Machines page has no section and leaves the tree
+const SHOWN = PAGES; // no relay on the test server: the Machines page still has VS Code on this server (issue #49)
 const LIST = SHOWN.filter((p) => p !== 'This device'); // on a phone This device has nothing (its settings are for a desktop) and leaves the list too
 const browser = await launch();
 for (const kind of ['desktop', 'phone']) {
@@ -33,7 +33,7 @@ for (const kind of ['desktop', 'phone']) {
 		check('desktop: ↓ moves to the next page and shows it', (await shown()) === 'notify' && (await page.evaluate(() => document.activeElement?.dataset.g)) === 'notify');
 		await page.keyboard.press('End'); await sleep(150);
 		check('desktop: End goes to About & updates', (await shown()) === 'about');
-		await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await sleep(150);
+		await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await sleep(150); // past Machines to Look
 		await page.keyboard.press('ArrowRight'); await sleep(100);
 		check('desktop: → goes into the page', await page.evaluate(() => Boolean(document.activeElement?.closest('.sgroup[data-g=look]'))));
 		await page.keyboard.press('Escape'); await sleep(100);

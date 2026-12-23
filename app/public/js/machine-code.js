@@ -83,11 +83,11 @@ export function codeSheet(m, { openSheet }) {
 				: !f.signedIn ? [h('div', { class: 'sub' }, 'None is set up yet. Sign it in with the account you use in VS Code. Anyone signed in to that account can then open this computer through Microsoft’s servers.'),
 					h('div', { class: 'row gap-2 mt-2' }, [['github', 'Sign in with GitHub'], ['microsoft', 'Sign in with Microsoft']].map(([k, l]) => h('button', { class: 'btn sm', type: 'button', onclick: () => signIn(k) }, l)))]
 				: first(),
-			h('h3', { class: 'mt-3' }, 'Open with'),
+			...(v.local ? [] : [h('h3', { class: 'mt-3' }, 'Open with'),
 			h('div', { class: 'row gap-2', role: 'radiogroup', 'aria-label': 'Open with' }, [['auto', 'Automatic'], ['tunnel', 'Tunnel'], ['ssh', 'SSH'], ['off', 'Off']].map(([k, l]) => h('button', { class: `chip-f${set.use === k ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(set.use === k), onclick: () => save({ use: k }) }, l))),
 			h('div', { class: 'sub mt-2' }, v.target ? `Now: ${v.target.kind === 'ssh' ? 'SSH to' : 'the tunnel'} ${v.target.host}.` : set.use === 'off' ? 'Now: off.' : 'Now: nothing to open it with yet.', ' Automatic takes the tunnel while it runs, else SSH.'),
 			field('ssh', 'SSH host', 'e.g. lab-pc or me@lab-pc.example.com'), h('div', { class: 'sub' }, 'As VS Code on your own computer reaches it: a name from its SSH settings, or user@host. Needs the Remote - SSH extension.'),
-			field('tunnel', 'Tunnel name', f?.name ? `found: ${f.name}` : 'only if it is not found by itself'),
+			field('tunnel', 'Tunnel name', f?.name ? `found: ${f.name}` : 'only if it is not found by itself')]), // this server: its tunnel only, the page opens folders through it (issue #49)
 		].flat(2));
 	};
 	load();

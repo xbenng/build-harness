@@ -566,7 +566,7 @@ async function appSettingsSheet(o) {
 	const { root, sec, group, none, fq, applyFilter, layout } = settingsGroups({ h, lsGet, lsSet, getQ: () => SQ, setQ: (v) => { SQ = v; }, fresh: o?.again !== true, page: o?.page });
 	// Phones and other devices (remote access, js/devices.js): the module loads only when the server has a remote port or paired devices; else the section goes
 	const devSec = sec('devices', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/devices').then((st) => (st.remote || st.devices.length ? dvMod().then((m) => devSec.replaceChildren(m.devicesBox(st, again))) : devSec.remove())).catch((e) => { if (e.message !== 'Locked') devSec.remove(); });
-	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => (st.enabled || st.machines.length ? mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again))) : machSec.remove())).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // only where MESH_RELAY is set (docs/dev/remote-machines.md)
+	const machSec = sec('machines', h('div', { class: 'sub' }, 'Checking\u2026')); api('GET', '/api/machines').then((st) => mcMod().then((m) => machSec.replaceChildren(m.machinesBox(st, again)))).catch((e) => { if (e.message !== 'Locked') machSec.remove(); }); // without MESH_RELAY: VS Code on this server only (docs/dev/remote-machines.md, issue #49)
 	layout(h('h2', null, 'Settings'), h('div', { class: 'sfilter' }, fq),
 		group('chats', 'Chats', true,
 			sec('model', newModel), sec('new-mode', newModePref), sec('new-folder', newFolderPref({ S, keyList, TAB, again })), sec('working', working), sec('follow', followPref), sec('compact', h('h3', null, 'Auto-compact default'), compactPref),

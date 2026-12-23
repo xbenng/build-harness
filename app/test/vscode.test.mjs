@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Vscode } from '../lib/vscode.mjs';
 
-function rig({ tunnel = 'Connected', active = 'active' } = {}) {
+function rig({ tunnel = 'Connected', active = 'active', unit = 'loaded' } = {}) {
 	const d = mkdtempSync(path.join(tmpdir(), 'vsc-test-'));
 	const log = path.join(d, 'opened.log'), sys = path.join(d, 'systemctl.log'), state = path.join(d, 'tunnel-state');
 	writeFileSync(state, tunnel); writeFileSync(path.join(d, 'active'), active);
@@ -15,7 +15,7 @@ function rig({ tunnel = 'Connected', active = 'active' } = {}) {
 	// the remote CLI: records which window socket it was pointed at; a socket named *hang* never answers
 	const cli = sh('code', `case "$VSCODE_IPC_HOOK_CLI" in *hang*) sleep 30;; esac\necho "$(basename "$VSCODE_IPC_HOOK_CLI") $*" >> ${log}`);
 	const tunnelCli = sh('tunnel-code', `printf '{"tunnel":{"tunnel":"%s"}}' "$(cat ${state})"`);
-	const systemctl = sh('systemctl', `echo "$*" >> ${sys}\ncase "$2" in is-active) cat ${d}/active;; start) echo active > ${d}/active; echo Connected > ${state};; esac`);
+	const systemctl = sh('systemctl', `echo "$*" >> ${sys}\ncase "$2" in show) echo ${unit};; is-active) cat ${d}/active;; start) echo active > ${d}/active; echo Connected > ${state};; esac`);
 	const servers = [];
 	const win = (id, { at } = {}) => new Promise((resolve) => {
 		const sock = path.join(d, `vscode-ipc-${id}.sock`);
@@ -189,4 +189,21 @@ test('at most 4 waits at once, and a wait stops when the page goes away', async 
 		assert.ok(Date.now() - t < 1000);
 	} finally { r.done(); }
 });
+});
+
+// issue #49: no code-tunnel.service (macOS, a container, no tunnel yet): VS Code's own tunnel commands (agent/code.mjs), stubbed here
+test('without the systemd unit, the tunnel is asked of VS Code itself and started when it is set up', async () => {
+	const r = rig({ unit: 'not-found' }), calls = [];
+	const stub = (s) => ({ status: async () => s, tunnel: async (o) => { calls.push(o.action); return { ...s, state: 'connected' }; } });
+	try {
+		r.vs.code = stub({ cli: null });
+		assert.match((await r.vs.open({ real: F })).why, /not installed on this server .*VS Code on this server/);
+		r.vs.code = stub({ cli: '/x/code', configured: false });
+		assert.match((await r.vs.open({ real: F })).why, /no tunnel is set up/);
+		r.vs.code = stub({ cli: '/x/code', configured: true, state: 'connected' });
+		let a = await r.vs.open({ real: F }); assert.equal(a.tunnel, 'Connected'); assert.equal(a.started, false); assert.deepEqual(calls, []);
+		r.vs.code = stub({ cli: '/x/code', configured: true, state: 'stopped' });
+		a = await r.vs.open({ real: F }); assert.equal(a.tunnel, 'Connected'); assert.equal(a.started, true); assert.deepEqual(calls, ['start']);
+		assert.ok(!r.sysCalls().some((l) => /start/.test(l)), 'systemd is never asked to start a unit it does not have');
+	} finally { r.done(); }
 });
