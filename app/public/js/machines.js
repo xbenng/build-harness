@@ -60,6 +60,7 @@ export function initMachines({ openSheet, closeSheet, S = { accounts: [], defaul
 		const row = (m) => h('div', { class: 'kv' },
 			h('span', { class: 'ol' }, h('b', null, m.name, ' ', stateOf(m)),
 				h('span', null, [platformName(m.platform), `paired ${ago(Date.parse(m.paired))}`, `key ${m.fingerprint}`].filter(Boolean).join(' · ')), loginLine(m),
+				m.listCut ? h('span', { class: 'mach-agent' }, `The chat list shows its newest ${m.listCut.shown} of ${m.listCut.total} chats (MACHINE_LIST_MAX).`) : null, // issue #47
 				m.agent ? h('span', { class: `mach-agent${['current', 'updating', 'busy'].includes(m.agent.state) ? '' : ' bad'}` }, m.agent.text) : null), // which agent it runs, and an update waiting for its chats (issue #43)
 			h('button', { class: 'pill-btn', type: 'button', disabled: !m.online || undefined, 'aria-label': `Sign ${m.name} in to Claude`, title: m.online ? `Sign Claude Code in on ${m.name}` : `${m.name} is offline`, onclick: () => signIn(m) }, 'Sign in'),
 			m.online ? h('a', { class: 'pill-btn', href: '/#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'data-route': '#/view?p=' + encodeURIComponent(`${m.id}:~/`), 'aria-label': `Files on ${m.name}`, title: `Browse the files on ${m.name} (read-only)` }, 'Files') // the viewer's own click handler opens it (js/viewer.js)

@@ -13,7 +13,7 @@ export function machinesRoutes({ machines, remotes = () => null, projects = () =
 	return [
 		['GET', '/api/machines', async ({ res }) => {
 			const m = machines();
-			const u = updater(), list = m ? await Promise.all(m.list().map(async (x) => ({ ...x, agent: (await u?.status(x.id).catch(() => null)) || null }))) : []; // which agent each runs (issue #43)
+			const u = updater(), list = m ? await Promise.all(m.list().map(async (x) => ({ ...x, agent: (await u?.status(x.id).catch(() => null)) || null, listCut: remotes()?.get(x.id)?.listCut || null }))) : []; // which agent each runs (issue #43)
 			return json(res, 200, m ? { ...m.info(), machines: list } : { enabled: false, machines: [] });
 		}],
 		// a new name for a machine, without pairing it again (issue #43)

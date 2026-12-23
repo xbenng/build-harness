@@ -27,13 +27,15 @@ import { Kept } from './machine-kept.mjs';
 import { ClaudeLogin } from './login.mjs';
 import { sdkClaudeVersion, machineVerdict } from './claude-version.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
+import { machineListMax, machineCacheBytes } from './config.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
 export const PIECE = 8 << 20; // an upload piece: 8 MiB is about 11 MiB of base64, inside a frame's 16 MiB
 const gunzip = promisify(zlib.gunzip);
-export const LIST_MAX = 300;
-export const WHOAMI_MS = 10 * 60_000;   // the newest transcripts per machine the chat list reads (older ones are left out, as the sidebar's limit would)
+export const LIST_MAX = machineListMax(); // the newest transcripts per machine the chat list reads (issue #47: Settings → Machines says when there are more)
+export const WHOAMI_MS = 10 * 60_000;
+const TRIM_MS = 10 * 60_000; // the transcript cache is trimmed at most this often
 const ENDS_BATCH = 32;
 
 // The first and last 64 KB of a transcript (what getSessionInfo reads) at their places in a sparse file of the transcript's size and
@@ -177,7 +179,7 @@ export class RemoteProcess extends EventEmitter {
 /* ---------- transcripts, fetched on demand ---------- */
 export class TranscriptCache {
 	// call(method, params): the machine's calls; root: this machine's cache folder, laid out like a Claude config folder
-	constructor(call, root) { this.call = call; this.root = root; this.pulls = new Map(); }
+	constructor(call, root, { maxBytes = machineCacheBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
 	local(rel) { return path.join(this.root, 'projects', ...bare(rel).split('/')); }
 
 	// Brings the session's transcript up to date here. Resolves { rel, file, size } or null when the machine has none (any cached
@@ -192,7 +194,8 @@ export class TranscriptCache {
 		if (!found) { await this._drop(id); return null; }
 		const file = this.local(found.rel);
 		const have = await fsp.stat(file).then((s) => s.size, () => -1);
-		if (have === found.size) return { ...found, file };
+		this.trimSoon(id);
+		if (have === found.size) { const t = new Date(); await fsp.utimes(file, t, t).catch(() => {}); return { ...found, file }; } // its time says when it was last opened (trim)
 		await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
 		// grown: keep what we have if its last bytes still match the machine's, and fetch only the rest
 		if (have > 0 && have < found.size) {
@@ -216,6 +219,23 @@ export class TranscriptCache {
 			parts.push(b); at += b.length;
 		}
 		return Buffer.concat(parts);
+	}
+	// Opened transcripts' copies stay under maxBytes (issue #47): the least recently opened go first, never one being fetched or `keep`
+	trimSoon(keep) { if (Date.now() - this.trimAt < TRIM_MS) return; this.trimAt = Date.now(); this.trim(keep).catch(() => {}); }
+	async trim(keep = null) {
+		const root = path.join(this.root, 'projects'), all = [];
+		for (const d of await fsp.readdir(root).catch(() => [])) for (const f of await fsp.readdir(path.join(root, d)).catch(() => [])) {
+			if (!f.endsWith('.jsonl')) continue;
+			const p = path.join(root, d, f), st = await fsp.stat(p).catch(() => null); if (st?.isFile()) all.push({ p, id: f.slice(0, -6), size: st.size, at: st.mtimeMs });
+		}
+		let total = all.reduce((n, x) => n + x.size, 0); const gone = [];
+		for (const x of all.sort((a, b) => a.at - b.at)) {
+			if (total <= this.maxBytes) break;
+			if (x.id === keep || this.pulls.has(x.id)) continue;
+			await fsp.rm(x.p, { force: true }).catch(() => {}); await fsp.rm(x.p.slice(0, -6), { recursive: true, force: true }).catch(() => {}); // and its subagents folder
+			total -= x.size; gone.push(x.id);
+		}
+		return gone;
 	}
 	async _drop(id) {
 		const root = path.join(this.root, 'projects');
@@ -269,9 +289,9 @@ export class RemoteMachine {
 		this.keyNames = keyNames; this.folderAuth = new Map(); this.folderKeys = null; this.keyOfView = new Map(); // a profile's own Claude folder there (issue #41)
 		this.index = new SessionIndex({
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
-			list: async () => { const files = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, LIST_MAX)
+			list: async () => { const all = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs); this.listCut = all.length > LIST_MAX ? { total: all.length, shown: LIST_MAX } : null; const files = all.slice(0, LIST_MAX)
 				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...bare(f.rel).split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel }));
-				this.listFiles = new Map(files.map((f) => [f.id, f.file])); this.listed = files; return files; }, // id -> its copy, for rows()' message times
+				this.listFiles = new Map(files.map((f) => [f.id, f.file])); this.listed = files; this.pruneEnds(files).catch(() => {}); return files; }, // id -> its copy, for rows()' message times
 			prepare: async (_a, todo) => {
 				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
 					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
@@ -298,6 +318,14 @@ export class RemoteMachine {
 			this.keptRows.save(this.lastRows);
 			return this.lastRows;
 		} catch { return off(); }
+	}
+	// the list's copies of transcript ends (writeEnds) for chats no longer listed (deleted there, or past LIST_MAX) go (issue #47)
+	async pruneEnds(files) {
+		if (Date.now() - (this.prunedAt || 0) < TRIM_MS) return; this.prunedAt = Date.now();
+		const keep = new Set(files.map((f) => f.file)), root = path.join(this.listRoot, 'projects');
+		for (const d of await fsp.readdir(root).catch(() => [])) for (const f of await fsp.readdir(path.join(root, d)).catch(() => [])) {
+			const p = path.join(root, d, f); if (f.endsWith('.jsonl') && !keep.has(p)) await fsp.rm(p, { force: true }).catch(() => {});
+		}
 	}
 	searchFile(id) { return this.copies.file(id); } // (a promise of) the full copy here that word and meaning search read, or null
 	get online() { return this.machines.online.has(this.id); }
