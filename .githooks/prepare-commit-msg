@@ -3,6 +3,8 @@
 # (Gas Town Take 5, docs/features/layout-and-deploy.md). Does nothing outside a build chat: both variables come from build's chat env, none guessed.
 # Skips merges, squashes, amends (source "commit"), rebases, cherry-picks and a message that already has the trailer.
 # Other repos opt in with scripts/install-commit-trailer.sh <repo>.
+# `git config build.chatTrailer short` leaves the site's address out (`Build-Chat: /#/s/<id>`): for a repo whose commits are public. The
+# release notes read the id from either form.
 msgfile="$1"; src="${2:-}"
 [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -n "${PUBLIC_ORIGIN:-}" && -f "$msgfile" ]] || exit 0
 case "$src" in merge|squash|commit) exit 0;; esac
@@ -13,5 +15,6 @@ grep -q '^Build-Chat:' "$msgfile" && exit 0
 [[ -n "$(git stripspace --strip-comments <"$msgfile" 2>/dev/null)" ]] || exit 0
 # commit -v: everything under the scissors line is dropped by git, and so would the trailer be
 grep -q '^[#;@!$%^&|:] -\{24\} >8 -\{24\}$' "$msgfile" && exit 0
-git interpret-trailers --in-place --if-exists doNothing --trailer "Build-Chat: ${PUBLIC_ORIGIN%/}/#/s/${CLAUDE_CODE_SESSION_ID}" "$msgfile" || true
+origin="${PUBLIC_ORIGIN%/}"; [[ "$(git config --get build.chatTrailer 2>/dev/null)" == short ]] && origin=""
+git interpret-trailers --in-place --if-exists doNothing --trailer "Build-Chat: ${origin}/#/s/${CLAUDE_CODE_SESSION_ID}" "$msgfile" || true
 exit 0

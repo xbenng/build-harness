@@ -179,6 +179,11 @@ export const wallPowerConfig = (env = process.env) => ({
 	tokenFile: env.WALL_POWER_TOKEN_FILE || '',
 	pollMs: Math.max(2, Number(env.WALL_POWER_POLL_S) || 15) * 1000,
 	staleMs: Math.max(30, Number(env.WALL_POWER_STALE_S) || 300) * 1000,
+	// optional: WALL_POWER_COVERS = what the main sensor powers, in a few words ("rack and network"), shown in the panel; WALL_POWER_HOST_ENTITY =
+	// a second sensor INSIDE the main one that meters this host alone (a plug between the UPS and the host): the panel then splits the
+	// main reading into host (CPU, GPU, the rest of the host) and everything else on the main sensor. Never added to the main reading.
+	covers: String(env.WALL_POWER_COVERS || '').slice(0, 40),
+	hostEntity: /^sensor\.[a-z0-9_]+$/.test(env.WALL_POWER_HOST_ENTITY || '') && env.WALL_POWER_HOST_ENTITY !== env.WALL_POWER_ENTITY ? env.WALL_POWER_HOST_ENTITY : '',
 });
 // Desktop screenshots kept for Ben (lib/desk-shots.mjs; Ben, 2026-12-05): each picture a desktop tool takes is saved as
 // <dir>/<desktop id>/<desktop id>-<local time>.jpg so the transcript can show and link it. DESK_SHOTS=0 off; DESK_SHOT_KEEP pictures per desktop.

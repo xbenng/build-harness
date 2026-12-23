@@ -7,7 +7,7 @@
 // session is awake. Asleep sessions cost nothing: the transcript on disk is the
 // session, and the next message wakes it in about two seconds.
 
-import { nameChat, summarizeChat } from './autoname.mjs';
+import { nameChat, summarizeChat } from './autoname.mjs'; import { refuseGuarded } from './guarded-chat.mjs'; // a guarded job's run is never continued, forked, woken or summarized
 import { query, startup, listSessions, getSessionInfo, getSessionMessages, getSubagentMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -40,12 +40,13 @@ import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_RE
 import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs'; import { remoteHook } from './remotetools.mjs'; import { preToolUse } from './pretooluse.mjs';
 import { askDeclineText, askDoneEv, askAnswerText, answersText, secretCard } from './asks.mjs';
 import * as RH from './restart-hold.mjs';
-import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
+import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed, holdInflight, inflightItems, requeue, strayInflight, dropRead, dropReadIn, readAlready, readAfterAll } from './msg-delivery.mjs';
 import { PUBLIC_ORIGIN, USER_NAME, USER_S, cap, reEsc } from './site.mjs';
 import { HueBag, markOf } from './marks.mjs'; export { cleanMark, markOf } from './marks.mjs';
 export { askDeclineText, askDoneEv, askAnswerText, answersText };
 import { Feed, sseWrite } from './feed.mjs'; import { subThinkPace, clearSubThink } from './sub-think.mjs'; import { injItem, injRemember, injTag, userPreview, qtRemember, qtTag } from './injected-tag.mjs'; import { qtWrap, qtBody, qtFlat } from '../public/js/injected.js'; // injected-tag: build's own messages in a chat, told from the user's
 import { setAccountDir, userTitle, mirrorAgentName, transcriptPath, transcriptPathAsync, moveSync, setScratch, isAppSession, projectName, jobOf, jobTitle, lastMessageAt, tailText, tailPreview } from './transcripts.mjs'; import { pendingOf } from './pending-move.mjs';
+import { guard } from './shutdown.mjs'; // timer callbacks: a throw is logged, not a crash
 
 const SLEEP_AFTER_MS = Number(process.env.SLEEP_AFTER_MS || 30 * 60_000); // Sean, round 2: 30 minutes
 // How many chats may work at once. Sean's build: 3 ("two or three"). Ben, 2026-11-17: "let it do up to unlimited, but make it settable
@@ -123,6 +124,8 @@ function clipDeep(v, depth = 0) {
 export function evictable(v) {
 	return !v.live && !v.subs.size && v.taps.size <= (v.awayTap ? 1 : 0) && !v.queued.length && !v.starting && !v.waking && !v.moving && !v.closing && !v.askWaits?.size;
 }
+// a queue item as the chat's meta keeps it: text and attachment references (the bytes are already on disk); again: lib/msg-delivery.mjs
+const itemOut = (q) => ({ id: q.id, text: q.text, reason: q.reason, at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(q.via ? { via: q.via } : {}), ...(q.src ? { src: q.src, ...(q.srcChats ? { srcChats: q.srcChats } : {}) } : {}), ...(q.qt ? { qt: q.qt } : {}), ...(q.again ? { again: q.again } : {}), images: q.images.map((i) => ({ mediaType: i.mediaType, url: i.url })), files: q.files.map((f) => ({ name: f.name, mediaType: f.mediaType, url: f.url, path: f.path, pages: f.pages })) });
 export class View {
 	constructor(mgr, id, cwd, account = DEFAULT_ACCOUNT, machine = 'local') {
 		this.mgr = mgr; this.id = id; this.cwd = cwd; this.account = account; this.machine = machine || 'local'; // machine: lib/machine.mjs
@@ -190,7 +193,9 @@ export class View {
 	// the cards the running claude is waiting on (wait_for_answer), card id → { live, until, resolve }
 	heldAsks() { return [...(this.askWaits || new Map())].filter(([, w]) => w.live === this.live && this.live); }
 	// queued messages survive a restart: text and attachment references (the bytes are already on disk)
-	saveQueue() { this.mgr.store.upsertSession(this.id, { queued: this.queued.map((q) => ({ id: q.id, text: q.text, reason: q.reason, at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(q.via ? { via: q.via } : {}), ...(q.src ? { src: q.src, ...(q.srcChats ? { srcChats: q.srcChats } : {}) } : {}), ...(q.qt ? { qt: q.qt } : {}), images: q.images.map((i) => ({ mediaType: i.mediaType, url: i.url })), files: q.files.map((f) => ({ name: f.name, mediaType: f.mediaType, url: f.url, path: f.path, pages: f.pages })) })) }); }
+	saveQueue() { this.mgr.store.upsertSession(this.id, { queued: this.queued.map(itemOut) }); }
+	// messages sent into the running turn, kept until it reads them: a server that dies first gives them back at boot (lib/msg-delivery.mjs)
+	saveInflight(live) { const list = inflightItems(live).map(({ uuid, item }) => ({ uuid, ...itemOut(item) })); if (list.length || this.mgr.store.session(this.id)?.inflight) this.mgr.store.upsertSession(this.id, { inflight: list.length ? list : undefined }); }
 }
 
 // Background work build knows of: the CLI's own list, plus anything the task events show running past the turn. A workflow
@@ -642,6 +647,7 @@ export class Live {
 	async interrupt() {
 		const v = this.view;
 		if (v.queued.length) { for (const q of v.queued) q.reason = 'held'; v.saveQueue(); v.pushStatus(); }
+		holdInflight(this); // and what it sent into the turn: if the process ends before reading it, it comes back as a chip, not by itself
 		try { await this.q.interrupt(); } catch {}
 	}
 
@@ -708,8 +714,9 @@ export class Live {
 		v.live = null; v.partial = null; this.ended = true; clearSubThink(this);
 		v.diskSize = null; // unknown until the process has written its closing lines: no re-read on a size it changed itself
 		Promise.resolve(this.exited).finally(() => setTimeout(() => { if (!v.live) v.diskSize = v.mgr.diskSize(v); }, 1500)); // its own closing lines are not an outside write
-		for (const p of this.pending.values()) p.cancel(); onClosed(this); // messages still in its queue were never read
+		for (const p of this.pending.values()) p.cancel(); const back = onClosed(this); // messages still in its queue were never read
 		if (reason === 'error' && v.queued.length) { for (const q of v.queued) q.reason = 'held'; v.saveQueue(); }
+		if (requeue(v, back, { reason, remote: isRemote(v.machine), stopping: this.mgr.stopping, resumes: !isRemote(v.machine) && Boolean(this.mgr.wakes?.waiting(v.id).some((w) => w.when?.after_restart)) })) setTimeout(() => this.mgr.drain(v), 0); // … so they go out again (lib/msg-delivery.mjs)
 		if (reason !== 'idle') v.emit({ t: 'note', text: reason === 'ended' ? 'Session went to sleep.' : `Session stopped: ${reason}` }, { store: reason !== 'ended' });
 		v.pushStatus();
 		this.mgr.releaseSlots();
@@ -932,12 +939,12 @@ export class ChatManager {
 		this.warmCwd = warmCwd || process.cwd();
 		mkdirSync(path.join(dataDir, 'uploads'), { recursive: true });
 		mkdirSync(path.join(dataDir, 'cache'), { recursive: true });
-		setInterval(() => this.sweep(), 60_000).unref();
+		setInterval(guard('sweep', () => this.sweep()), 60_000).unref(); // guard (lib/shutdown.mjs): a throw in a timer is logged, never the end of every chat
 		// RAM-only secret forms past their time (lib/secrets.mjs): at start (left from before a restart) and every minute
-		const ram = () => sweepRam().then(() => AK.expireRamForms(this)).catch(() => {}); ram(); setInterval(ram, 60_000).unref();
-		setInterval(() => this.pollProgress(), 500).unref();
+		const ram = () => sweepRam().then(() => AK.expireRamForms(this)).catch(() => {}); ram(); setInterval(guard('ram forms', ram), 60_000).unref();
+		setInterval(guard('progress', () => this.pollProgress()), 500).unref();
 		this.wfWatch = new WorkflowWatch();
-		setInterval(() => this.pollWorkflows(), 3000).unref();
+		setInterval(guard('workflows', () => this.pollWorkflows()), 3000).unref();
 	}
 
 	/* ----- models ----- */
@@ -1029,9 +1036,10 @@ export class ChatManager {
 				v = new View(this, id, cwd, meta?.account || info?.account || DEFAULT_ACCOUNT, meta?.machine || info?.machine); if (meta && !meta.machine && isRemote(info?.machine)) this.adoptMachine(id, info.machine);
 				v.sdkTitle = info?.customTitle || info?.summary || info?.firstPrompt || null;
 				// messages that were waiting when the server stopped: shown again, never sent behind Sean's back
-				v.queued = (meta?.queued || []).map((q) => ({ id: q.id, text: q.text, images: q.images || [], files: q.files || [], at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(VIA.has(q.via) ? { via: q.via } : {}), ...injItem(q.src, q.srcChats), ...(q.qt?.lead ? { qt: q.qt } : {}), reason: q.reason === UNSENT.restart ? UNSENT.restart : q.system && (q.reason === UNSENT.after || q.reason === UNSENT.slot) ? (this.restartBlocks(v) ? UNSENT.restart : UNSENT.after) : UNSENT.held }));
+				v.queued = [...strayInflight(meta), ...(meta?.queued || [])].map((q) => ({ id: q.id, text: q.text, images: q.images || [], files: q.files || [], at: q.at, ...(q.hidden ? { hidden: true } : {}), ...(q.system ? { system: true } : {}), ...(VIA.has(q.via) ? { via: q.via } : {}), ...injItem(q.src, q.srcChats), ...(q.qt?.lead ? { qt: q.qt } : {}), ...(q.again ? { again: q.again } : {}), reason: q.reason === UNSENT.restart ? UNSENT.restart : (q.system || q.again) && (q.reason === UNSENT.after || q.reason === UNSENT.slot) ? (this.restartBlocks(v) ? UNSENT.restart : UNSENT.after) : UNSENT.held }));
 				// a wake-up message that a restart cut off mid-turn ('after'/'slot') is build's own, not Ben's to resend: it goes out by itself. Stop and an error leave it 'held' like his.
-				if (v.queued.some((q) => q.system && q.reason === UNSENT.after)) { const t = setTimeout(() => this.drain(v), 0); t.unref?.(); } // build's own wake-up messages are not Ben's to resend: they go out once the chat can take them
+				if (strayInflight(meta).length) { v.saveQueue(); this.store.upsertSession(id, { inflight: undefined }); } // in flight when the server died: chips now
+				if (v.queued.some((q) => (q.system || q.again) && q.reason === UNSENT.after)) { const t = setTimeout(() => this.drain(v), 0); t.unref?.(); } // build's own wake-up messages are not Ben's to resend: they go out once the chat can take them
 				this.views.set(id, v);
 			}
 		}
@@ -1062,6 +1070,7 @@ export class ChatManager {
 			// in meta.json, so an evicted view or a restart shows (and resumes from) the rewound state.
 			const cutAt = this.store.session(v.id)?.resumeAt;
 			if (cutAt) { const i = msgs.findIndex((m) => m.uuid === cutAt); if (i >= 0) msgs = msgs.slice(0, i + 1); }
+			dropRead(v, msgs); if (v.queued.some((q) => q.again)) await dropReadIn(v, await transcriptFileOf(this, v)); // a message queued again that the CLI read after all
 			for (const m of await withEarlier(this, v, msgs)) for (const ev of normalize(m, v, { live: false })) { // withEarlier: the SDK gives only the chain since the last compaction; what came before, from the transcript (lib/pre-compact.mjs)
 				v.emit(ev);
 				// a script's inner calls are not in the transcript: they come from its side file (lib/script.mjs)
@@ -1141,7 +1150,7 @@ export class ChatManager {
 	machineOf(v) { return !isRemote(v?.machine) ? this.local : this.paired?.get(v.machine) || new MissingMachine(v.machine); } adoptMachine(id, machine, v = this.views.get(id)) { return adoptMachine(this, id, machine, v); } sdk(v, fn) { return this.machineOf(v).sdk(v.account, v.cwd, fn, v.id); }
 
 	async wake(v, { resumeAt } = {}) {
-		if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
+		refuseGuarded(this.store, v.id); if (this.mayRun && !this.mayRun(v.cwd)) throw Object.assign(new Error('This instance may only run sessions inside its scratch folder.'), { status: 403 }); await this.machineOf(v).checkCwd(v.cwd, v); // a renamed or deleted folder: say so (lib/cwd-check.mjs)
 		// the previous process on this transcript must be gone first (see Live.sleep)
 		if (v.closing) { await Promise.race([v.closing, new Promise((r) => setTimeout(r, 12_000))]); v.closing = null; } if (v.account === DEFAULT_ACCOUNT && !isRemote(v.machine)) await this.hostHistory.ensure(v.cwd); // a mapped Windows folder: its chats file in the host's folder (lib/host-history.mjs)
 		const fresh = v.freshNext; v.freshNext = false; // fresh: the transcript was missing, this process starts a new session under the same id (lib/fresh-start.mjs)
@@ -1219,7 +1228,7 @@ export class ChatManager {
 	answerAsk(...a) { return AK.answerAsk(this, ...a); }
 
 	async message(v, { text, images = [], files = [], when = 'now', system = false, via = null, src = null, srcChats = null, qt = null }) { // qt: a Quick thought's wrapper (public/js/injected.js qtRecord), sent to the model around `text` but never shown // src: what build put in this message for (public/js/injected.js KINDS); srcChats: a status note's chat ids, line by line // via: 'spoken' | 'typed' for Ben's own words (msgModeNote); none for build's and other chats'
-		this.guard(v);
+		this.guard(v); refuseGuarded(this.store, v.id);
 		// a message from him while Claude waits on a card (wait_for_answer) ends the wait, so it is never stuck behind the card:
 		// the card stays open and the message goes in next (Ben, 2026-11-19: "messages shouldn't get stuck behind a question")
 		if (!system) for (const [, w] of v.heldAsks?.() || []) w.resolve({ state: 'open', interrupted: true }); // build's own wake-up message (lib/wakes.mjs) is not him: it leaves a wait alone
@@ -1323,6 +1332,7 @@ export class ChatManager {
 			// an idle process paid by the wrong login (its own login is back, maybe reset early: Spares.recheck; or it ran out and a spare has room): start a fresh one
 			if (!item.hidden) await this.spares.recheck(v.account, () => this.usage(v.account, { fresh: true })); if (v.live && !v.switching && !item.hidden && (this.payerStale(v) || this.promptStale(v) || restartDue(v, busyWhy) || compactStale(this, v, busyWhy(v.live, { deep: true })) || (!busyWhy(v.live, { deep: true }) && localMismatch(v.live, this.store.session(v.id)?.model)))) await v.live.sleep('idle'); // … or one on the other server (a local model picked or dropped: lib/local-llm.mjs; unlike the two above, queued messages don't hold it back: they belong on the new server)
 			const live = await this.ensureLive(v);
+			if (item.again && await readAlready(await transcriptFileOf(this, v), item.again)) { readAfterAll(v, item.again); setTimeout(() => this.drain(v), 0); return; } // queued again when its process ended: the transcript shows it was read after all (lib/msg-delivery.mjs)
 			const fnote = this.takeFollowNotes(v), imgs = item.images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data || readFileSync(path.join(this.dataDir, img.url)).toString('base64') } })); // fnote: updates on followed work that waited for this chat's next message (lib/follows.mjs); imgs: also a hidden message's (a desktop's screen), from the file after a restart
 			if (item.hidden) { const uuid = randomUUID(); live.send([...(fnote ? [{ type: 'text', text: fnote }] : []), ...imgs, { type: 'text', text: item.text }], uuid); return; } // build's own word to Claude (failover), not shown
 			const content = [];
@@ -1339,7 +1349,7 @@ export class ChatManager {
 			for (const k of ['movedNote', 'meetingNote']) { const note = this.store.session(v.id)?.[k]; if (note && item.text) { content.push({ type: 'text', text: note }); this.store.upsertSession(v.id, { [k]: null }); } } // told once with the next message: the chat was moved (see move()), or started from a meeting (lib/meeting-host.mjs)
 			if (item.files?.length) content.push({ type: 'text', text: item.files.map(attachedLine).join('\n') });
 			const uuid = randomUUID(); // ours, and the transcript's: rewind and fork address messages by it
-			const uev = { t: 'user', uuid, text: item.text, images: item.images.map((i) => i.url), files: (item.files || []).map((f) => ({ name: f.name, url: f.url, pages: f.pages })), midTurn: live.working || undefined, command: (!item.qt && /^\/[\w:-]+/.test(item.text || '')) || undefined, ...(item.src ? { src: item.src, ...(item.srcChats ? { srcChats: item.srcChats } : {}) } : {}), ...(item.qt ? { qt: item.qt } : {}) }; if (live.working) trackMidTurn(live, uev); v.emit(uev); // into a running turn: its `delivery` state follows (lib/msg-delivery.mjs)
+			const uev = { t: 'user', uuid, text: item.text, images: item.images.map((i) => i.url), files: (item.files || []).map((f) => ({ name: f.name, url: f.url, pages: f.pages })), midTurn: live.working || undefined, command: (!item.qt && /^\/[\w:-]+/.test(item.text || '')) || undefined, ...(item.src ? { src: item.src, ...(item.srcChats ? { srcChats: item.srcChats } : {}) } : {}), ...(item.qt ? { qt: item.qt } : {}) }; if (live.working) trackMidTurn(live, uev, item); v.emit(uev); // into a running turn: its `delivery` state follows (lib/msg-delivery.mjs)
 			this.store.upsertSession(v.id, { seenAt: Date.now(), lastUserAt: Date.now(), archived: false, ...(item.src ? { inj: injRemember(this.store.session(v.id)?.inj, uuid, item) } : {}), ...(item.qt ? { qts: qtRemember(this.store.session(v.id)?.qts, uuid, item.qt) } : {}) });
 			if (!live.spoke) (live.unanswered ||= []).push(item); if (keepsSent(live)) (live.unsent ||= []).push({ content, uuid, item }); // unsent: sent again to a fresh process when the transcript is missing (lib/fresh-start.mjs)
 			live.send(content, uuid);
@@ -1507,7 +1517,7 @@ export class ChatManager {
 	async summarize(v, { focus } = {}) {
 		this.guard(v);
 		const file = await transcriptFileOf(this, v);
-		if (!file) throw Object.assign(new Error('There is nothing in this chat to summarize yet.'), { status: 409 });
+		if (!file) throw Object.assign(new Error('There is nothing in this chat to summarize yet.'), { status: 409 }); refuseGuarded(this.store, v.id); // before any model reads it
 		let st; try { st = statSync(file); } catch { throw Object.assign(new Error('There is nothing in this chat to summarize yet.'), { status: 409 }); }
 		focus = String(focus || '').trim().slice(0, 500);
 		const key = `${v.id}|${st.size}|${st.mtimeMs}|${focus}`;
@@ -1639,7 +1649,7 @@ export class ChatManager {
 	}
 
 	async fork(v, { userUuid, kind = 'fork', title: named = '', meta: extra = null } = {}) { // kind 'side': a side chat (lib/sidechats.mjs), no branch family, `extra` = its store meta
-		this.guard(v);
+		this.guard(v); refuseGuarded(this.store, v.id);
 		if (!(await this.sdk(v, (o) => getSessionInfo(v.id, o)).catch(() => null))) throw Object.assign(new Error('There is nothing to fork yet. Send a first message.'), { status: 409 });
 		const at = userUuid ? await this.point(v, userUuid) : null;
 		if (at && !at.keepUuid && kind === 'fork') throw Object.assign(new Error('That is the first message. Start a new session instead.'), { status: 400 });
@@ -1972,7 +1982,7 @@ export class ChatManager {
 		const now = Date.now();
 		for (const v of this.views.values()) {
 			if (!v.bars || (!v.live && !v.bars.size)) continue;
-			if (isRemote(v.machine)) { pollRemote(this, v, now); continue; } // its file is on the machine (lib/remote-progress.mjs, issue #44)
+			if (isRemote(v.machine)) { try { pollRemote(this, v, now); } catch (e) { console.error('[progress]', v.id, e?.message); } continue; } // its file is on the machine (lib/remote-progress.mjs, issue #44); this runs on a timer: nothing may throw out of it
 			let changed = false;
 			try {
 				const file = this.progressFile(v.id), size = statSync(file).size;
@@ -2013,9 +2023,11 @@ export class ChatManager {
 	sweep() {
 		const now = Date.now();
 		for (const [id, v] of this.views) {
-			if (!v.moving && this.store.session(id)?.pendingMove) this.settleMove(v); // background work that held a planned move has ended
-			if (v.live?.canSleep(now)) { console.log(`[sleep] ${id.slice(0, 8)} idle ${Math.round((now - v.live.lastActivity) / 60000)} min`); v.live.sleep('idle'); }
-			if (evictable(v) && now - v.lastTouched > 10 * 60_000) this.views.delete(id);
+			try { // one chat's throw does not skip the others
+				if (!v.moving && this.store.session(id)?.pendingMove) this.settleMove(v); // background work that held a planned move has ended
+				if (v.live?.canSleep(now)) { console.log(`[sleep] ${id.slice(0, 8)} idle ${Math.round((now - v.live.lastActivity) / 60000)} min`); Promise.resolve(v.live.sleep('idle')).catch((e) => console.error('[sleep]', id.slice(0, 8), e?.message || e)); }
+				if (evictable(v) && now - v.lastTouched > 10 * 60_000) this.views.delete(id);
+			} catch (e) { console.error('[sweep]', id.slice(0, 8), e?.stack || e); }
 		}
 	}
 

@@ -49,7 +49,7 @@ try {
 		check(`${kind}: scrolled up, new text does not pull the log to the end (control)`, !(await atEnd()));
 		// meeting-ask with send: stuck = true through the setter, then sendText
 		m = mark(); await fromFrame(ms, { t: 'meeting-ask', text: 'decide now', send: true }); await sleep(500);
-		check(`${kind}: meeting-ask send posts the message`, JSON.stringify(sent(m)) === JSON.stringify([`POST /api/sessions/${A}/messages {"text":"decide now","images":[],"files":[],"when":"now"}`]), JSON.stringify(sent(m)));
+		check(`${kind}: meeting-ask send posts the message`, /^POST \/api\/sessions\/[^/]+\/messages \{"text":"decide now","images":\[\],"files":\[\],"when":"now","cid":"[A-Za-z0-9_-]{8,64}"\}$/.test(sent(m)[0] || '') && sent(m).length === 1 && sent(m)[0].includes(A), JSON.stringify(sent(m))); // with its message id (#114)
 		await stub.push(EV(A), { t: 'assistant', uuid: `a${seq}`, seq: seq++, blocks: [{ type: 'text', text: long(100) }] }); await sleep(900);
 		check(`${kind}: after meeting-ask send the log follows the end again (stuck set through ctx)`, await atEnd());
 		// meeting-ask from the wrong origin

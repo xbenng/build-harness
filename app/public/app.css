@@ -162,8 +162,17 @@ button.thead:hover { background: var(--sunken); }
 .tstop { flex: none; width: 40px; color: var(--muted); font-size: var(--fs-12); }
 .tstop:hover { color: var(--bad); }
 
-.log { flex: 1; overflow-y: auto; padding: 16px 12px 8px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.log { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px 12px 8px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } /* never sideways (Ben, 2026-12-23, iPad: "I can scroll to the right on this chat": a run of shell text taken for one long inline formula, js/markdown.js); a scroller clips both ways anyway, so this only takes the sideways scroll away */
 .log > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+/* iPad: the chat's right side went blank while a finger scrolled it, then came back when the scroll stopped (Ben, 2026-12-23,
+   "side gets clipped when scrolling then flashes"). WebKit paints a tall scroller in 512-device-px tile columns and, while a
+   finger scrolls it, keeps tiles only for the width it thinks is visible, with no margin sideways (at rest it adds 128 px); on
+   the iPad that width ends short of the screen's edge, so the column from 512 px past the chat's left edge was dropped. A box with
+   a layer of its own is painted whole once any of it is in view (the running group's rows stayed whole in Ben's recording), so
+   each transcript block gets one. will-change: opacity, not transform: no containing block for fixed descendants. A block over
+   1280 px tall is tiled again and can still lose its right edge (a long message; an open tool group's steps get layers of their own). Touch screens at least 600 px each way: iPads, not phones.
+   docs/features/transcript-and-motion.md "iPad: right side blank while scrolling". */
+@media (pointer: coarse) and (min-width: 600px) and (min-height: 600px) { #log > *, #log .steps > * { will-change: opacity; } } /* and each step of an open tool group: an open group of many steps is one block taller than 1280 px, which the first rule cannot keep whole (2026-12-23, Ben: "still sometimes occluded") */
 .welcome { color: var(--muted); text-align: center; padding: 18vh 24px 0; font-size: var(--fs-14); }
 .welcome b { display: block; color: var(--fg); font-size: var(--fs-18); margin-bottom: 6px; }
 
@@ -728,6 +737,9 @@ input, textarea, select { font-size: max(16px, 1em); }
 .prose code.fileref:hover, .prose code.fileref:focus-visible { text-decoration-style: solid; text-decoration-color: var(--accent); outline: 0; }
 .viewer { position: fixed; inset: 0 0 var(--floor) 0; z-index: var(--z-viewer); display: flex; flex-direction: column; background: var(--bg); min-width: 0; }
 .viewer[hidden] { display: none; }
+/* the files pane pulled out by a finger (js/viewer-split.js initFilesPull): no transition while it follows, then the settle's own time */
+.viewer.vpulling { transition: none; will-change: transform; }
+.viewer.vsettle { transition: transform var(--settle, var(--dur-2)) var(--ease-out); }
 .view-resize { display: none; }
 .view-head { display: flex; align-items: center; gap: 4px; padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px; border-bottom: 1px solid var(--line); flex: none; }
 .vbtn { font-size: var(--fs-13); color: var(--muted); border-radius: var(--r-8); padding: 6px 12px; min-height: 34px; display: inline-flex; align-items: center; text-decoration: none; flex: none; }
@@ -778,7 +790,8 @@ input, textarea, select { font-size: max(16px, 1em); }
 .vcz > .mdzbar { left: 0; width: 100cqw; padding-right: 12px; box-sizing: border-box; z-index: 3; } /* over the sticky gutter and the highlight; sticky sideways too, so long lines scrolled right keep the pill in view */
 @media (min-width: 900px) {
 	.viewer { position: relative; inset: auto; z-index: 1; flex: none; width: var(--view-w, 560px); border-left: 1px solid var(--line); }
-	.view-head { padding-top: 6px; }
+	/* no padding-top override here: the header keeps the status bar's inset at every width (an iPad in landscape is this layout, and the
+	   iOS app draws under its status bar: the files pane's ✕ sat under the clock and battery; Ben, 2026-12-22). 0 on a desktop browser. */
 	.view-resize { display: block; position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; z-index: var(--z-drawer-grip); cursor: col-resize; touch-action: none; }
 	.view-resize::after { content: ''; position: absolute; inset: 0 3px; background: var(--accent); opacity: 0; transition: opacity var(--dur-1); }
 	.view-resize:hover::after, .view-resize:focus-visible::after, body.resizing .view-resize::after { opacity: .6; }
@@ -788,6 +801,7 @@ input, textarea, select { font-size: max(16px, 1em); }
    --vsplit is the shade's share of the app's height, set by its grip. Nothing changes from 900 px (the viewer is a pane there). */
 .vsplitbtn, .vshade-grip { display: none; }
 @keyframes vshade-in { from { translate: 0 -100%; } }
+#app.vsplit.viewing > .viewer.vpulled { animation: none !important; } /* pulled in from the right by a finger (initFilesPull, until it closes): not also dropped from the top */
 @media (prefers-reduced-motion: reduce) { #app.vsplit.viewing > .viewer { animation: none !important; } } /* !important: the gated rule above is more specific */
 @media (max-width: 899px) {
 	html:not(.standalone) .vsplitbtn { display: inline-flex; }
@@ -1895,6 +1909,8 @@ html[data-theme="obsidian"] .drawer-foot .newbtn:hover { border-color: var(--lin
 .voscrim[hidden] { display: none; }
 @media (min-width: 900px) {
 	.viewer.voverlay { position: fixed; inset: 0; margin: auto; z-index: var(--z-viewer); width: min(94vw, 1200px); height: 92vh; max-width: 94vw; max-height: 92vh; border: 1px solid var(--line); border-radius: var(--r-8); box-shadow: var(--shadow-3); overflow: hidden; animation: vo-in var(--dur-2) var(--ease-out); transition: width var(--dur-2) var(--ease-out), height var(--dur-2) var(--ease-out); }
+	#app.vpull > .viewer { position: absolute; top: 0; right: 0; bottom: 0; z-index: var(--z-viewer); box-shadow: var(--shadow-3); } /* while a finger pulls it out: over the chat, which keeps its width (no reflow under the finger) */
+	.viewer.voverlay .view-head { padding-top: 6px; } /* a centred card, already clear of an iPad's status bar: no inset of its own */
 	.viewer.voverlay .view-resize, .viewer.voverlay .vpin, .viewer.voverlay .vraw, .viewer.voverlay .vback:disabled { display: none; } /* a lean header (Ben's list: pop out, copy path, download); all back in the pane */
 }
 @keyframes vo-fade { from { opacity: 0; } }
@@ -2737,7 +2753,10 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 .dockgrip::before { content: ''; width: 44px; height: 4px; border-radius: var(--r-4); background: var(--line); }
 #chat.dock-drag .deskdock iframe { pointer-events: none; } /* the frame must not swallow the drag */
 #chat.dock-side { padding-right: var(--dockpx, 50%); } /* px from desk-host.js: a % padding would be of the whole app's width */
-#chat.dock-side .deskdock { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dockpx, 50%); flex-direction: row-reverse; border-bottom: 0; border-left: 1px solid var(--line); }
+#chat.dock-side .deskdock { position: absolute; top: 0; right: 0; bottom: 0; width: var(--dockpx, 50%); flex-direction: row-reverse; border-bottom: 0; border-left: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px); background: var(--bg); }
+/* padding-top: beside the chat the dock reaches the top of the screen, where build (a home-screen app drawn under the status bar)
+   has the clock and battery; inside its frame env(safe-area-inset-top) is 0 (desk.css html.embed), so the dock's bar sat under the
+   status bar and its buttons could not be tapped (Ben's iPad, 2026-12-23). The strip takes the bar's colour; the frame keeps the stage's. */
 #chat.dock-side .dockgrip { width: 12px; height: auto; cursor: col-resize; }
 #chat.dock-side .dockgrip::before { width: 4px; height: 44px; }
 .deskpill.docked { color: var(--fg); border-color: var(--accent); }

@@ -33,7 +33,7 @@ export function restartFresh(live, { log = console, fresh = true, note = FRESH_N
 	Promise.resolve().then(async () => {
 		v.emit({ t: 'note', text: note });
 		const next = await mgr.ensureLive(v);
-		for (const [id, ev] of inflight) next.inflight.set(id, ev);
+		for (const [id, ev] of inflight) next.inflight.set(id, ev); if (inflight.length) v.saveInflight?.(next); // kept in the chat's meta again (lib/msg-delivery.mjs)
 		for (const u of unsent) { if (u.item) (next.unanswered ||= []).push(u.item); (next.unsent ||= []).push(u); next.send(u.content, u.uuid); }
 	}).catch((e) => { v.emit({ t: 'error', text: `Could not start a fresh session: ${e?.message || e}` }); }).finally(() => { v.freshNext = false; });
 	return true;

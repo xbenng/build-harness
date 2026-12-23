@@ -28,7 +28,7 @@
 		"app/lib/share.mjs": 8,
 		"app/lib/shared-prompt.mjs": 12,
 		"app/lib/spares.mjs": 3,
-		"app/lib/store.mjs": 6,
+		"app/lib/store.mjs": 8,
 		"app/lib/term.mjs": 1,
 		"app/lib/tools.mjs": 1,
 		"app/lib/transcripts.mjs": 34,
@@ -81,9 +81,9 @@
 	},
 	"size": {
 		"app/lib/board.mjs": 847,
-		"app/lib/chat.mjs": 2065,
+		"app/lib/chat.mjs": 2077,
 		"app/lib/viz.mjs": 803,
-		"app/public/app.js": 739,
+		"app/public/app.js": 730,
 		"app/public/js/sidebar.js": 1002,
 		"app/public/js/transcript.js": 967,
 		"app/public/js/viewer.js": 1120,
@@ -408,6 +408,13 @@
 			"from": 2075,
 			"to": 2077,
 			"reason": "remote machines (docs/dev/remote-machines.md): ChatManager.machineOf/sdk, the one seam every chat's spawn, folder check and transcript read goes through; the rest lives in lib/machine.mjs"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/store.mjs",
+			"from": 6,
+			"to": 8,
+			"reason": "store.mjs 6 -> 8: not new IO. loadStateSync (the one sync loader for state files, issue #117) holds readJson's old readFileSync + renameSync; the two counted calls are readJson and the Store constructor calling it, both at startup. spares.mjs and voices.mjs swap their readFileSync for a loadStateSync call (net 0)"
 		}
 	]
 }

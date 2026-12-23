@@ -1,9 +1,68 @@
 {
   "channels": {
-    "edge": "2026.12.22-1",
+    "edge": "2026.12.23-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.23-1",
+      "date": "2026-12-23",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.23-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:368ea9ff0a2ad486415a941dac61c5300219026040ecba5f4ed93154bf25dd99",
+          "sizeBytes": 4041571475
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.23-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:0ccbbf9e2773288d722e2b55941a3593c954c4e757cf6dfd72ea7a4632757148",
+          "sizeBytes": 2682156567
+        }
+      },
+      "changes": [
+        "Update Claude Code on a machine where Homebrew installed it (#91) (#92) (by Thomas Willson)",
+        "Docs: say that docs/features and docs/research are not exported (#48) (#89) (by Thomas Willson)",
+        "VS Code on build's own server without code-tunnel.service (#49) (#88) (by Thomas Willson)",
+        "Desktop: On iPad, the desktop docked beside a chat no longer hides its buttons under the status bar.",
+        "Chats: A chat no longer scrolls sideways when a message has shell text with $ signs, and on an iPad an open tool group keeps its right side while you scroll.",
+        "Files: On an iPad in portrait the file viewer opens split, the file above the chat, and you drag the bar between them to resize it.",
+        "Jobs: A scheduled job that reads outside text keeps no copy of that text as a chat, its run's chat can be read but not continued, it cannot write job files, Claude settings or start-up files, and the Jobs page says when a job's tool list or limits are not applied or when a tool lets outside text do too…",
+        "Chats: A message sent while Claude is working is no longer lost when its process ends before reading it: it goes out again with the next turn, or waits as a chip after Stop or an error, and is never sent twice (#120)",
+        "Chats: A message whose answer got lost is no longer delivered twice when you send it again, a send that hangs now gives up with a note, and a message that fails after you switch chats goes back into the chat it was written in.",
+        "Fixed: If one of build's saved files (the board, settings, spare logins, voices or the chat list) cannot be read at start, build now leaves it untouched and tells you, instead of starting empty and saving over it (changes to it are then kept only until the next restart).",
+        "Fixed: When the server stops it now finishes writing its settings and board files first, and if it ever stops on an unexpected error, the chats that were working are woken to carry on once it is back.",
+        "Fixed: Paired machines are held to stricter checks on what they report, Tools & connectors again learns from running chats which MCP servers connected, and removing a machine while one of its chats is running no longer restarts build.",
+        "Chats: On an iPad, scrolling a chat with your finger no longer blanks a strip down its right side.",
+        "Fixed: Moving a saved remote computer's login into the vault no longer fails when the vault is slow to save it.",
+        "Fixed: In the Mac and Windows apps, the Desktop view's Pop out, links in the Terminal, meeting sources and Agents site links open again.",
+        "Fixed: A file name one chat passes to another is written out in full only when the file is in the sender's folder; it is no longer swapped for a same-named file from another project.",
+        "A typo in an address allow-list (such as a range with no number after the slash) no longer lets in more addresses than meant: the bad entry is ignored and named in the log at start.",
+        "Install: A second build server pointed at a data folder another running server is using now refuses to start, instead of both overwriting the same state.",
+        "Fixed: A wake-up that a restart or a failed delivery cut off now still reaches its chat (marked as a possible repeat), and a scheduled job's failure notification that could not be sent while build was restarting is sent afterwards.",
+        "Machine chats: list size setting, \"more\" note, and trimmed caches (#47) (#87) (by Thomas Willson)",
+        "Files: Swiping left on a chat now pulls the files pane out under your finger, on phones and iPads, and it settles open or slides back when you let go.",
+        "The power meter at the foot of the sidebar now reads the EcoFlow's output for the whole rack and network, and its panel splits that into this host (from the plug) and everything else.",
+        "Chats: The chip for a chat started from another chat now shows that chat's name as soon as it has one, instead of \"New chat\" until a reload.",
+        "Jobs: A new Claude job made on the Jobs page now starts in untrusted mode, running only the tools it lists (Read to begin with) with a turn limit and a spend cap.",
+        "Files: On an iPad in landscape the files pane no longer hides under the status bar, a swipe left on the chat opens it, and ⌘Return sends a message from an iPad keyboard."
+      ]
+    },
     {
       "version": "2026.12.22-1",
       "date": "2026-12-23",

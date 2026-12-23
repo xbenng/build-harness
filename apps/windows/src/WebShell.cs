@@ -127,7 +127,8 @@ static class WebShell
 	/// the view shows now: build's own page, or something else (a pop-up a frame inside the page opened).
 	static void Navigating(WebWindow owner, CoreWebView2 c, CoreWebView2NavigationStartingEventArgs e)
 	{
-		if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) return;
+		// an address .NET cannot parse is refused, not let through (fail closed): nothing build shows needs one
+		if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) { e.Cancel = true; Log.Write($"refused a navigation to an address that does not parse ({Short(e.Uri)})"); return; }
 		var scheme = u.Scheme.ToLowerInvariant();
 		if (scheme is "about" or "data" or "blob" or "javascript") return;
 		if (OursUi(u)) return;
@@ -152,12 +153,23 @@ static class WebShell
 			Log.Write($"refused to open {u.Scheme}: from {(mainFrame ? "a top frame" : "a frame")} {(frame == null ? "(unknown)" : frame.GetLeftPart(UriPartial.Authority))}, clicked {gesture} ({(raw.Length > 200 ? raw[..200] : raw)})");
 			return;
 		}
-		if (u.Scheme.Equals("buildapp", StringComparison.OrdinalIgnoreCase)) AppMain.Current?.Main.Open(raw); else Shell.Open(raw);
+		// what the system is given is the escaped form (LinkPolicy.HandOff), never the raw text: a handler gets it on its command line
+		var open = LinkPolicy.HandOff(u, raw);
+		if (open == null) { Log.Write($"refused to open {u.Scheme}: the address has characters that are not safe to hand on ({Short(raw)})"); return; }
+		if (u.Scheme.Equals("buildapp", StringComparison.OrdinalIgnoreCase)) AppMain.Current?.Main.Open(open); else Shell.Open(open);
 	}
+
+	static string Short(string? s) => s == null ? "" : s.Length > 200 ? s[..200] : s;
 
 	static async void NewWindow(WebWindow owner, CoreWebView2NewWindowRequestedEventArgs e)
 	{
-		Uri.TryCreate(e.Uri, UriKind.Absolute, out var u);
+		// an address that does not parse is refused (fail closed); an empty one is build's own pop-out, filled in by the page (js/shell.js)
+		if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && !string.IsNullOrEmpty(e.Uri))
+		{
+			e.Handled = true;
+			Log.Write($"refused a new window for an address that does not parse ({Short(e.Uri)})");
+			return;
+		}
 		// who asked: a pop-up in the app only for build's own page (its top frame); anything else gets at most a web link it was clicked
 		// on, in the browser (OriginalSourceFrameInfo needs a 2024 or newer WebView2 runtime: without it, nothing counts as build's page)
 		Uri? src = null; var srcMain = false;

@@ -9,13 +9,14 @@
 // when the NAS read fails or times out that copy is used. The run, its record and its prune are lib/job-exec.mjs's, shared with the
 // server clock. A "claude" job (lane 3) runs `claude -p` as cjob did, in the account's config folder (lib/job-exec.mjs runClaudeJob); an ok run's transcript is
 // then archived and tagged origin 'job' through the control socket (best effort; the server's start-up catch-up covers a build that was down).
-// A job that wakes an existing chat (`session`) is refused by checkJob. The push rules are cjob's (pushArgs).
+// A job that wakes an existing chat (`session`) is refused by checkJob. The push rules are cjob's (pushArgs); a failure push that did not
+// arrive is recorded (pushed: false) and sent again by the next run or the server's start (job-exec.mjs catchUpPushes).
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkJob, parseToml, accountOf, NAME_RE } from '../lib/jobs-builtin.mjs';
-import { stamp, bounded, cwdOf, nasOk, runCmd, runClaudeJob, accountList, accountSpec, openLog, finishRun, lastOk, pushArgs, takeManual } from '../lib/job-exec.mjs';
+import { stamp, bounded, cwdOf, nasOk, runCmd, runClaudeJob, accountList, accountSpec, openLog, finishRun, lastRun, markPushed, pushArgs, takeManual } from '../lib/job-exec.mjs';
 import { JobUnits, loadAll } from '../lib/jobs-systemd.mjs';
 import { api } from './build-mcp.mjs';
 import { serverPush } from './server-push.mjs';
@@ -49,11 +50,16 @@ export async function loadJob(name, { jobsDir, stateDir, readTimeoutMs = 15_000,
 	return { job, source: 'toml' };
 }
 
-// the push goes to the running build (its router; sw JOBS_NOTIFY); build down = logged and dropped, the run itself is unaffected
-const sendPush = async (args, failed = false) => { try { await serverPush(args, { failed }); } catch (e) { console.error(`[build-job] push not sent (build not reachable: ${e.message}): ${args[1] || ''}`); } };
+// the push goes to the running build (its router; sw JOBS_NOTIFY). -> false when it did not arrive (build down or restarting, or the
+// router reached nothing): finish() records that, and the next run or the server's start sends it again. The run itself is unaffected.
+const sendPush = async (args, failed = false) => {
+	try { const r = await serverPush(args, { failed }); if (r?.reached === 0) { console.error(`[build-job] push reached nothing (kept for later): ${args[1] || ''}`); return false; } return true; }
+	catch (e) { console.error(`[build-job] push not sent (build not reachable: ${e.message}; kept for later): ${args[1] || ''}`); return false; }
+};
 const poke = async () => { if (CTL_SOCKET) try { await api('POST', '/api/jobs/poke', {}, CTL_SOCKET, 2000); } catch {} }; // best effort: build may be down
-// tell build a claude run's transcript is a job chat: archive it, tag origin 'job' (POST /api/jobs/chat-mark). Best effort: build may be down (its start-up catch-up reads the run records)
-const markChat = async (m, sock = CTL_SOCKET) => { if (sock) try { await api('POST', '/api/jobs/chat-mark', m, sock, 5000); } catch {} };
+// tell build a claude run's transcript is a job chat: archive it, tag origin 'job', lock a guarded one (POST /api/jobs/chat-mark). Best effort: build may be
+// down (its start-up catch-up reads the run records); -> null, or why it failed (the caller logs it)
+const markChat = async (m, sock = CTL_SOCKET) => { if (!sock) return null; try { await api('POST', '/api/jobs/chat-mark', m, sock, 5000); return null; } catch (e) { return e.message || String(e); } };
 const rcOf = (r) => (r.ok ? 0 : r.rc > 0 && r.rc < 256 ? r.rc : 1);
 
 /* Run one job. -> the exit code (the job's rc; 0 for a quiet skip). opts: trigger ('timer' | 'manual'; default: manual when a run by hand left its marker),
@@ -77,11 +83,13 @@ async function execInner(name, opts, run, out) {
 	// a record for a run that did not get as far as running the command (the log is opened first, its errors recorded, never thrown)
 	const open = async () => { const o = await openLog(P.stateDir, name, id); o.log.on('error', (e) => out(`build-job: ${name}: log write failed: ${e.message}`)); return o; };
 	const finish = async (o, rec, job) => {
-		const prevOk = await lastOk(o.dir);
+		// a failure whose push never arrived counts as "was ok": this failure pushes (and a success after it is no "recovered")
+		const prev = await lastRun(o.dir), prevOk = prev.ok == null ? null : prev.ok || prev.owed;
 		const result = await finishRun({ dir: o.dir, id, logPath: o.logPath, log: o.log, trigger, start, end: Date.now(), rec });
-		if (!rec.skipped) { const args = pushArgs(name, job, result, prevOk); if (args) await push(args, !result.ok); }
-		// an ok claude run's chat is filed away; a failed or timed-out one stays visible in the sidebar for Ben to see
-		if (result.ok && !rec.skipped && result.account) for (const session of new Set([result.extract?.session, result.session_id].filter(Boolean))) await markFn({ session, account: result.account, cwd: result.cwd || null, job: name, at: start }); // a two-pass run: its first pass too
+		// an ok claude run's chat is filed away; a failed or timed-out one stays visible in the sidebar for Ben to see. A guarded run's (untrusted_input) is
+		// marked on every outcome, so continuing it is refused (lib/job-chats.mjs); its first pass keeps no transcript. extract.session: records from before 12-23
+		if (((result.ok && result.account) || result.guarded) && !rec.skipped) for (const session of new Set([result.extract?.session, result.session_id].filter(Boolean))) { const why = await markFn({ session, account: result.account, cwd: result.cwd || null, job: name, at: start, ...(result.ok ? {} : { ok: false }), ...(result.guarded ? { guarded: true } : {}) }); if (why) out(`build-job: ${name}: could not mark its run's chat ${session} (${why}); build's start-up catch-up tries again`); }
+		if (!rec.skipped) { const args = pushArgs(name, job, result, prevOk); if (args) { const sent = await push(args, !result.ok); if (!result.ok) await markPushed(o.dir, id, sent !== false, args); } }
 		await pokeFn();
 		return rcOf(result);
 	};
@@ -110,7 +118,7 @@ async function execInner(name, opts, run, out) {
 			try { const names = accts.map((a) => a.name); account = accountOf(job, { accounts: names, accountDirs: Object.fromEntries(accts.map((a) => [a.name, a.dir])), home }); }
 			catch (e) { o.log.write(`[build] ${e.message}\n`); return { ok: false, rc: 2, summary: e.message }; }
 			if (account) { const a = accts.find((x) => x.name === account); if (!a) { const m = `unknown account "${account}" (have: ${accts.map((x) => x.name).join(', ')})`; o.log.write(`[build] ${m}\n`); return { ok: false, rc: 2, summary: m }; } cfgDir = a.dir; }
-			return runClaudeJob({ name, job, cwd, log: o.log, run, account, cfgDir, settings: await scheduledSettings(P.dataDir), ...(opts.claude ? { claude: opts.claude } : {}) });
+			return runClaudeJob({ name, job, cwd, log: o.log, run, account, cfgDir, settings: await scheduledSettings(P.dataDir), protect: [P.jobsDir, P.stateDir, P.dataDir], home, beforeAct: async (session) => { const why = await markFn({ session, account, cwd, job: name, guarded: true, pending: true }); if (why) throw new Error(why); }, ...(opts.claude ? { claude: opts.claude } : {}) });
 		};
 		if (!(await bounded(fs.access(cwd), 15_000, 'cwd check').then(() => true, () => false))) { o.log.write(`[build] cwd ${cwd} does not exist\n`); rec = { ok: false, rc: -1, summary: `cwd ${cwd} does not exist` }; }
 		else try { rec = job.type === 'claude' ? await claudeRec(o) : await runCmd({ name, job, cwd, log: o.log, run, nice: false }); } catch (e) { o.log.write(`\n[build] ${e.message}\n`); rec = { ok: false, rc: -1, summary: e.message }; }

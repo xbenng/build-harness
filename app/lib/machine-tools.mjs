@@ -5,6 +5,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { makeProbe } from './tools.mjs';
 import { askCommands } from './commands.mjs';
 import { Plugins } from './plugins.mjs';
+import { isRemote } from './machine.mjs';
 
 const err = (status, m) => Object.assign(new Error(m), { status });
 const OLD = 'Its build-agent is not up to date yet. It updates by itself once no chat is running there.';
@@ -76,3 +77,9 @@ export class MachineTools {
 		return { ...(await this.view(id)), checkError };
 	}
 }
+
+// A chat's MCP server statuses (lib/chat.mjs onMcpStatus): a paired machine's chat tells about that machine's servers, a chat here (its
+// machine is 'local', lib/machine.mjs) about this server's (lib/tools.mjs noteLive). machineTools(): ChatManager.machineTools, set once
+// machines are wired (none with machines off).
+export const mcpStatusTo = ({ machineTools, noteLive }) => (account, list, info = {}) =>
+	(isRemote(info.machine) ? machineTools()?.note(info.machine, list, info) : noteLive(account, list, info))?.catch?.(() => {});

@@ -105,6 +105,15 @@ try {
 		const cost = await b.page.textContent('#hostbar .pwdetail');
 		check(`${kind}: with a price the panel shows the cost per day`, cost.includes('Cost≈ $1.74/day'), cost);
 		if (kind === 'phone') await b.page.tap('#hostbar .pw'); else await b.page.keyboard.press('Escape'); // Esc on a phone also closes the drawer
+		// a host sub-meter inside the main one (UPS output + the host's own plug): the panel splits, never sums
+		b.set(canned({ w: 300, covers: 'rack and network', host: { w: 215, state: null, name: 'Host plug', entity: 'sensor.host_power', age: 20, stale: false, error: null } })); await b.page.waitForTimeout(3300);
+		if (kind === 'phone') await b.page.tap('#hostbar .pw'); else await b.page.click('#hostbar .pw');
+		await waitFor(() => isOpen(b.page), { timeout: 2000 });
+		const split = (await b.page.textContent('#hostbar .pwdetail')).replace(/\u202f/g, ' ');
+		check(`${kind}: with a host sub-meter the panel splits wall into host and everything else`, ['Wall power · rack and network', 'Wall300 W', 'This host215 W', 'Rest of the host≈ 105 W', 'Everything else≈ 85 W', 'sensor.host_power'].every((x) => split.includes(x)), split);
+		check(`${kind}: the cell still shows the main reading`, (await cells(b.page)).at(-1).replace(/\s/g, '') === 'Wall300W');
+		if (SHOTS) await b.page.screenshot({ path: path.join(SHOTS, `wall-power-${kind}-split.png`), clip: await b.page.evaluate(() => { const r = document.getElementById('hostbar').getBoundingClientRect(); return { x: 0, y: Math.max(0, r.top - 300), width: Math.min(innerWidth, r.right + 10), height: r.height + 310 }; }) });
+		if (kind === 'phone') await b.page.tap('#hostbar .pw'); else await b.page.keyboard.press('Escape');
 		// stale and unavailable
 		b.set(canned({ stale: true, age: 900 })); await b.page.waitForTimeout(3300);
 		check(`${kind}: stale reading is dimmed`, await b.page.evaluate(() => document.querySelector('#hostbar .pw').classList.contains('stale')));

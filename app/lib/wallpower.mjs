@@ -39,7 +39,7 @@ export function createWallPower({ cfg, dataDir, fetchImpl = fetch, now = Date.no
 	const file = dataDir ? path.join(dataDir, 'wall-power.json') : '';
 	let token = null, timer = null, busy = null, loaded = false, savedAt = 0, saving = Promise.resolve();
 	// last: the newest reading HA gave; ok: when HA last answered; error: the newest failure (cleared by a good read)
-	const S = { last: null, ok: 0, error: null, name: null, points: [] };
+	const S = { last: null, ok: 0, error: null, name: null, points: [], host: null }; // host: the optional sub-meter's newest reading { w, at, state, name, error }
 
 	async function readToken() {
 		try { token = (await fs.readFile(cfg.tokenFile, 'utf8')).trim() || null; } catch { token = null; }
@@ -68,25 +68,42 @@ export function createWallPower({ cfg, dataDir, fetchImpl = fetch, now = Date.no
 		save();
 	}
 
+	// GET one entity's state: { st } or { error } (fixed words, never the token); a 401 re-reads the token once (it was replaced)
+	async function read(entity) {
+		const get = () => fetchImpl(`${cfg.url}/api/states/${entity}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(cfg.timeoutMs || 2500) });
+		try {
+			let r = await get();
+			if (r.status === 401 && (await readToken())) r = await get();
+			if (r.status === 404) return { error: 'entity not found' };
+			if (!r.ok) return { error: `HA answered ${r.status}` };
+			return { st: await r.json() };
+		} catch (e) { return { error: e?.name === 'TimeoutError' ? 'HA did not answer' : 'HA unreachable' }; }
+	}
+	const reading = (st) => { const w = wattsOf(st); return { w, at: Date.parse(st.last_reported || st.last_updated || '') || now(), state: w == null ? String(st.state ?? '') : null, name: st.attributes?.friendly_name || null }; };
+
 	async function poll() {
 		if (busy) return busy;
 		busy = (async () => {
 			await load();
 			if (!token && !(await readToken())) { S.error = 'no token'; return; }
-			const get = () => fetchImpl(`${cfg.url}/api/states/${cfg.entity}`, { headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(cfg.timeoutMs || 2500) });
-			try {
-				let r = await get();
-				if (r.status === 401 && (await readToken())) r = await get(); // the token was replaced
-				if (r.status === 404) { S.error = 'entity not found'; return; }
-				if (!r.ok) { S.error = `HA answered ${r.status}`; return; }
-				const st = await r.json(), w = wattsOf(st);
-				S.ok = now(); S.error = null; S.name = st.attributes?.friendly_name || null;
-				const at = Date.parse(st.last_reported || st.last_updated || '') || now();
-				S.last = { w, at, state: w == null ? String(st.state ?? '') : null };
-				if (w != null) record(at, w);
-			} catch (e) { S.error = e?.name === 'TimeoutError' ? 'HA did not answer' : 'HA unreachable'; }
+			const [m, hs] = await Promise.all([read(cfg.entity), cfg.hostEntity ? read(cfg.hostEntity) : null]);
+			if (hs) S.host = hs.st ? { ...reading(hs.st), error: null } : { ...(S.host || {}), error: hs.error }; // a failed read keeps the last value
+			if (m.error) { S.error = m.error; return; }
+			const r = reading(m.st);
+			S.ok = now(); S.error = null; S.name = r.name;
+			S.last = { w: r.w, at: r.at, state: r.state };
+			if (r.w != null) record(r.at, r.w);
 		})().finally(() => { busy = null; });
 		return busy;
+	}
+
+	// the host sub-meter for the panel: null when not configured or never read
+	function hostSnap(t) {
+		const hh = S.host; if (!cfg.hostEntity || !hh) return null;
+		// never read (a mistyped entity, HA refusing it): shown as an empty host row with its error, not left out
+		if (hh.at == null) return { w: null, state: null, name: null, entity: cfg.hostEntity, age: 0, stale: true, error: hh.error || null };
+		const age = Math.max(0, t - hh.at);
+		return { w: hh.w, state: hh.state, name: hh.name, entity: cfg.hostEntity, age: Math.round(age / 1000), stale: age > cfg.staleMs, error: hh.error || null };
 	}
 
 	return {
@@ -104,7 +121,8 @@ export function createWallPower({ cfg, dataDir, fetchImpl = fetch, now = Date.no
 			const avg = meanWatts(S.points, t - KEEP_MS, t, cfg.staleMs);
 			return { w: S.last.w, state: S.last.state, at: S.last.at, age: Math.round(age / 1000), stale: age > cfg.staleMs || (S.error != null && t - S.ok > cfg.staleMs),
 				error: S.error, entity: cfg.entity, name: S.name, spark, avg24: avg == null ? null : Math.round(avg * 10) / 10,
-				span: S.points.length ? Math.round((t - Math.max(S.points[0][0], t - KEEP_MS)) / 60_000) : 0 }; // minutes the average covers
+				span: S.points.length ? Math.round((t - Math.max(S.points[0][0], t - KEEP_MS)) / 60_000) : 0, // minutes the average covers
+				covers: cfg.covers || null, host: hostSnap(t) };
 		},
 		get state() { return S; },
 	};

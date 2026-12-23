@@ -1,94 +1,59 @@
-// Table test for Sources/LinkPolicy.swift (not part of any Xcode target). Run on the Mac:
-//   swiftc -o /tmp/linkpolicy Sources/LinkPolicy.swift Tests/LinkPolicyCheck/main.swift && /tmp/linkpolicy
+// Table test for Sources/LinkPolicy.swift (not part of any Xcode target). The cases are apps/shared/link-policy-cases.json, the same
+// file apps/windows/tests/Checks.cs reads, so the two apps cannot drift apart. Run on the Mac (build.sh check does this):
+//   swiftc -o /tmp/linkpolicy Sources/LinkPolicy.swift Tests/LinkPolicyCheck/main.swift && /tmp/linkpolicy [path/to/link-policy-cases.json]
 import Foundation
 
 let app = "build.example.net"
 var failed = 0, ran = 0
 
-func check(_ what: String, _ url: String, main: Bool, tapped: Bool, gate want: Bool) {
+// the table: the path given, else beside this checkout's apps/ folder, else the copy deploy/macos-app/remote.sh puts in Tests/
+let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let tablePaths = (CommandLine.arguments.count > 1 ? [CommandLine.arguments[1]] : []) + [
+	here.appendingPathComponent("../../../shared/link-policy-cases.json").path, here.appendingPathComponent("../link-policy-cases.json").path]
+guard let tablePath = tablePaths.first(where: { FileManager.default.fileExists(atPath: $0) }),
+	let data = FileManager.default.contents(atPath: tablePath),
+	let table = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { print("FAIL no case table (looked in \(tablePaths))"); exit(1) }
+func rows(_ k: String) -> [[String: Any]] { (table[k] as? [[String: Any]] ?? []).filter { ($0["only"] as? String ?? "mac") == "mac" } }
+
+for r in rows("gate") {
 	ran += 1
+	let what = r["what"] as! String, url = r["url"] as! String, main = r["main"] as! Bool, tapped = r["tapped"] as! Bool, want = r["want"] as! Bool
 	let got = LinkPolicy.isSignInGate(URL(string: url)!, appHost: app, mainFrame: main, tapped: tapped)
 	if got != want { failed += 1; print("FAIL \(what): \(url) main=\(main) tapped=\(tapped) -> gate=\(got), want \(want)") }
 }
-
-// Links Ben taps in a chat or on the board. build gives every outside link target=_blank, so WebKit asks with no target frame.
-check("Gmail link from the board", "https://mail.google.com/mail/?authuser=someone@example.com#all/1a1cbdca1d33d88a", main: false, tapped: true, gate: false)
-check("Gmail link, same window", "https://mail.google.com/mail/u/0/#inbox", main: true, tapped: true, gate: false)
-check("Google Doc", "https://docs.google.com/document/d/abc/edit", main: false, tapped: true, gate: false)
-check("Drive", "https://drive.google.com/drive/my-drive", main: false, tapped: true, gate: false)
-check("Calendar", "https://calendar.google.com/calendar/r", main: false, tapped: true, gate: false)
-check("google.com search", "https://www.google.com/search?q=x", main: false, tapped: true, gate: false)
-check("Google account page, tapped", "https://accounts.google.com/SignOutOptions", main: true, tapped: true, gate: false)
-check("Google account page, new tab", "https://accounts.google.com/", main: false, tapped: true, gate: false)
-check("an artifacts page", "https://artifacts.example.net/calcutta/", main: false, tapped: true, gate: false)
-check("portal opened in a new tab", "https://artifacts.example.net/auth/", main: false, tapped: true, gate: false)
-check("another site's /auth", "https://example.com/auth/login", main: true, tapped: true, gate: false)
-check("GitHub OAuth redirect", "https://github.com/login/oauth/authorize?client_id=x", main: true, tapped: false, gate: false)
-check("look-alike host", "https://evilexample.net/auth/", main: true, tapped: false, gate: false)
-check("look-alike Google", "https://accounts.google.com.evil.example/", main: true, tapped: false, gate: false)
-check("/authority is not /auth", "https://artifacts.example.net/authority", main: true, tapped: false, gate: false)
-
-// The real gate: Caddy redirects the app's page to the portal, which goes on to Google
-check("portal redirect", "https://artifacts.example.net/auth/?redirect_url=https%3A%2F%2Fbuild.example.net%2F", main: true, tapped: false, gate: true)
-check("portal login step", "https://artifacts.example.net/auth/login", main: true, tapped: false, gate: true)
-check("portal Google callback", "https://artifacts.example.net/auth/oauth2/google/authorization-code-callback", main: true, tapped: false, gate: true)
-check("portal /oauth2", "https://artifacts.example.net/oauth2/google", main: true, tapped: false, gate: true)
-check("bare /auth", "https://artifacts.example.net/auth", main: true, tapped: false, gate: true)
-check("Google sign-in after a redirect", "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", main: true, tapped: false, gate: true)
-check("portal link tapped in the page", "https://artifacts.example.net/auth/", main: true, tapped: true, gate: true)
-
-// site(of:)
-for (h, want) in [("build.example.net", "example.net"), ("example.net", "example.net"), ("localhost", "localhost"),
-                  ("192.168.1.142", "192.168.1.142"), ("a.b.example.net", "b.example.net")] {
+for p in table["site"] as? [[String]] ?? [] {
 	ran += 1
-	if LinkPolicy.site(of: h) != want { failed += 1; print("FAIL site(of: \(h)) = \(LinkPolicy.site(of: h) ?? "nil"), want \(want)") }
+	if LinkPolicy.site(of: p[0]) != p[1] { failed += 1; print("FAIL site(of: \(p[0])) = \(LinkPolicy.site(of: p[0]) ?? "nil"), want \(p[1])") }
 }
 ran += 1; if LinkPolicy.site(of: nil) != nil { failed += 1; print("FAIL site(of: nil)") }
 
-// opensOutside: what may leave the app. The same table is apps/windows/tests/Checks.cs.
+// opensOutside: the table's frame names as WebKit reports them (an origin and the frame's path)
 let server = URL(string: "https://build.example.net")!
 let page = LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0)   // build's own page
 let preview = LinkPolicy.Origin(scheme: "", host: "", port: 0)                      // the sandboxed HTML preview (opaque origin)
-let other = LinkPolicy.Origin(scheme: "https", host: "evil.example", port: 0)
-func outside(_ what: String, _ url: String, from: LinkPolicy.Origin?, main: Bool, gesture: Bool, _ want: Bool, server s: URL? = server) {
+let frames: [String: LinkPolicy.Origin?] = [
+	"page": page, "preview": preview, "popup": preview, "none": nil,
+	"previewTop": LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/api/file"),
+	"publicTop": LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/s/tok123"),
+	"other": LinkPolicy.Origin(scheme: "https", host: "evil.example", port: 0),
+	"desktopFrame": LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/desktop/")]
+func outside(_ what: String, _ url: String, from name: String, main: Bool, gesture: Bool, _ want: Bool, server s: URL? = server) {
 	ran += 1
-	let got = LinkPolicy.opensOutside(URL(string: url)!, from: from, mainFrame: main, server: s, gesture: gesture)
-	if got != want { failed += 1; print("FAIL outside \(what): \(url) main=\(main) gesture=\(gesture) -> \(got), want \(want)") }
+	guard let from = frames[name] else { failed += 1; print("FAIL outside \(what): no frame named \(name)"); return }
+	guard let u = URL(string: url) else { failed += 1; print("FAIL outside \(what): \(url) does not parse"); return }
+	let got = LinkPolicy.opensOutside(u, from: from, mainFrame: main, server: s, gesture: gesture)
+	if got != want { failed += 1; print("FAIL outside \(what): \(url) from \(name) main=\(main) gesture=\(gesture) -> \(got), want \(want)") }
 }
-// build's own page: links, its VS Code button and pop-outs (after an await: no gesture)
-outside("chat link", "https://example.com/a", from: page, main: true, gesture: true, true)
-outside("link opened after an await", "https://example.com/a", from: page, main: true, gesture: false, true)
-outside("mailto", "mailto:someone@example.com", from: page, main: true, gesture: true, true)
-outside("VS Code after a fetch", "vscode://vscode-remote/tunnel+vm/home/x.txt:1", from: page, main: true, gesture: false, true)
-outside("buildapp", "buildapp://s/abc", from: page, main: true, gesture: true, true)
-outside("http", "http://192.168.1.5:8080/", from: page, main: true, gesture: true, true)
-outside("scheme in capitals", "HTTPS://example.com/", from: page, main: true, gesture: true, true)
-outside("tel link in a chat", "tel:+15555550100", from: page, main: true, gesture: true, true)
-outside("sms link in a chat", "sms:+15555550100", from: page, main: true, gesture: true, true)
-outside("preview tel clicked", "tel:+15555550100", from: preview, main: false, gesture: true, false)
-let previewTop = LinkPolicy.Origin(scheme: "https", host: "build.example.net", port: 0, path: "/api/file")
-outside("preview as a top window, vscode", "vscode://vscode.git/clone?url=x", from: previewTop, main: true, gesture: false, false)
-outside("preview as a top window, web clicked", "https://example.com/", from: previewTop, main: true, gesture: true, true)
+for r in rows("outside") {
+	outside(r["what"] as! String, r["url"] as! String, from: r["from"] as! String, main: r["main"] as! Bool, gesture: r["gesture"] as! Bool,
+		r["want"] as! Bool, server: (r["server"] as? Bool) == false ? nil : server)
+}
 // never, from anywhere
-for u in ["file:///etc/passwd", "smb://host/share", "afp://host/x", "ftp://host/x", "callto:x", "ssh://host", "x-apple.systempreferences:com.apple.preference.security",
-          "itms-services://?action=download-manifest&url=https://x", "someapp://do?x=1", "vnc://host", "javascript:alert(1)", "data:text/html,x", "about:blank"] {
-	outside("refused scheme", u, from: page, main: true, gesture: true, false)
-	outside("refused scheme from the preview", u, from: preview, main: false, gesture: true, false)
+for r in rows("refused") {
+	let u = r["url"] as! String
+	outside("refused scheme", u, from: "page", main: true, gesture: true, false)
+	outside("refused scheme from the preview", u, from: "preview", main: false, gesture: true, false)
 }
-// a frame inside the page (the HTML preview): only a web link the user clicked
-outside("preview link clicked", "https://example.com/", from: preview, main: false, gesture: true, true)
-outside("preview window.open, no click", "https://example.com/", from: preview, main: false, gesture: false, false)
-outside("preview mailto clicked", "mailto:a@example.com", from: preview, main: false, gesture: true, false)
-outside("preview vscode clicked", "vscode://file/etc/passwd", from: preview, main: false, gesture: true, false)
-outside("preview buildapp", "buildapp://s/abc", from: preview, main: false, gesture: true, false)
-// a window the preview opened (its top frame, not build's origin), another site, nothing known
-outside("pop-up of the preview, vscode", "vscode://x", from: preview, main: true, gesture: true, false)
-outside("pop-up of the preview, web clicked", "https://example.com/", from: preview, main: true, gesture: true, true)
-outside("another site's top frame, mailto", "mailto:a@example.com", from: other, main: true, gesture: true, false)
-outside("server's origin but a subframe", "vscode://x", from: page, main: false, gesture: true, false)
-outside("no source frame", "vscode://x", from: nil, main: false, gesture: false, false)
-outside("no server set", "vscode://x", from: page, main: true, gesture: true, false, server: nil)
-outside("no server set, web clicked", "https://example.com/", from: page, main: true, gesture: true, true, server: nil)
 // isServer: scheme, host and port must all match (0 = the default port)
 for (o, s, want) in [(page, "https://build.example.net", true), (LinkPolicy.Origin(scheme: "https", host: "BUILD.example.net", port: 443), "https://build.example.net", true),
                      (LinkPolicy.Origin(scheme: "http", host: "build.example.net", port: 0), "https://build.example.net", false),

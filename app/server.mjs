@@ -8,7 +8,7 @@
 // Caddy on the tailnet, and additionally refuses every tailnet device that is
 // not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
 
-import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted } from './lib/restart-wakes.mjs';
+import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted, startRestartWakes } from './lib/restart-wakes.mjs';
 import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { putNewMode, newModeOf } from './lib/new-mode.mjs'; import { PrWatch } from './lib/pr-watch.mjs';
 import http from 'node:http';
 import { promises as fs, mkdirSync, existsSync, readdirSync, statSync, readFileSync, realpathSync, unlinkSync, chmodSync } from 'node:fs';
@@ -41,7 +41,7 @@ import { filesRoutes } from './routes/files.mjs'; import { attachedPic } from '.
 import { followsRoutes } from './routes/follows.mjs';
 import { conciergeRoutes } from './routes/concierge.mjs';
 import { previewsRoutes } from './routes/previews.mjs';
-import { searchRoutes } from './routes/search.mjs'; import { outboxRoutes } from './routes/outbox.mjs'; // + the Quick thought search's send with Undo
+import { searchRoutes } from './routes/search.mjs'; import { outboxRoutes, outboxFor } from './routes/outbox.mjs'; import { RecentFiles } from './lib/recent-files.mjs'; import { drainWriters, crashStop, stateWriters } from './lib/shutdown.mjs'; // + the Quick thought search's send with Undo
 import { shareRoutes } from './routes/share.mjs'; import { shareUploadRoutes } from './routes/share-upload.mjs';
 import { restartRoutes } from './routes/restart.mjs'; import { updatesRoutes } from './routes/updates.mjs'; import { startUpdates } from './lib/updates.mjs'; import { startHostClaude } from './lib/claude-version.mjs';
 import { pinsRoutes } from './routes/pins.mjs'; import { sectionsRoutes } from './routes/sections.mjs'; import { Sections } from './lib/sections.mjs';
@@ -55,7 +55,7 @@ import { promptsRoutes } from './routes/prompts.mjs';
 import { sharedPromptRoutes } from './routes/shared-prompt.mjs';
 import { accountsRoutes } from './routes/accounts.mjs';
 import { memoryRoutes } from './routes/memory.mjs'; import { recapRoutes } from './routes/recap.mjs'; import { releaseNotesRoutes } from './routes/release-notes.mjs'; import { wireReleaseNotes } from './lib/release-notes.mjs'; import { askModel } from './lib/autoname.mjs';
-import { Store } from './lib/store.mjs';
+import { Store, loadState, onStateNotice } from './lib/store.mjs';
 import { ChatManager, projectName, setScratch, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, inAccount, maxWorking, setMaxWorking } from './lib/chat.mjs';
 import { Auth } from './lib/auth.mjs';
 import { Push } from './lib/push.mjs';
@@ -85,10 +85,10 @@ import { Follows } from './lib/follows.mjs';
 import { makeJobs, NAME_RE as JOB_NAME } from './lib/jobs-backend.mjs';
 import { Terminals, NAME_RE as TERM_NAME } from './lib/term.mjs';
 import { Desktops, ID_RE as DESK_ID } from './lib/desktop.mjs'; import { TunnelDesk } from './lib/tunnel-desk.mjs'; import { Remotes } from './lib/remoteconnect.mjs'; import { vaultLogins } from './lib/remote-vault.mjs';
-import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { takeUser, signedIn, whoTag, notOwnerMsg, ownerNote } from './lib/gate.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
+import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback, listWarnings as allowListWarnings } from './lib/ipallow.mjs'; import { takeUser, signedIn, whoTag, notOwnerMsg, ownerNote } from './lib/gate.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
 import { Shares, Suggestions, shareHandler, shareFiles } from './lib/share.mjs'; import { ShareItems, Audit } from './lib/share-items.mjs'; import { shareItemRoutes } from './routes/share-items.mjs'; // links to one reply or one file (Ben, 2026-12-10)
 import { ShareDesks } from './lib/share-desk.mjs';
-import { Tools, makeProbe } from './lib/tools.mjs'; import { pluginCost } from './lib/plugin-cost.mjs'; import { Plugins, profilePlugins } from './lib/plugins.mjs'; import { claudeRun } from './lib/runner.mjs'; import { askCommands } from './lib/commands.mjs';
+import { Tools, makeProbe } from './lib/tools.mjs'; import { pluginCost } from './lib/plugin-cost.mjs'; import { Plugins, profilePlugins } from './lib/plugins.mjs'; import { claudeRun } from './lib/runner.mjs'; import { askCommands } from './lib/commands.mjs'; import { isRemote } from './lib/machine.mjs'; import { mcpStatusTo } from './lib/machine-tools.mjs';
 import { chatSpawner } from './lib/scope.mjs';
 import { query as sdkQuery } from '@anthropic-ai/claude-agent-sdk';
 
@@ -117,7 +117,7 @@ const hostRefused = (req, who) => (who.ctl ? '' : !hostOk(req.headers.host) ? 'U
 // makes every claude we spawn think it is a nested child, and it silently stops saving
 // transcripts. Sessions started here must be top-level, so drop the lot.
 for (const k of Object.keys(process.env)) if (k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k.startsWith('CLAUDE_CODE_')) delete process.env[k];
-
+const dataLock = await lockDataDir(DATA, { info: { port: PORT, host: HOST } }); if (dataLock.busy) { console.error(`[data lock] ${busyMessage(DATA, dataLock.other)}`); process.exit(75); } // one server per DATA_DIR, taken before any state is read (lib/data-lock.mjs): a second server on a folder a live one holds exits 75; a dead one's lock is replaced (the kernel drops it with the process)
 mkdirSync(SCRATCH, { recursive: true });
 setScratch(SCRATCH);
 const store = new Store(path.join(DATA, 'meta.json')), sections = new Sections(store); // sections: the sidebar's own categories (lib/sections.mjs)
@@ -189,7 +189,7 @@ const VENDOR = { 'marked.js': 'marked/lib/marked.umd.js', 'purify.js': 'dompurif
 const auth = new Auth({ file: path.join(DATA, 'auth.json') });
 const devices = new Devices({ file: path.join(DATA, 'devices.json'), log: (m) => console.log(m) }); // paired devices for the remote listener (lib/devices.mjs)
 const RA = remoteAccess({ devices, trusted: REMOTE_TRUSTED_PROXY, allow: REMOTE_ALLOW }), cfa = cfGate({ peer: CLOUDFLARE_PROXY, trusted: REMOTE_TRUSTED_PROXY, ...CF_ACCESS }); // the remote listener's admission (lib/remote-access.mjs); the Cloudflare Tunnel option: Access must have signed what comes from cloudflared (Ben, 2026-12-18; lib/cf-access.mjs)
-if (directAllowWarning()) console.warn(directAllowWarning()); if (ownerNote(OWNER_EMAILS, PROXY_GATE.on)) console.log(ownerNote(OWNER_EMAILS, PROXY_GATE.on)); trustedProxyWarnings({ trusted: REMOTE_TRUSTED_PROXY, direct: DIRECT, inDocker: IN_DOCKER }).then((ws) => ws.forEach((w) => console.warn(w)));
+allowListWarnings({ ALLOW_IPS: ALLOW, DIRECT_ALLOW: DIRECT, REMOTE_ALLOW }).forEach((w) => console.error(w)); if (directAllowWarning()) console.warn(directAllowWarning()); if (ownerNote(OWNER_EMAILS, PROXY_GATE.on)) console.log(ownerNote(OWNER_EMAILS, PROXY_GATE.on)); trustedProxyWarnings({ trusted: REMOTE_TRUSTED_PROXY, direct: DIRECT, inDocker: IN_DOCKER }).then((ws) => ws.forEach((w) => console.warn(w)));
 // PUSH_STUB_FILE (tests only): write notifications to a file instead of calling Apple/Google.
 const pushStub = process.env.PUSH_STUB_FILE ? async (sub, payload) => fs.appendFile(process.env.PUSH_STUB_FILE, JSON.stringify({ endpoint: sub.endpoint, payload: JSON.parse(payload) }) + '\n') : undefined;
 // APNs for the native iPhone app (lib/apns.mjs; Ben, 2026-11-30): the live service with a key in ~/.config/apns sends to Apple;
@@ -226,7 +226,7 @@ const realHomeClaude = (a) => { if (!a.dir) return true; let d = a.dir; try { d 
 const tools = new Tools({ accounts: ACCOUNTS, dataDir: DATA, home: HOME, editable: TOOLS_EDIT, mayWrite: SP_LINK ? null : (a) => !realHomeClaude(a),
 	probe: makeProbe({ query: sdkQuery, env: accountEnv, cwd: HOME, spawn: () => chatSpawner('tools') }), envFor: accountEnv, pluginCost, synced: (a) => plugins.synced(a),
 	onChange: ({ account }) => chat.feed.send({ t: 'tools', account }) }), plugins = new Plugins({ target: profilePlugins({ tools, run: (args, o) => claudeRun(args, { cwd: HOME, ...o }), env: accountEnv }), onChange: (account) => chat.feed.send({ t: 'tools', account }) }); // lib/plugins.mjs: installing and removing plugins
-chat.commands.ask = ({ machine, account }) => (machine ? chat.machineTools?.commands(machine) : askCommands({ query: sdkQuery, env: accountEnv(account), cwd: HOME, spawn: chatSpawner('tools') })); chat.onMcpStatus = (account, list, info) => (info.machine ? chat.machineTools?.note(info.machine, list, info) : tools.noteLive(account, list, info))?.catch(() => {}); // a machine's chat tells about that machine's servers, not this one's
+chat.commands.ask = ({ machine, account }) => (isRemote(machine) ? chat.machineTools?.commands(machine) : askCommands({ query: sdkQuery, env: accountEnv(account), cwd: HOME, spawn: chatSpawner('tools') })); chat.onMcpStatus = mcpStatusTo({ machineTools: () => chat.machineTools, noteLive: (a, l, i) => tools.noteLive(a, l, i) }); // a machine's chat tells about that machine's servers, not this one's; a chat here ('local') about this one's
 // one sign-in helper per account (the box used to renew only the default one)
 const hostClaude = startHostClaude(); /* host mode: the host's claude vs the SDK's (lib/claude-version.mjs) */ const logins = new Map(); const loginExpiry = startLoginExpiry({ file: path.join(DATA, 'login-expiry.json'), accounts: () => ACCOUNTS.map((a) => a.name), statusOf: (n) => loginFor(n).status(), origin: PUBLIC_ORIGIN, send: async (args, { mark } = {}) => (mark !== 'expired' && inQuiet(notifier.settings.quiet) ? 0 : notifier.external(args, { kind: 'ask', why: 'login expiry push', sw: 'LOGIN_EXPIRY_NOTIFY', toast: false })) }); const updates = startUpdates({ file: path.join(DATA, 'updates.json'), dataDir: DATA, version: BUILD_VERSION, waitHook: true, channel: UPDATE_CHANNEL, busy: () => chat.restartInfo().busy, hostClaude: () => hostClaude?.status() || null, voiceSvc: () => voice.engines(), notify: (title, body, { kind } = {}) => notifier.external(['-t', title, '--click', `${PUBLIC_ORIGIN}/`, body], { kind: kind || 'done', why: 'update', sw: 'UPDATE_NOTIFY', toast: true }) }); /* in-app updates: lib/updates.mjs; only where an updater sidecar exists (UPDATER_TOKEN) */ // push at 7, 3, 1 days and when expired (lib/login-expiry.mjs); returns what the notifier reported (0 = not delivered: LOGIN_EXPIRY_NOTIFY=0, or quiet hours for the early warnings, which wait; only expired goes through them); toast false = always a push
 const loginFor = (name) => {
@@ -243,7 +243,7 @@ const carry = new FileCarry({ ref: (p, v) => chat.fileRef(p, v), view: (id) => c
 const cnotes = new ConciergeNotes({ concierge: () => findConcierge(store), view: (id, { wake }) => wake ? chat.view(id) : chat.views.get(id), send: (v, text, rows) => chat.message(v, { text, when: 'after', src: 'status', srcChats: (rows || []).map((r) => r.chat || null) }), note: async (rows, me) => updateNote(await carry.rows(rows, me)), talking: (v) => Date.now() - (v.voiceAt || 0), file: path.join(DATA, 'concierge-notes.json') }); cnotes.load();
 board.onUpdate = (c) => { if (c.from !== 'concierge' || !CPUSH) return; const r = board.updates(c.updated - 1)?.find((x) => x.card === c.id); if (r) cnotes.add({ ...r, at: r.chat ? store.session(r.chat)?.lastResultAt || 0 : 0 }, 'board'); };
 // send with reply: true in the background (lib/bgreply.mjs): build watches the ask and posts the reply into the calling chat
-const bgReplies = new BgReplies({ file: path.join(DATA, 'bg-replies.json'),
+const outbox = outboxFor({ DATA, chat }), recentFiles = new RecentFiles({ file: path.join(DATA, 'recent-files.json') }); const bgReplies = new BgReplies({ file: path.join(DATA, 'bg-replies.json'),
 	state: async (target, ask, from) => { const v = await chat.view(target); if (!v) return null; return { ...await carry.state(askState(v, ask, store.session(target) || {}), target, from), title: store.session(target)?.title || null }; },
 	// only into an idle caller, so the note starts a turn at once (a queued one would be held as "Not sent" by a restart);
 	// `force` (a caller busy for over a day) queues it behind its turn after all
@@ -275,7 +275,7 @@ const WCFG = widgetConfig(), widget = new WidgetFeed({ list: (limit) => chat.lis
 // wake hooks (lib/wakes.mjs): a chat sets one with wake_me / build-wake and ends its turn; build posts a message into it when it fires.
 // start() runs after the chat manager's own restart queue and the board's resume (5 s after boot), so an after-restart wake lands last.
 const wakes = chat.wakes = new Wakes({ chat, dataDir: DATA, deployInfo: () => DEPLOYED }); chat.pickerProjects = () => projects(); chat.prWatch = new PrWatch({ chat, ...prWatchConfig() }); setTimeout(() => chat.prWatch.start(), 9000).unref(); // pull requests linked to chats (lib/pr-watch.mjs)
-setTimeout(() => wakes.start().catch((e) => console.error('[wakes] start', e.message)), 7000).unref();
+const restartWakes = startRestartWakes({ chat, wakes, dataDir: DATA }); setTimeout(() => restartWakes.ready.then(() => wakes.start()).catch((e) => console.error('[wakes] start', e.message)), 7000).unref(); // the boot read of a hung server's working chats (lib/restart-wakes.mjs) comes before start()
 // terminals (lib/term.mjs): tmux sessions on build's own tmux server. The live service owns socket `build`; any other
 // instance (a test) gets its own, so it can never see or type into a real shell.
 const terms = new Terminals({ socket: process.env.TERM_SOCKET || (PORT === 3009 ? 'build' : `build-${PORT}`), accountDir: (a) => ACCOUNTS.find((x) => x.name === a)?.dir || null });
@@ -307,7 +307,7 @@ const notifier = new Notifier({ file: path.join(DATA, 'notify.json'), store,
 	askCount: () => { let n = 0; for (const [id, v] of chat.views) if (v.live?.state() === 'requires_action' || chat.openAsks(id) > 0) n++; return n; } });
 chat.notice = (sid, kind, info) => { try { /* a side chat (lib/sidechats.mjs): its replies show in its card, not as notices; an approval or card does notify ("Side chat: …"), and its link opens the side chat itself, where the card can be answered */ if (store.session(sid)?.sideOf) { if (kind !== 'ask') return; info = { ...info, text: `Side chat: ${info?.text || ''}` }; } notifier.event(sid, kind, info); } catch (e) { console.error('[notify]', e.message); } }; chat.sides = new SideChats(chat); const releaseNotes = wireReleaseNotes({ dir: path.join(DATA, 'release-notes'), notifier, feed: chat.feed, link: `${PUSH_ORIGIN}/#/whats-new`, updates, setBeatExtra, version: pageVersion, ask: (prompt, o) => askModel(prompt, { env: accountEnv(DEFAULT_ACCOUNT), cwd: HOME, model: 'haiku', ...o }) }); /* What's new: lib/release-notes.mjs */
 // spare-login and API-spend alerts (earlier ones, raised during boot, are sent now); toast: false = always a push, even while a page is in use (they never come back as one)
-chat.spares.attach((args) => { notifier.external(args, { kind: 'ask', why: 'spares', sw: 'SPARES_NOTIFY', toast: false }).catch((e) => console.error('[notify] spares', e.message)); });
+chat.spares.attach((args) => { notifier.external(args, { kind: 'ask', why: 'spares', sw: 'SPARES_NOTIFY', toast: false }).catch((e) => console.error('[notify] spares', e.message)); }); onStateNotice((n) => { notifier.external(['-t', 'build: a saved file could not be read', '--click', `${PUBLIC_ORIGIN}/`, n.text], { kind: 'ask', why: 'state file', sw: 'STATE_NOTIFY' }).catch((e) => console.error('[notify] state', e.message)); }); // a state file set aside or left unsaved at start (lib/store.mjs loadState): told once the router exists
 board.send = (args) => { notifier.external(args, { kind: /^Needs you/.test(args[args.length - 1] || '') || /needing you/.test(args[1] || '') ? 'ask' : 'done', why: 'board push', sw: 'BOARD_NOTIFY' }).catch((e) => console.error('[notify] board', e.message)); };
 // kind 'ask': an answer he asked for out loud gets through quiet hours and the cap
 setVoicePush((args) => notifier.external(args, { kind: 'ask', why: 'voice answer push', sw: 'VOICE_NOTIFY', toast: false }));
@@ -405,7 +405,7 @@ import { execFile } from 'node:child_process';
 import net from 'node:net';
 import { Duplex, Writable } from 'node:stream';
 import { Vscode } from './lib/vscode.mjs'; import { setDeployedCommit, setFoundTunnel, VSCODE_TUNNEL } from './lib/site.mjs'; import { MachineCode, watchLocalName } from './lib/machine-code.mjs';
-import { cleanPinnedProjects, PIN_PROJECTS_MAX, PIN_PROJECT_NAME_MAX } from './lib/pinned-projects.mjs'; import { prefsCompact } from './lib/compaction.mjs'; import { DefaultFolders } from './lib/default-folder.mjs'; import { NestedProjects } from './lib/nested-projects.mjs'; import { cardDraftPut } from './lib/card-drafts.mjs';
+import { cleanPinnedProjects, PIN_PROJECTS_MAX, PIN_PROJECT_NAME_MAX } from './lib/pinned-projects.mjs'; import { prefsCompact } from './lib/compaction.mjs'; import { DefaultFolders } from './lib/default-folder.mjs'; import { NestedProjects } from './lib/nested-projects.mjs'; import { cardDraftPut } from './lib/card-drafts.mjs'; import { lockDataDir, busyMessage } from './lib/data-lock.mjs';
 const RUN_DIR = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid()}`;
 const vscode = new Vscode({ runDir: process.env.VSCODE_RUN_DIR || RUN_DIR, home: FILE_HOME, cli: process.env.VSCODE_CLI || null, tunnelUnit: process.env.VSCODE_TUNNEL_UNIT || 'code-tunnel.service', tunnelCli: process.env.VSCODE_TUNNEL_CLI || undefined, systemctl: process.env.VSCODE_SYSTEMCTL || 'systemctl' }); if (!VSCODE_TUNNEL) watchLocalName(setFoundTunnel); // no tunnel name set: the one this server runs, found by itself (issue #49)
 /* build restarting itself: the restart has to run OUTSIDE build's cgroup (stopping build stops everything in it), so it is a transient
@@ -430,7 +430,7 @@ async function restartSelf() {
    emptied draft stays as a tombstone for a week so an older copy in another browser cannot bring it back. Each change goes
    to every open page through /api/feed as { t: 'prefs', … , tab } (the sender ignores its own). */
 const PREFS_FILE = path.join(DATA, 'prefs.json');
-let PREFS = null, prefsWrite = Promise.resolve();
+let PREFS = null, prefsWrite = Promise.resolve(), prefsReadOnly = false; // prefsReadOnly: prefs.json could not be read at start, so it is never saved over (lib/store.mjs loadState)
 // Lazy history: how many events a page gets first, and where a stretch may start: at least `n` events before `end`, widened back to the
 // start of a turn (his message, not one sent mid-turn), so a turn's steps and results are never split across stretches.
 const HISTORY_TAIL = Number(process.env.HISTORY_TAIL || 150);
@@ -440,7 +440,7 @@ function historyCut(events, end, n) {
 	return i;
 }
 async function prefsLoad() {
-	if (!PREFS) { try { PREFS = JSON.parse(await fs.readFile(PREFS_FILE, 'utf8')); } catch { PREFS = {}; } PREFS.drafts ||= {}; PREFS.accent ||= null; if (typeof PREFS.working === 'number') setMaxWorking(PREFS.working); chat.setRestartHold(PREFS.restartHold !== false); chat.newModel = PREFS.newModel || null; if (!PREFS.newModels || typeof PREFS.newModels !== 'object' || Array.isArray(PREFS.newModels)) PREFS.newModels = {}; chat.newModels = PREFS.newModels; chat.compactPrefs = PREFS.compact || null; }
+	if (!PREFS) { const r = await loadState(PREFS_FILE, () => ({})); PREFS ||= r.data; prefsReadOnly ||= !r.writable; PREFS.drafts ||= {}; PREFS.accent ||= null; if (typeof PREFS.working === 'number') setMaxWorking(PREFS.working); chat.setRestartHold(PREFS.restartHold !== false); chat.newModel = PREFS.newModel || null; if (!PREFS.newModels || typeof PREFS.newModels !== 'object' || Array.isArray(PREFS.newModels)) PREFS.newModels = {}; chat.newModels = PREFS.newModels; chat.compactPrefs = PREFS.compact || null; }
 	chat.newMode = newModeOf(PREFS); PREFS.working = Number.isFinite(maxWorking()) ? maxWorking() : 0; desktops.setShowTunnel(PREFS.showTunnel !== false); // 0 = no limit
 	return PREFS;
 }
@@ -480,7 +480,7 @@ async function prefsPut(b) {
 		if (typeof color !== 'string' || (color && !/^#[0-9a-f]{6}$/i.test(color))) throw new HttpError(400, 'color must be #rrggbb or empty');
 		P.acctColors ||= {}; if (color) P.acctColors[account] = color.toLowerCase(); else delete P.acctColors[account]; ev.acctColors = P.acctColors; }
 	if (!ev.accent && !ev.draft && ev.working == null && ev.newModel == null && !ev.newModels && !ev.acctColors && ev.restartHold == null && ev.hideScratch == null && ev.showJobs == null && ev.showTunnel == null && !ev.pinnedProjects && ev.followDefault == null && ev.powerRate == null && ev.minutesModel == null && ev.keepAudio == null && ev.keepVoiceAudio == null && ev.meetingInsights == null && !ev.newFolders && !ev.newMachines && ev.newMode == null && !ev.card && !ev.compact) throw new HttpError(400, 'nothing to save');
-	prefsWrite = prefsWrite.then(async () => { const tmp = PREFS_FILE + '.tmp'; await fs.writeFile(tmp, JSON.stringify(P), { mode: 0o600 }); await fs.rename(tmp, PREFS_FILE); }).catch((e) => console.error('prefs write failed:', e.message));
+	if (!prefsReadOnly) prefsWrite = prefsWrite.then(async () => { const tmp = PREFS_FILE + '.tmp'; await fs.writeFile(tmp, JSON.stringify(P), { mode: 0o600 }); await fs.rename(tmp, PREFS_FILE); }).catch((e) => console.error('prefs write failed:', e.message));
 	chat.feed.send(ev);
 	return { ok: true, at: ev.card?.at || at };
 }
@@ -512,7 +512,7 @@ const ROUTES = new Routes([
 	...pinsRoutes({ chat }), ...sectionsRoutes({ sections, chat, store, UUID }), ...machinesRoutes({ machines: () => mesh.machines, remotes: () => chat.paired, projects: () => chat.machineProjects, code: () => (chat.machineCode ||= new MachineCode({ dir: path.join(DATA, 'machines'), remotes: () => chat.paired || null })), updater: () => chat.agentUpdater }), // code: `local` (this server's VS Code) works without paired machines too
 	...restartRoutes({ chat, restartSelf }), ...updatesRoutes({ updates }),
 	...shareRoutes({ setShareEnabled: (on) => shares.setEnabled(on), shareInfo, chat }), ...shareItemRoutes({ items: () => SHI, chat, HOME, DATA, FILE_ROOTS, FILE_RULES, base: () => SHARE_BASE, isOn: () => shares.enabled }), ...shareUploadRoutes({ chat, board, defaults, DATA, HOME, PROJECTS, SCRATCH, ACCOUNTS, DEFAULT_ACCOUNT, UUID }), // phone share: lib/share-upload.mjs
-	...outboxRoutes({ DATA, chat, UUID }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)
+	...outboxRoutes({ DATA, chat, UUID, outbox }), ...searchRoutes({ searchSessions, search, records, chat, searchRow, HIDDEN, FILE_RULES, FILE_ROOTS, DATA, recentFiles, semantic, find: finder, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, HOME }), // + ⌃G's files and meaning search (routes/search.mjs, lib/semantic.mjs)
 	...previewsRoutes({ chat, UUID }),
 	...conciergeRoutes({ chat, store, board, ACCOUNTS, SCRATCH }),
 	...followsRoutes({ chat, store, follows, UUID, prefsLoad }),
@@ -711,16 +711,16 @@ chat.warmModels().then((n) => console.log(n ? `model list: ${n} rows from Claude
 // and again every 6 h, so a Claude Code upgrade's new models show without a restart (a session waking also refreshes it)
 setInterval(() => chat.warmModels().then((n) => n && console.log(`model list: ${n} rows from Claude Code (refresh)`)), 6 * 3600_000).unref();
 
-let stopping = false;
+let stopping = false; const writers = () => stateWriters({ board, prefs: () => prefsWrite, follows, outbox, bgReplies, cnotes, commands: chat.commands, devices, tools, loginExpiry, recentFiles, compactLog: chat.compactLog, records, glossary }); // background state files a stop waits for (lib/shutdown.mjs)
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => {
-	if (stopping) return; stopping = true;
-	console.log(`${sig}: putting sessions to sleep`);
-	wakes.stop(); try { await recordInterrupted({ chat, wakes, dataDir: DATA }); } catch (e) { console.error('[restart wakes]', e.message); } // stop: a time trigger coming due now would start a claude the stop kills; then, at a deploy's restart (deploy.sh wrote restart-wakes.json), chats working now get an after-restart wake (lib/restart-wakes.mjs)
-	desktops.stopTimer(); // own desktops keep running (their units are outside build); attach servers end with build
-	server.close(); ctlServer.close(); door.close(); remoteServer?.close(); try { if (ctlOwned) unlinkSync(CTL_SOCK); } catch {}
-	for (const v of chat.views.values()) { for (const res of v.subs) { try { res.end(); } catch {} } v.subs.clear(); }
-	for (const l of logins.values()) l.cancel(); jobs.stopTimers?.();
-	await chat.shutdown();
-	process.exit(0);
+	if (stopping) return; stopping = true; console.log(`${sig}: putting sessions to sleep`);
+	try {
+		wakes.stop(); try { await restartWakes.ready; await recordInterrupted({ chat, wakes, dataDir: DATA }); } catch (e) { console.error('[restart wakes]', e.message); } await restartWakes.clear(); // stop: a time trigger coming due now would start a claude the stop kills; then, at a deploy's restart (deploy.sh wrote restart-wakes.json), chats working now get an after-restart wake (lib/restart-wakes.mjs)
+		desktops.stopTimer(); // own desktops keep running (their units are outside build); attach servers end with build
+		server.close(); ctlServer.close(); door.close(); remoteServer?.close(); try { if (ctlOwned) unlinkSync(CTL_SOCK); } catch {}
+		for (const v of chat.views.values()) { for (const res of v.subs) { try { res.end(); } catch {} } v.subs.clear(); }
+		for (const l of logins.values()) l.cancel(); jobs.stopTimers?.();
+		await chat.shutdown(); } catch (e) { console.error('[stop]', e?.stack || e); } finally { await drainWriters(writers()).catch(() => {}); store.flush(); process.exit(0); } // a throw above still writes the files and exits
 });
+process.on('uncaughtException', crashStop({ chat, wakes, dataDir: DATA })); // a throw in a timer or event callback: no async stop on suspect state; record working chats, flush, exit 1 (systemd restarts it)
 process.on('unhandledRejection', (err) => console.error('unhandledRejection', err));

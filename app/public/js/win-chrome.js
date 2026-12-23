@@ -7,12 +7,14 @@
 // - finds the bar that is under those buttons right now (the chat's top bar, the files pane's, a board's) and gives it .win-capt, which
 //   leaves room for them.
 // Does nothing outside the Windows app, nor in its Quick thought panel (no buttons there).
+import { initFrameOpen } from './frame-open.js';
 const BAR = 38; // px: the buttons' height when the page has no top bar to match
 const CAPT = 140; // window px: the three 46 px buttons (CaptionButtons in apps/windows/src/Chrome.cs); page px = that / the app's zoom
 
 export function initWinChrome() {
 	const root = document.documentElement;
 	if (window.buildNative?.platform !== 'windows' || /(^|[?&])panel=thought(&|$)/.test(location.search.slice(1))) return;
+	initFrameOpen(); // the Desktop, terminal, meeting and Agents frames' windows (js/frame-open.js)
 	const post = (o) => { try { window.webkit.messageHandlers.build.postMessage(o); } catch {} };
 	root.classList.add('win-app');
 	let marked = null, last = '', raf = 0;

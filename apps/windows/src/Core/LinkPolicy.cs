@@ -1,7 +1,7 @@
 namespace BuildApp.Core;
 
 /// Which navigations in the app's web view are build's sign-in gate, and which links may leave the app (a C# copy of apps/macos Sources/LinkPolicy.swift and
-/// workspace/ios-voice: keep them in step; the same case table is tests/Checks.cs).
+/// workspace/ios-voice: keep them in step; both apps' tests read the one case table, apps/shared/link-policy-cases.json).
 /// The gate is what the proxy in front of build does when a page load has no good cookie: it redirects the page to the login portal
 /// (https://artifacts.example.net/auth/…) and from there to Google. The app never shows that in its web view (Google refuses embedded
 /// web views); it shows its own sign-in screen instead. A link the user opens is never the gate: it goes to the browser.
@@ -34,7 +34,7 @@ public static class LinkPolicy
 		&& !SandboxedPaths.Any(p => frame.AbsolutePath.StartsWith(p, StringComparison.OrdinalIgnoreCase));
 
 	/// Whether a request to leave the app (a link to another site, a new window, mailto:, vscode:) may be handed to the system
-	/// (apps/macos LinkPolicy.opensOutside; the same case table is tests/Checks.cs).
+	/// (apps/macos LinkPolicy.opensOutside; the case table is apps/shared/link-policy-cases.json).
 	/// frame: the address of the frame that asked; mainFrame: that frame is its window's top frame; gesture: the user clicked
 	/// (IsUserInitiated); app: the origins that are the app itself (build's server, the app's own screens).
 	/// Build's own page may open any scheme on the list, with or without a click: its pop-outs and its VS Code button open after an
@@ -46,6 +46,17 @@ public static class LinkPolicy
 		if (!OutsideSchemes.Contains(s)) return false;
 		if (IsApp(frame, mainFrame, app)) return true;
 		return gesture && (s is "http" or "https");
+	}
+
+	/// The string handed to the system (ShellExecute) for an address OpensOutside allowed: the parsed, escaped form (Uri.AbsoluteUri:
+	/// a quote, space or control character becomes %22, %20 …), never the raw text the page wrote. A classic program registered for
+	/// tel: or sms: gets that string on its command line, where an unescaped quote would end its argument. buildapp: stays as written
+	/// (the app handles it itself). Null (refuse) if even the escaped form has a quote, a space or a control character.
+	public static string? HandOff(Uri u, string raw)
+	{
+		if (u.Scheme.Equals("buildapp", StringComparison.OrdinalIgnoreCase)) return raw;
+		var s = u.AbsoluteUri;
+		return s.Any(c => c <= ' ' || c == '"' || c == '\x7f') ? null : s;
 	}
 
 	/// Same scheme, host and port (Uri fills in the scheme's default port).

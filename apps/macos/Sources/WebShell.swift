@@ -6,7 +6,8 @@ import WebKit
 /// - build's own pages stay in the app; other sites, mailto: and vscode: go to their app; the sign-in gate shows the app's sign-in;
 ///   what may leave the app is LinkPolicy.opensOutside (a short list of schemes; a frame inside the page only a web link that was clicked);
 /// - window.open from build's own page (the viewer's pop-out, ⌘-click on a file, the chat's ↗, ⌃⇧N's new window) opens a plain window
-///   with no tabs; from anything else it opens no window;
+///   with no tabs; from anything else it opens no window (build's own framed pages, the Desktop, terminal, meeting and Agents views,
+///   ask build's page to open theirs: app/public/js/frame-open.js);
 /// - downloads go to ~/Downloads; alert/confirm/prompt are sheets; the microphone is allowed for build's own pages only.
 /// Back/forward swipe gestures stay off (the macOS default): Safari keeps a full-window snapshot per history entry for them, which
 /// was 3.5 GB of the 5.66 GB tab measured on 2026-12-14.

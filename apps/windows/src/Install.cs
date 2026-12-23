@@ -54,7 +54,7 @@ static class Install
 			File.Copy(Paths.Exe, Paths.InstalledExe, true);
 			Register(Paths.InstalledExe);
 			Program.ReleaseSingle(); // the installed copy is about to start and must be the one running
-			Process.Start(new ProcessStartInfo(Paths.InstalledExe, $"--wait-pid {Environment.ProcessId}") { UseShellExecute = false });
+			Process.Start(new ProcessStartInfo(Paths.InstalledExe, AppMain.WaitArg) { UseShellExecute = false });
 			return Offer.Started;
 		}
 		catch (Exception e)

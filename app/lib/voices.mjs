@@ -15,7 +15,8 @@
 
    File: { people: { <lowercased name>: { name, profiles: [{ meeting, v: [192 numbers], secs, at }] } }, forgot: { <key>: ms },
            alias: { <merged-away key>: <kept key> }, distinct: [[keyA, keyB] sorted] } */
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { writeFileSync, renameSync } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 
 /* A name is shown only when three things hold (identify() in lib/meeting.mjs): the voice is close to that person's
    (cosine >= T), clearly closer than to any other known person (by GAP), and that person's voice is clearly closer to this
@@ -45,11 +46,12 @@ export class Voices {
 		this.file = file;
 		this.ver = 0; // bumped on every save: caches of anything built from the library (the meeting glossary's speech prompt) compare it
 		this.d = { people: {}, forgot: {}, alias: {}, distinct: [] };
-		try { const j = JSON.parse(readFileSync(file, 'utf8')); this.d = { people: j.people || {}, forgot: j.forgot || {}, alias: j.alias || {}, distinct: j.distinct || [] }; } catch {}
+		const r = loadStateSync(file, () => ({})), j = r.data; this.readOnly = !r.writable; // unreadable: left as it is, never saved over this run (lib/store.mjs)
+		this.d = { people: j.people || {}, forgot: j.forgot || {}, alias: j.alias || {}, distinct: j.distinct || [] };
 	}
 	// the person a name stands for now (a merged-away name leads to the one kept)
 	canon(key) { const seen = new Set(); while (this.d.alias[key] && !seen.has(key)) { seen.add(key); key = this.d.alias[key]; } return key; }
-	save() { this.ver++; const tmp = `${this.file}.tmp`; writeFileSync(tmp, JSON.stringify(this.d)); renameSync(tmp, this.file); }
+	save() { this.ver++; if (this.readOnly) return; const tmp = `${this.file}.tmp`; writeFileSync(tmp, JSON.stringify(this.d)); renameSync(tmp, this.file); }
 	get size() { return Object.keys(this.d.people).length; }
 	list() {
 		return Object.values(this.d.people).map((p) => ({ name: p.name, meetings: p.profiles.length, secs: Math.round(p.profiles.reduce((s, x) => s + x.secs, 0)), at: Math.max(...p.profiles.map((x) => x.at)) }))

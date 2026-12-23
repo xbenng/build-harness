@@ -9,5 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Core/*.cs" />
+    <!-- the link rule's case table, the same file apps/macos Tests/LinkPolicyCheck reads -->
+    <EmbeddedResource Include="../../shared/link-policy-cases.json" LogicalName="link-policy-cases.json" />
   </ItemGroup>
 </Project>

@@ -16,13 +16,14 @@ const FONT = '"Geist Mono", "Symbols Nerd Font", ui-monospace, SFMono-Regular, M
 // font size: A− / A+ in the header (Ben, 2026-11-25), kept per browser in localStorage `term-font`; unset = the default for the device
 const FONT_DEF = matchMedia('(pointer: coarse)').matches ? 12.5 : 13.5, FONT_MIN = 8, FONT_MAX = 28;
 function savedFont() { let n = NaN; try { n = Number(localStorage.getItem('term-font')); } catch {} return n >= FONT_MIN && n <= FONT_MAX ? n : FONT_DEF; }
+const nativeOpen = (url, name, features) => { try { if (parent !== window && /^(mac|windows)$/.test(parent.buildNative?.platform || '')) { parent.postMessage({ t: 'frame-open', url: String(url), name, features }, location.origin); return true; } } catch {} return window.open(url, name, features); }; // in the Mac/Windows apps a frame may not open windows itself: build's page opens them (js/frame-open.js)
 const term = new Terminal({
 	fontFamily: FONT, fontSize: savedFont(),
 	cursorBlink: true, scrollback: 2000, allowProposedApi: true, macOptionIsMeta: true, macOptionClickForcesSelection: true,
 	theme: { background: '#1a1917', foreground: '#ebe8e3', cursor: '#8286ff', cursorAccent: '#1a1917', selectionBackground: '#3a3b6e',
 		black: '#141311', red: '#f06a6a', green: '#8fcf8e', yellow: '#f2c94c', blue: '#8fb8f2', magenta: '#c4a7f5', cyan: '#7fd0cf', white: '#ebe8e3',
 		brightBlack: '#7d776d', brightRed: '#ff8f8f', brightGreen: '#b3e6a5', brightYellow: '#ffe08a', brightBlue: '#b0cdfa', brightMagenta: '#dcc6ff', brightCyan: '#a6e6e4', brightWhite: '#ffffff' },
-	linkHandler: { activate: (e, uri) => { if (/^https?:\/\//.test(uri)) window.open(uri, '_blank', 'noopener'); } }
+	linkHandler: { activate: (e, uri) => { if (/^https?:\/\//.test(uri)) nativeOpen(uri, '_blank', 'noopener'); } }
 });
 const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);

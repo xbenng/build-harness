@@ -204,11 +204,15 @@ export class Remotes {
 		if (!l.exists) throw err(409, `${h.name} has no login file to move (${this.tilde(l.path)})`);
 		if (!l.pw) throw err(409, `${h.name}'s login file has no password line`);
 		const vname = loginName(h.name);
-		if (await this.vault.meta(vname, { fresh: true })) throw err(409, `the vault already has ${vname}; remove it there first, or set the password again in the Remote computers sheet`);
-		await this.vault.put(vname, l.pw, { label: `${PROTOS[h.protocol]} password for ${h.name}` });
+		// already there (an earlier move whose put the vault made after build stopped waiting): the compare below decides; a copy that does
+		// not match is not ours to delete. A put that fails but left the secret behind is ours, and the compare checks it too
+		let had = Boolean(await this.vault.meta(vname, { fresh: true }));
+		const t0 = Date.now();
+		if (!had) await this.vault.put(vname, l.pw, { label: `${PROTOS[h.protocol]} password for ${h.name}` }).catch(async (e) => { const m = await this.vault.meta(vname, { fresh: true }).catch(() => null); if (!(m && (m.created || 0) >= t0 - 2000)) throw err(e.down ? 503 : 500, useError(e)); }); // left behind by THIS put (made after it started)
 		const line = l.two ? '2' : '1';
 		const check = { argv: ['/bin/sh', '-c', 'v=$(cat); f=$(sed -n "$2p" "$1" | tr -d "\\r"); [ -n "$v" ] && [ "$v" = "$f" ]', 'remote-verify', l.path, line], cwd: '/', env: { PATH: '/usr/bin:/bin' }, inject: { how: 'stdin' }, timeout_s: 20 };
 		const why = await this.vault.run(vname, check, use).then((r) => (r.exit === 0 ? null : 'the vault\'s copy did not match the file'), (e) => useError(e));
+		if (why && had) return { moved: false, msg: `${why}; ${vname} was already in the vault before this move, so it was left there`, host: await this.pub(h) };
 		if (why) { await this.vault.del(vname).catch((e) => console.error(`[remote] ${h.name}: could not take ${vname} back out (${e.message})`)); return { moved: false, msg: why, host: await this.pub(h) }; }
 		if (l.two && !h.user && l.who) { h.user = l.who.user; h.domain = h.protocol === 'rdp' ? l.who.domain : ''; } // line 1 named the user
 		h.vault = vname;

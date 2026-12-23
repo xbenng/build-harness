@@ -13,15 +13,25 @@
 // No marker, a stale one (older than FRESH_MS), max 0, or nothing working: nothing happens, so a quiet deploy is exactly as before,
 // and a restart that is not a deploy (Restart now with no deploy waiting, a hand-run systemctl restart, a host shutdown) wakes no one.
 //
+// The self-heal watchdog (deploy/watchdog/build-selfheal.sh, DOPS-3 2026-12-23) writes the same marker with by "selfheal" before it
+// restarts a build that stopped answering. A hung server cannot run its SIGTERM handler, so it would never see it: the server keeps
+// DATA/working-chats.json (keepWorkingSnapshot: the chats working now, rewritten when that list changes, removed when it is empty and
+// at a clean stop), and the next server reads both at boot (recordAtBoot) and gives those chats the same after-restart wake. A marker
+// the old server already recorded (recordedAt) is left alone, so nothing is woken twice; a deploy restart whose old server hung is
+// covered the same way.
+//
 // Working = a running or starting turn, a question or approval waiting inside one, background tasks (killed with the process), or
 // messages of Ben's queued to go after a turn or for a free slot. Not: idle chats, chats with only "After the update restart" chips or
 // build's own queued messages (a wake-up behind the turn: those go out by themselves after the boot), asleep chats, /btw side chats
 // (store meta sideOf: a quick hidden answer, not work to resume), meeting hosts (they have no view), and chats that already have an
 // after-restart wake (the deploying chat's own).
 import path from 'node:path';
+import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { readJson, writeJsonAtomic } from './store.mjs';
 
 export const MARKER = 'restart-wakes.json';
+export const SNAPSHOT = 'working-chats.json';
+export const SNAPSHOT_MS = 15_000; // how often the working list is compared (and rewritten only when it changed)
 export const FRESH_MS = 10 * 60_000; // deploy.sh writes it seconds before the restart; anything older is left over from a failed run
 export const HARD_MAX = 50, DEFAULT_MAX = 10;
 export const DEADLINE_S = 6 * 3600; // a backstop only: an after-restart hook fires at the next boot whatever its deadline
@@ -47,9 +57,11 @@ export function interruptedChats(mgr, { exclude = () => false } = {}) {
 	return out.sort((a, b) => b.last - a.last);
 }
 
-export function message({ why, commit }) {
+export function message({ why, commit, by, cause }) {
 	const doing = why.join(', ');
-	return `Your turn was cut short: build restarted to install a deploy${commit ? ` (commit ${commit.slice(0, 9)})` : ''} while this chat was ${doing}. `
+	const what = by === 'selfheal' ? `build stopped answering${cause ? ` (${cause})` : ''} and its self-heal watchdog restarted it`
+		: `build restarted to install a deploy${commit ? ` (commit ${commit.slice(0, 9)})` : ''}`;
+	return `Your turn was cut short: ${what} while this chat was ${doing}. `
 		+ 'Pick up where you left off: look at your last steps above, redo anything the restart killed (running commands, background tasks and subagents all stopped; '
 		+ 'a question card or approval you were waiting on was lost, so ask again if you still need it), and finish the task. '
 		+ 'If it was already done, say so in one line. The line above says which commit is live now.';
@@ -60,22 +72,84 @@ export async function recordInterrupted({ chat, wakes, dataDir, now = Date.now, 
 	const file = path.join(dataDir, MARKER);
 	const m = readJson(file, null);
 	if (!m || typeof m !== 'object' || m.recordedAt) return null;
-	const at = Number(m.at);
-	if (!Number.isFinite(at) || now() - at > FRESH_MS || at - now() > 60_000) return null;
-	const max = Math.max(0, Math.min(HARD_MAX, Number.isFinite(Number(m.max)) ? Math.floor(Number(m.max)) : DEFAULT_MAX));
-	const commit = typeof m.commit === 'string' && /^[0-9a-f]{7,64}$/i.test(m.commit) ? m.commit.toLowerCase() : null;
+	if (!fresh(m, now)) return null;
+	const max = capOf(m);
 	const hooked = (id) => wakes.waiting(id).some((w) => w.when?.after_restart);
 	const all = max ? interruptedChats(chat, { exclude: hooked }) : [];
+	const out = await wakeAll({ wakes, m, all, max, now });
+	try { writeJsonAtomic(file, out); } catch (e) { console.error('[restart wakes] cannot write', file, e.message); }
+	report(out, log, 'the restart cuts short wake after it');
+	return out;
+}
+
+const capOf = (m) => Math.max(0, Math.min(HARD_MAX, Number.isFinite(Number(m.max)) ? Math.floor(Number(m.max)) : DEFAULT_MAX));
+const fresh = (m, now) => { const at = Number(m.at); return Number.isFinite(at) && now() - at <= FRESH_MS && at - now() <= 60_000; };
+function report(out, log, said) {
+	const { chats: done = [], failed = [], skipped = [], max } = out;
+	if (done.length || failed.length || skipped.length) log(`[restart wakes] ${done.length} chat(s) ${said}${skipped.length ? `, ${skipped.length} over the cap of ${max} do not` : ''}${failed.length ? `, ${failed.length} failed` : ''}: ${done.map((c) => c.title || c.id.slice(0, 8)).join(', ')}`);
+}
+// one after-restart wake per chat, up to max; boot: the wake belongs to the server before this one, so this server's start() fires it
+async function wakeAll({ wakes, m, all, max, now, boot }) {
+	const commit = typeof m.commit === 'string' && /^[0-9a-f]{7,64}$/i.test(m.commit) ? m.commit.toLowerCase() : null;
+	const by = m.by === 'selfheal' ? 'selfheal' : 'deploy', cause = typeof m.why === 'string' ? m.why.replace(/[^\w .,:()-]/g, '').slice(0, 200) : '';
 	const done = [], failed = [];
 	for (const c of all.slice(0, max)) {
 		try {
-			const r = await wakes.create(c.id, { message: message({ why: c.why, commit }), after_restart: true, ...(commit ? { commit } : {}), deadline_s: DEADLINE_S }, { by: 'restart' });
+			const r = await wakes.create(c.id, { message: message({ why: c.why, commit, by, cause }), after_restart: true, ...(commit ? { commit } : {}), deadline_s: DEADLINE_S }, { by: 'restart', ...(boot ? { boot } : {}) });
 			done.push({ id: c.id, title: c.title, why: c.why, wake: r.id });
 		} catch (e) { failed.push({ id: c.id, title: c.title, error: String(e?.message || e).slice(0, 200) }); }
 	}
 	const skipped = all.slice(max).map((c) => ({ id: c.id, title: c.title }));
-	const out = { ...m, recordedAt: now(), max, chats: done, ...(failed.length ? { failed } : {}), ...(skipped.length ? { skipped } : {}) };
-	try { writeJsonAtomic(file, out); } catch (e) { console.error('[restart wakes] cannot write', file, e.message); }
-	if (done.length || failed.length || skipped.length) log(`[restart wakes] ${done.length} chat(s) the restart cuts short wake after it${skipped.length ? `, ${skipped.length} over the cap of ${max} do not` : ''}${failed.length ? `, ${failed.length} failed` : ''}: ${done.map((c) => c.title || c.id.slice(0, 8)).join(', ')}`);
+	return { ...m, recordedAt: now(), max, chats: done, ...(failed.length ? { failed } : {}), ...(skipped.length ? { skipped } : {}) };
+}
+
+async function readJsonFile(file) {
+	try { return JSON.parse(await readFile(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.error('[restart wakes] cannot read', file, e.message); return null; }
+}
+async function writeJsonFile(file, data) { const tmp = `${file}.tmp`; await writeFile(tmp, `${JSON.stringify(data)}\n`); await rename(tmp, file); }
+
+// At boot, before Wakes.start(): a fresh marker the old server never recorded (it was hung, or killed before its SIGTERM handler ran)
+// plus the working-chats snapshot it left = the chats that restart cut short. Returns what it did, or null.
+export async function recordAtBoot({ wakes, dataDir, now = Date.now, log = console.log }) {
+	const file = path.join(dataDir, MARKER);
+	const m = await readJsonFile(file);
+	if (!m || typeof m !== 'object' || m.recordedAt || !fresh(m, now)) return null;
+	const snap = await readJsonFile(path.join(dataDir, SNAPSHOT));
+	const max = capOf(m);
+	const hooked = (id) => wakes.waiting(id).some((w) => w.when?.after_restart);
+	const all = max && Array.isArray(snap?.chats) ? snap.chats.filter((c) => c && typeof c.id === 'string' && /^[\w-]{8,64}$/.test(c.id) && !hooked(c.id))
+		.map((c) => ({ id: c.id, title: typeof c.title === 'string' ? c.title.slice(0, 200) : null, why: Array.isArray(c.why) && c.why.length ? c.why.filter((w) => typeof w === 'string').slice(0, 4).map((w) => w.slice(0, 80)) : ['running a turn'] })) : [];
+	const out = { ...(await wakeAll({ wakes, m, all, max, now, boot: 'before' })), atBoot: true };
+	try { await writeJsonFile(file, out); } catch (e) { console.error('[restart wakes] cannot write', file, e.message); }
+	report(out, log, `the ${m.by === 'selfheal' ? 'self-heal' : 'deploy'} restart cut short (the old server did not record them) wake now`);
 	return out;
+}
+
+// Keeps DATA/working-chats.json true to within everyMs: written only when the list changes, removed when nothing is working.
+// clear() at a clean stop (after recordInterrupted): only a server that stopped without its handler leaves one behind.
+export function keepWorkingSnapshot({ chat, dataDir, everyMs = SNAPSHOT_MS, now = Date.now }) {
+	const file = path.join(dataDir, SNAPSHOT);
+	let last = null, inflight = null, stopped = false;
+	const run = async () => {
+		try {
+			const chats = interruptedChats(chat).map(({ id, title, why }) => ({ id, title, why }));
+			const key = JSON.stringify(chats);
+			if (key === last || stopped) return;
+			if (chats.length) await writeJsonFile(file, { at: now(), pid: process.pid, chats });
+			else await rm(file, { force: true });
+			last = key;
+		} catch (e) { console.error('[restart wakes] snapshot:', e.message); }
+	};
+	const tick = () => (stopped ? Promise.resolve() : (inflight ||= run().finally(() => { inflight = null; })));
+	const timer = setInterval(tick, everyMs); timer.unref?.();
+	tick();
+	return { tick, async clear() { stopped = true; clearInterval(timer); await inflight; await rm(file, { force: true }).catch(() => {}); } };
+}
+
+// server.mjs wiring: the boot read first (so the old snapshot is read before it is replaced), then the snapshot keeper.
+// ready: resolves when the boot read is done (Wakes.start() waits for it); clear(): at a clean stop, never throws.
+export function startRestartWakes({ chat, wakes, dataDir }) {
+	const ready = recordAtBoot({ wakes, dataDir }).catch((e) => console.error('[restart wakes] boot', e.message));
+	const keeper = ready.then(() => keepWorkingSnapshot({ chat, dataDir }));
+	return { ready, async clear() { try { await (await keeper).clear(); } catch {} } };
 }

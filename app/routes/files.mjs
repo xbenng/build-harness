@@ -45,15 +45,17 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 	};
 	const machinePath = (raw) => machineRef(FV.splitLine(raw).p) || machineRef(raw);
 	const ownFile = (raw) => /^local:(?=[/~])/.test(raw); // "local:<path>": a file on this server, as a chat on a machine was told of it (lib/file-carry.mjs)
-	// the absolute path of what chat v calls `p`, on v's own computer, or null (lib/file-carry.mjs writes it out for another chat)
+	// the absolute path of what chat v calls `p`, on v's own computer, or null (lib/file-carry.mjs writes it out for another chat).
+	// Only a file that is where the chat wrote it (its folder, or absolute): never the viewer's guess, which another chat would read as
+	// fact (2026-12-23: a name missing from the sender's folder became another project's or another worktree's file).
 	chat.fileRef = async (p, v) => {
-		if (!v.machine || v.machine === 'local') { const f = await resolveLocal(p, v, v.id).catch(() => null); return f && FV.rootOf(f.real, FILE_ROOTS) && !HIDDEN(f.real, FILE_RULES) ? f.lex : null; }
+		if (!v.machine || v.machine === 'local') { const f = await resolveLocal(p, v, v.id, { exact: true }).catch(() => null); return f && !f.guessed && FV.rootOf(f.real, FILE_ROOTS) && !HIDDEN(f.real, FILE_RULES) ? f.lex : null; }
 		const m = chat.machineOf(v); if (!m.online) return null;
-		return (await m.fileInfo(p, { len: 0, cwd: v.cwd }).catch(() => null) || await onMachine(m, v, p, 0))?.lex || null;
+		return (await m.fileInfo(p, { len: 0, cwd: v.cwd }).catch(() => null))?.lex || null;
 	};
 	// A local reference -> { lex, real, line, end, guessed } or an HttpError (400, 403, 404). Shared by the viewer and by
-	// the files pane's "can this be opened" check (fileStates), so the two never disagree.
-	async function resolveLocal(raw, v, sid) {
+	// the files pane's "can this be opened" check (fileStates), so the two never disagree. exact: no guessing (chat.fileRef).
+	async function resolveLocal(raw, v, sid, { exact = false } = {}) {
 		const ctx = { home: HOME, cwd: v?.cwd || null };
 		let cands = [{ p: raw, line: 0, end: 0 }];
 		const sp = FV.splitLine(raw); if (sp.line) cands.push(sp);
@@ -66,7 +68,7 @@ export function filesRoutes({ chat, DATA, HOME, PROJECTS, DEFAULT_ACCOUNT, UUID,
 			try { found = { ...c, lex, real: await fs.realpath(lex) }; break; } catch (e) { lastErr = e; lastLex = lex; }
 		}
 		// a relative reference that is not under the session's folder: look where the chat has been working (lib/fileguess.mjs)
-		if (!found && v) {
+		if (!found && v && !exact) {
 			const tr = chat.pathFor(v.id || sid, v.cwd, v.account);
 			look: for (const c of cands) {
 				if (path.isAbsolute(c.p) || c.p[0] === '~') continue;

@@ -9,7 +9,7 @@ namespace BuildApp;
 /// Start-up (the Mac's App.swift): one running Build per Windows user. A second start (the Start menu again, a buildapp:// link, the
 /// browser handing back a sign-in through buildvoice://) passes its arguments to the running one over a named pipe and ends.
 /// Arguments: a buildapp:// or buildvoice:// link, --background (start with Windows: tray only), --updated, --uninstall, --quit,
-/// --wait-pid <pid> (start once that process has ended), --dump <pid> <file> (Watchdog.cs).
+/// --wait-pid <pid> <start ticks> (start once that process has ended; Core/WaitPid.cs), --dump <pid> <file> (Watchdog.cs).
 static class Program
 {
 	// per user and per Windows session (the mutex is session-local; the pipe name is machine-wide, so it carries the session too)
@@ -23,18 +23,22 @@ static class Program
 		if (args.Contains("--dump")) { Environment.ExitCode = Watchdog.WriteDump(args); return; } // the hang watchdog's helper (Watchdog.cs)
 		if (args.Contains("--uninstall")) { ApplicationConfiguration.Initialize(); Install.Remove(); return; }
 		// a restart (an update, the web engine going away): the old process must be gone before we look for a running Build
-		var wait = Array.IndexOf(args, "--wait-pid");
-		if (wait >= 0 && wait + 1 < args.Length && int.TryParse(args[wait + 1], out var pid))
+		if (Core.WaitPid.Parse(args) is { } w)
 		{
 			try
 			{
-				using var old = System.Diagnostics.Process.GetProcessById(pid);
-				// a process the hang watchdog killed can linger in a driver call (and keep the single-instance mutex): give it a minute,
-				// then end it again, or this start would find "Build already running" and quietly leave nothing running
-				if (!old.WaitForExit(60_000)) { try { old.Kill(); } catch { } old.WaitForExit(10_000); }
+				using var old = System.Diagnostics.Process.GetProcessById(w.Pid);
+				// only that same process (Core/WaitPid.cs): the id may already belong to another program of the user's
+				var same = Core.WaitPid.Same(w.Start, old.StartTime);
+				if (same || w.Start == null)
+				{
+					// a process the hang watchdog killed can linger in a driver call (and keep the single-instance mutex): give it a minute,
+					// then end it again, or this start would find "Build already running" and quietly leave nothing running
+					if (!old.WaitForExit(60_000) && same) { try { old.Kill(); } catch { } old.WaitForExit(10_000); }
+				}
 			}
 			catch { }
-			args = args.Where((_, i) => i != wait && i != wait + 1).ToArray();
+			args = w.Others;
 		}
 		// the toolkit starts the exe with -ToastActivated when a toast is clicked while no Build runs: that is an ordinary start
 		single = new Mutex(true, Id, out var first);
@@ -215,8 +219,14 @@ sealed class AppMain : ApplicationContext
 	/// Start `exe` again once this process has ended (it waits for our PID before it looks for a running Build).
 	public static Action Restart(string exe, string args)
 	{
-		var pid = Environment.ProcessId;
-		return () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, $"{args} --wait-pid {pid}") { UseShellExecute = false });
+		var wait = WaitArg;
+		return () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, $"{args} {wait}") { UseShellExecute = false });
+	}
+
+	/// --wait-pid with this process's id and start time, for the copy that takes over (Core/WaitPid.cs).
+	public static string WaitArg
+	{
+		get { using var me = System.Diagnostics.Process.GetCurrentProcess(); return Core.WaitPid.Arg(Environment.ProcessId, me.StartTime); }
 	}
 
 	public void Quit(Action? restart = null)

@@ -15,12 +15,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const D = mkdtempSync((process.env.TMPDIR || '/tmp') + '/build-test-feed-'); for (const d of ['data', 'scratch', 'claude', 'jobs', 'jstate']) mkdirSync(`${D}/${d}`);
 const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const env = { ...process.env }; for (const k of ['HOST', 'TRUSTED_PROXY', 'ALLOW_IPS', 'ORIGINS', 'PUSH_SUBJECT', 'BUILD_PROGRESS', 'BUILD_CTL_SOCKET', 'BUILD_LIVE', 'PORT']) delete env[k];
+// and the live unit's job settings a chat shell inherits (JOBS_BACKEND=builtin would ignore this test's CJOB_* folders: no jobs line)
+for (const k of Object.keys(env)) if (/^(JOBS_|CJOB_)/.test(k) || k === 'NAS_PROBE') delete env[k];
 const srv = spawn('node', ['--import', path.join(here, 'lib/feed-spy.mjs'), path.join(here, '../server.mjs')], { env: { ...env, PORT: String(port), HOST: '127.0.0.1', ACCOUNTS: `personal:${D}/claude`, DATA_DIR: `${D}/data`, SCRATCH_DIR: `${D}/scratch`, PROJECTS_DIR: `${D}/scratch`, RESTRICT_CWD: D, BUILD_CTL_SOCKET: `${D}/ctl.sock`, CJOB_JOBS: `${D}/jobs`, CJOB_STATE: `${D}/jstate`, JOBS_DRYRUN: '1', TERM_SOCKET: `build-fw-${port}`, TOOLS_WRITE: '1', VOICE_NOTIFY: '0', BOARD_NOTIFY: '0', BOARD_TRIAGE: 'rules', SHARE_NOTIFY: '0', SEARCH_WARM: '0', BUILD_TEST_INSTANCE: D }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 const group = (sig) => { try { process.kill(-srv.pid, sig); } catch {} };
 process.on('exit', () => group('SIGKILL'));
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { group('SIGKILL'); process.exit(130); });
 let log = ''; srv.stdout.on('data', (c) => (log += c)); srv.stderr.on('data', (c) => (log += c));
 await new Promise((r) => { const t = setTimeout(r, 20000); const f = () => { if (/control socket/.test(log) && /build on /.test(log)) { clearTimeout(t); r(); } }; srv.stdout.on('data', f); srv.stderr.on('data', f); });
+// every boot pings the feed once (resumeAfterRestart releases the restart hold: lib/restart-hold.mjs); wait until that debounced
+// "changed" has gone out, or the first subscriber may get it as a third line (bounded: a boot without that ping just goes on)
+await new Promise((r) => { const t = setTimeout(r, 5000); const f = () => { if (log.includes('[feed-spy] sent changed')) { clearTimeout(t); r(); } }; srv.stdout.on('data', f); srv.stderr.on('data', f); f(); });
 
 const call = (method, p, body) => new Promise((resolve, reject) => {
 	const payload = body === undefined ? null : JSON.stringify(body);

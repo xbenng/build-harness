@@ -52,7 +52,8 @@ test('a changed smoke check runs itself; a * entry matches every check with that
 	assert.deepEqual(S('app/test/cards-stub.mjs').smoke, ['cards-stub']);
 	const sess = S('app/public/js/session.js').smoke;
 	assert.ok(CHECK_NAMES.filter((n) => n.startsWith('session-')).every((n) => sess.includes(n)) && sess.some((n) => n.startsWith('session-')));
-	assert.deepEqual(S('app/public/js/win-chrome.js').smoke, []);
+	assert.deepEqual(S('app/public/desktop/desk.js').smoke, []);
+	assert.ok(S('app/public/js/win-chrome.js').smoke.includes('e2e-frame-open')); // the apps' frame windows (js/frame-open.js, 2026-12-23)
 	const vp = S('app/public/voice/index.html'); assert.ok(vp.smoke.includes('e2e-speech-vol')); assert.deepEqual(vp.perf, []); // the voice page: the one check that loads it (2026-12-19)
 	assert.equal(S('app/public/js/transcript.js').smoke.includes('e2e-glide'), true);
 });

@@ -327,3 +327,46 @@ test('claude jobs\' account errors are checked again on every reload (ACCOUNTS c
 		t.j.accounts = ['personal']; await t.j.load(); assert.match(t.j.jobs.get('cl').error, /build profile/);
 	} finally { t.done(); }
 });
+
+// ---- a cold boot with the NAS down (2026-12-23): watch() is synchronous and waits out the autofs mount timeout ----
+const enodev = () => Object.assign(new Error("ENODEV: no such device, watch"), { code: 'ENODEV' });
+test('a read abandoned on a stalled share that then fails installs no watchers (it used to try every job folder, 10 s each)', async () => {
+	const t = setup({ a: mk('a'), b: mk('b'), c: mk('c') });
+	try {
+		await t.j.loaded;
+		let calls = 0; const watch = () => { calls++; throw enodev(); };
+		const readdir = () => new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('ENODEV'), { code: 'ENODEV' })), 60));
+		const j = new BuiltinJobs({ dir: t.dir, state: t.state, home: t.home, autostart: false, push: () => {}, readTimeoutMs: 20, reader: { readdir, watch } });
+		await j.loaded; j.watch(); // as autostart does once loaded: the read was abandoned, so nothing is watched yet
+		await sleep(300); // the abandoned read (60 ms) has now failed with ENODEV
+		assert.equal(calls, 0, 'the late failure marks the folder unreadable: no watch() on the share');
+		assert.equal(j.dirError, 'ENODEV'); assert.deepEqual(await j.names(), ['a', 'b', 'c'], 'the cache still stands in');
+		j.stopTimers();
+	} finally { t.done(); }
+});
+
+test('the first failed watch() ends the round, and the folders are tried again after the retry wait', async () => {
+	let clock = 1_000_000;
+	const t = setup({ a: mk('a'), b: mk('b'), c: mk('c') }, { now: () => clock });
+	try {
+		await t.j.loaded;
+		let calls = 0, fail = true; const fake = { on() {}, close() {} };
+		t.j.rd.watch = () => { calls++; if (fail) throw enodev(); return fake; };
+		t.j.watch(); assert.equal(calls, 1, 'one blocking call, not one per job folder');
+		t.j.syncWatchers(); assert.equal(calls, 1, 'not again inside the retry wait');
+		fail = false; clock += 61_000; t.j.syncWatchers();
+		assert.equal(calls, 5, 'after the wait: the jobs folder and the 3 job folders (1 failed call before)');
+		assert.equal(t.j.jw.size, 4);
+		t.j.stopTimers();
+	} finally { t.done(); }
+});
+
+test('one job folder\'s own watch error (EACCES) is logged and the others are still watched', async () => {
+	const t = setup({ a: mk('a'), b: mk('b'), c: mk('c') });
+	try {
+		await t.j.loaded; let calls = 0; const fake = { on() {}, close() {} };
+		t.j.rd.watch = (p) => { calls++; if (p.endsWith('/b')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); return fake; };
+		t.j.watch(); assert.equal(calls, 4); assert.equal(t.j.jw.size, 3); assert.ok(!t.j.watchRetryAt, 'no retry wait for a per-folder error');
+		t.j.stopTimers();
+	} finally { t.done(); }
+});

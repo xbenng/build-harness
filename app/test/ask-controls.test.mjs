@@ -142,7 +142,7 @@ test('cancel_secret withdraws the newest open form (or all), ends a request_secr
 		assert.equal(none.isError, true); assert.match(textOf(none), /No open secret form/);
 		// a call that waits (wait_s) returns as soon as the form is withdrawn
 		const waiting = requestSecret(live, { path: path.join(root, 'k', 'a'), label: 'Key A', wait_s: 60 }, { _meta: { 'claudecode/toolUseId': 'toolu_sa' } });
-		await new Promise((r) => setTimeout(r, 5));
+		for (const until = Date.now() + 10_000; mgr.openSecrets('s1') < 1 && Date.now() < until;) await new Promise((r) => setTimeout(r, 2)); // A is posted first (a fixed 5 ms flaked on a busy runner)
 		const posted = await requestSecret(live, { path: path.join(root, 'k', 'b'), label: 'Key B' }, { _meta: { 'claudecode/toolUseId': 'toolu_sb' } });
 		assert.match(textOf(posted), /cancel_secret/, 'the posted note says how to withdraw it');
 		assert.equal(mgr.openSecrets('s1'), 2);

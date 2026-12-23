@@ -30,11 +30,16 @@ const push = (v) => v.emit({ t: 'status', status: v.status() }, { store: false }
 export function pollRemote(mgr, v, now = Date.now(), everyMs = 1000) {
 	if (v.progAsking || v.progOld || now - (v.progAt || 0) < everyMs) { if (expireBars(v, now)) push(v); return null; }
 	if (!v.live) { if (expireBars(v, now)) push(v); return null; }
+	const m = mgr.machineOf(v);
+	if (typeof m?.call !== 'function') { if (expireBars(v, now)) push(v); return null; } // removed while its chat is awake (lib/machine.mjs MissingMachine)
 	v.progAt = now; v.progAsking = true;
-	return Promise.resolve(mgr.machineOf(v).call('progress.read', { session: v.id, off: v.progOff || 0 }, { timeoutMs: 5000 })).then((r) => {
+	let asked; try { asked = Promise.resolve(m.call('progress.read', { session: v.id, off: v.progOff || 0 }, { timeoutMs: 5000 })); } catch (e) { asked = Promise.reject(e); }
+	return asked.then((r) => {
 		let changed = false;
-		if (r.size < (v.progOff || 0)) v.progOff = 0; // a new process started the file over: read it from the start next time
-		else if (r.data) { changed = applyProgress(v, Buffer.from(r.data, 'base64').toString('utf8'), Date.now()); v.progOff = r.size; }
+		const size = Number.isSafeInteger(r?.size) && r.size >= 0 ? r.size : null; // the machine's answer, checked
+		if (size == null) return;
+		if (size < (v.progOff || 0)) v.progOff = 0; // a new process started the file over: read it from the start next time
+		else if (typeof r.data === 'string' && r.data) { changed = applyProgress(v, Buffer.from(r.data, 'base64').toString('utf8'), Date.now()); v.progOff = size; }
 		if (expireBars(v, Date.now()) || changed) push(v);
 	}, (e) => { if (e?.code === 'ENOMETHOD') v.progOld = true; }).finally(() => { v.progAsking = false; });
 }

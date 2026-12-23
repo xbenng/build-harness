@@ -93,9 +93,10 @@
 		return el;
 	}
 	// the source chip: a web page in a new tab, a file or minutes through the chat page's viewer (the page checks the path)
+	const nativeOpen = (url, name, features) => { try { if (parent !== window && /^(mac|windows)$/.test(parent.buildNative?.platform || '')) { parent.postMessage({ t: 'frame-open', url: String(url), name, features }, location.origin); return true; } } catch {} return window.open(url, name, features); }; // in the Mac/Windows apps a frame may not open windows itself: build's page opens them (js/frame-open.js)
 	function openSource(c) {
 		const s = c.source;
-		if (s.kind === 'web') { try { const u = new URL(s.ref); if (/^https?:$/.test(u.protocol)) window.open(u.href, '_blank', 'noopener,noreferrer'); } catch {} return; }
+		if (s.kind === 'web') { try { const u = new URL(s.ref); if (/^https?:$/.test(u.protocol)) nativeOpen(u.href, '_blank', 'noopener,noreferrer'); } catch {} return; }
 		try { parent.postMessage({ t: 'meeting-open-source', card: c.id }, location.origin); } catch {}
 	}
 	function dropCard(id) { cards.delete(Number(id)); held.delete(Number(id)); document.querySelectorAll(`.card[data-id="${id}"]`).forEach((x) => x.remove()); paintCards(); }

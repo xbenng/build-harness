@@ -14,7 +14,9 @@ const JB = { on: false, data: { jobs: [], week: {} }, filter: lsGet('jobs-filter
 const JB_FILTERS = [['all', 'All'], ['bad', 'Failing'], ['claude', 'Claude'], ['off', 'Paused']];
 const jbSoon = () => { clearTimeout(JB.timer); JB.timer = setTimeout(loadJobs, 200); };
 async function loadJobs() {
-	try { JB.data = await api('GET', '/api/jobs'); } catch { return; }
+	let d; try { d = await api('GET', '/api/jobs'); } catch { return; }
+	if (!Array.isArray(d?.jobs)) return; // an answer with no list (a test stub without /api/jobs; app.js asks 1.5 s after boot): keep what is shown
+	JB.data = d;
 	const bad = JB.data.jobs.filter((j) => j.status === 'failed' || j.status === 'unsynced').length, n = $('jobs-n'); n.hidden = !bad; n.textContent = bad || '';
 	if (JB.on) paintJobs();
 	if (JB.open && !$('sheet').hidden && JB.open.sheet?.isConnected && JB.open.tab === 'runs') JB.open.refresh(); // never under an edit or a followed log
@@ -190,7 +192,7 @@ function newJobSheet() {
 	const name = h('input', { class: 'field', type: 'text', placeholder: 'name, e.g. backup-photos', 'aria-label': 'Job name', autocapitalize: 'off', spellcheck: 'false' });
 	const kind = { v: 'cmd' };
 	const tpl = () => BUILTIN() ? (kind.v === 'claude'
-		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # calendar (daily, *:0/15, Sat 10:00 Europe/London) or cron; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\nmax_cost_usd = 2.0             # spend cap per run, in dollars\n# untrusted_input = true       # reads mail, texts or web pages: then list allowed_tools = ["…"]; every other tool is refused\ncwd = "~"\ntimeout = "30min"\nnotify = "failure"            # failure | always | never\nenabled = true\npersistent = true             # run once after build was down at the scheduled time\n`
+		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # calendar (daily, *:0/15, Sat 10:00 Europe/London) or cron; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\nmax_cost_usd = 2.0             # spend cap per run, in dollars\nuntrusted_input = true        # only the tools below, turn limit; false only for a job that never reads mail, texts or web pages\nallowed_tools = ["Read"]      # e.g. "Edit(//path/**)", "Bash(python3 -I /path/script.py:*)", "mcp__server__tool"\ncwd = "~"\ntimeout = "30min"\nnotify = "failure"            # failure | always | never\nenabled = true\npersistent = true             # run once after build was down at the scheduled time\n`
 		: `description = ""\ntype = "cmd"\nschedule = "daily"             # calendar (hourly, *:0/15, Mon..Fri 08:00) or cron (0 8 * * 1-5); delete = manual only\ncommand = "echo hello"\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\n`)
 		: kind.v === 'claude'
 		? `description = ""\ntype = "claude"\nschedule = "Mon..Fri 08:00"   # systemd OnCalendar; a list is allowed; delete = manual only\nprompt = """\nWhat Claude should do each run.\n"""\nmodel = "sonnet"\nmax_turns = 30\ncwd = "~"\ntimeout = "15min"\nnotify = "failure"            # failure | always | never\nenabled = true\nneeds_nas = true\n`

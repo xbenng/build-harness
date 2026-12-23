@@ -1,9 +1,10 @@
-// Table tests for apps/windows/src/Core (the same cases as apps/macos Tests/ServerAddressCheck and LinkPolicyCheck, so the apps agree),
+// Table tests for apps/windows/src/Core (ServerAddress: the same cases as apps/macos Tests/ServerAddressCheck; LinkPolicy: the case file both apps read),
 // plus the hot-key parser, the update manifest's signature check and the sign-in decryption against build's own lib/app-login.mjs.
 // Run: apps/windows/build.sh check
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using BuildApp.Core;
 
 int failed = 0, ran = 0;
@@ -60,87 +61,61 @@ foreach (var (u, want) in new[] { ("http://localhost:3009", true), ("http://192.
 	("http://[fd00::5]:3009", true), ("http://build.example.com", false), ("http://8.8.8.8", false), ("http://100.101.1.2", true) })
 	Check(ServerAddress.LocalNetwork(new Uri(u)) == want, $"local network {u} want {want}");
 
-// ---- LinkPolicy (LinkPolicyCheck's table)
+// ---- LinkPolicy: the case table both apps read (apps/shared/link-policy-cases.json, embedded by Checks.csproj; the Mac's
+// Tests/LinkPolicyCheck reads the same file). Rows marked "only": "mac" are skipped here.
+JsonObject table;
+using (var ts = typeof(LinkPolicy).Assembly.GetManifestResourceStream("link-policy-cases.json") ?? System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("link-policy-cases.json"))
+	table = (JsonObject)JsonNode.Parse(ts ?? throw new Exception("no case table embedded"))!;
+IEnumerable<JsonObject> Rows(JsonNode? n) => (n as JsonArray ?? []).OfType<JsonObject>().Where(r => (string?)r["only"] is null or "windows");
 const string app = "build.example.net";
-void Gate(string what, string url, bool main, bool tapped, bool want) =>
+foreach (var r in Rows(table["gate"]))
+{
+	string what = (string)r["what"]!, url = (string)r["url"]!; bool main = (bool)r["main"]!, tapped = (bool)r["tapped"]!, want = (bool)r["want"]!;
 	Check(LinkPolicy.IsSignInGate(new Uri(url), app, main, tapped) == want, $"gate {what}: {url} main={main} tapped={tapped} want {want}");
-Gate("Gmail link from the board", "https://mail.google.com/mail/?authuser=someone@example.com#all/1a1cbdca1d33d88a", false, true, false);
-Gate("Gmail link, same window", "https://mail.google.com/mail/u/0/#inbox", true, true, false);
-Gate("Google Doc", "https://docs.google.com/document/d/abc/edit", false, true, false);
-Gate("Drive", "https://drive.google.com/drive/my-drive", false, true, false);
-Gate("Calendar", "https://calendar.google.com/calendar/r", false, true, false);
-Gate("google.com search", "https://www.google.com/search?q=x", false, true, false);
-Gate("Google account page, tapped", "https://accounts.google.com/SignOutOptions", true, true, false);
-Gate("Google account page, new tab", "https://accounts.google.com/", false, true, false);
-Gate("an artifacts page", "https://artifacts.example.net/calcutta/", false, true, false);
-Gate("portal opened in a new tab", "https://artifacts.example.net/auth/", false, true, false);
-Gate("another site's /auth", "https://example.com/auth/login", true, true, false);
-Gate("GitHub OAuth redirect", "https://github.com/login/oauth/authorize?client_id=x", true, false, false);
-Gate("look-alike host", "https://evilexample.net/auth/", true, false, false);
-Gate("look-alike Google", "https://accounts.google.com.evil.example/", true, false, false);
-Gate("/authority is not /auth", "https://artifacts.example.net/authority", true, false, false);
-Gate("portal redirect", "https://artifacts.example.net/auth/?redirect_url=https%3A%2F%2Fbuild.example.net%2F", true, false, true);
-Gate("portal login step", "https://artifacts.example.net/auth/login", true, false, true);
-Gate("portal Google callback", "https://artifacts.example.net/auth/oauth2/google/authorization-code-callback", true, false, true);
-Gate("portal /oauth2", "https://artifacts.example.net/oauth2/google", true, false, true);
-Gate("bare /auth", "https://artifacts.example.net/auth", true, false, true);
-Gate("Google sign-in after a redirect", "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", true, false, true);
-Gate("portal link tapped in the page", "https://artifacts.example.net/auth/", true, true, true);
-foreach (var (h, want) in new[] { ("build.example.net", "example.net"), ("example.net", "example.net"), ("localhost", "localhost"), ("192.168.1.142", "192.168.1.142"), ("a.b.example.net", "b.example.net") })
+}
+foreach (var p in (JsonArray)table["site"]!)
+{
+	string h = (string)p![0]!, want = (string)p[1]!;
 	Check(LinkPolicy.Site(h) == want, $"site({h}) = {LinkPolicy.Site(h)}, want {want}");
+}
 Check(LinkPolicy.Site(null) == null, "site(null)");
 
-// ---- LinkPolicy.OpensOutside (LinkPolicyCheck's opensOutside table)
+// ---- LinkPolicy.OpensOutside: the table's frame names as WebView2 reports them (only the frame's address)
 var server = new Uri("https://build.example.net");
 var ui = new Uri("https://app.build.example");
 var page = new Uri("https://build.example.net/#/s/abc");               // build's own page
 var preview = new Uri("https://build.example.net/api/file?path=/tmp/x.html&render=1"); // the HTML preview frame (an iframe)
-var blank = new Uri("about:blank");                                     // a pop-up the preview opened
-var otherSite = new Uri("https://evil.example/");
-void Out(string what, string url, Uri? frame, bool main, bool gesture, bool want, Uri? srv = null, bool noServer = false) =>
-	Check(LinkPolicy.OpensOutside(new Uri(url), frame, main, gesture, noServer ? null : srv ?? server, ui) == want, $"outside {what}: {url} main={main} gesture={gesture} want {want}");
-// build's own page: links, its VS Code button and pop-outs (after an await: no gesture)
-Out("chat link", "https://example.com/a", page, true, true, true);
-Out("link opened after an await", "https://example.com/a", page, true, false, true);
-Out("mailto", "mailto:someone@example.com", page, true, true, true);
-Out("VS Code after a fetch", "vscode://vscode-remote/tunnel+vm/home/x.txt:1", page, true, false, true);
-Out("buildapp", "buildapp://s/abc", page, true, true, true);
-Out("http", "http://192.168.1.5:8080/", page, true, true, true);
-Out("scheme in capitals", "HTTPS://example.com/", page, true, true, true);
-Out("tel link in a chat", "tel:+15555550100", page, true, true, true);
-Out("sms link in a chat", "sms:+15555550100", page, true, true, true);
-Out("preview tel clicked", "tel:+15555550100", preview, false, true, false);
-// the preview or a public view link shown as a window's top document: its address is the server's, but it is never build's page
-Out("preview as a top window, vscode", "vscode://vscode.git/clone?url=x", preview, true, false, false);
-Out("preview as a top window, mailto clicked", "mailto:a@example.com", preview, true, true, false);
-Out("preview as a top window, web clicked", "https://example.com/", preview, true, true, true);
-Out("preview as a top window, web not clicked", "https://example.com/", preview, true, false, false);
-Out("public view link as a top window, buildapp", "buildapp://s/x", new Uri("https://build.example.net/s/tok123"), true, false, false);
+var frames = new Dictionary<string, Uri?>
+{
+	["page"] = page, ["preview"] = preview, ["previewTop"] = preview, ["publicTop"] = new Uri("https://build.example.net/s/tok123"),
+	["popup"] = new Uri("about:blank"), ["other"] = new Uri("https://evil.example/"), ["desktopFrame"] = new Uri("https://build.example.net/desktop/?embed=1"),
+	["appUi"] = new Uri("https://app.build.example/settings.html"), ["none"] = null,
+};
+void Out(string what, string url, string from, bool main, bool gesture, bool want, bool noServer = false)
+{
+	if (!frames.TryGetValue(from, out var frame)) { Check(false, $"outside {what}: no frame named {from}"); return; }
+	Check(LinkPolicy.OpensOutside(new Uri(url), frame, main, gesture, noServer ? null : server, ui) == want, $"outside {what}: {url} from {from} main={main} gesture={gesture} want {want}");
+}
+foreach (var r in Rows(table["outside"]))
+	Out((string)r["what"]!, (string)r["url"]!, (string)r["from"]!, (bool)r["main"]!, (bool)r["gesture"]!, (bool)r["want"]!, noServer: r["server"] is JsonValue v && !(bool)v);
+foreach (var r in Rows(table["refused"]))
+{
+	Out("refused scheme", (string)r["url"]!, "page", true, true, false);
+	Out("refused scheme from the preview", (string)r["url"]!, "preview", false, true, false);
+}
 Check(LinkPolicy.IsApp(page, true, server, ui) && !LinkPolicy.IsApp(preview, true, server, ui) && !LinkPolicy.IsApp(page, false, server, ui)
 	&& !LinkPolicy.IsApp(new Uri("https://BUILD.example.net/API/file?x"), true, server) && LinkPolicy.IsApp(new Uri("https://build.example.net/?win=1#/s/x"), true, server)
-	&& !LinkPolicy.IsApp(null, true, server) && !LinkPolicy.IsApp(page, true), "IsApp: build's page yes; /api/, a subframe, nothing, no server no");
-Out("the app's own screens", "https://example.com/help", new Uri("https://app.build.example/settings.html"), true, false, true);
-// never, from anywhere
-foreach (var u in new[] { "file:///etc/passwd", "smb://host/share", "afp://host/x", "ftp://host/x", "callto:x", "ssh://host", "ms-settings:privacy",
-	"search-ms:query=x", "ms-msdt:/id x", "someapp://do?x=1", "vnc://host", "javascript:alert(1)", "data:text/html,x", "about:blank", "\\\\host\\share\\x.exe" })
+	&& !LinkPolicy.IsApp(null, true, server) && !LinkPolicy.IsApp(page, true) && !LinkPolicy.IsApp(frames["desktopFrame"], false, server, ui),
+	"IsApp: build's page yes; /api/, a subframe (the Desktop view's too), nothing, no server no");
+// HandOff: what ShellExecute is given (the escaped form, never the raw text)
+foreach (var r in Rows(table["handoff"]?["rows"]))
 {
-	Out("refused scheme", u, page, true, true, false);
-	Out("refused scheme from the preview", u, preview, false, true, false);
+	string what = (string)r["what"]!, url = (string)r["url"]!; var want = (string?)r["want"];
+	var ok = Uri.TryCreate(url, UriKind.Absolute, out var u);
+	var got = ok ? LinkPolicy.HandOff(u!, url) : null;
+	Check(got == want, $"hand-off {what}: {url} -> {got ?? "null"}, want {want ?? "null"}");
 }
-// a frame inside the page (the HTML preview): only a web link the user clicked. Its address is the server's, but it is not the top frame.
-Out("preview link clicked", "https://example.com/", preview, false, true, true);
-Out("preview window.open, no click", "https://example.com/", preview, false, false, false);
-Out("preview mailto clicked", "mailto:a@example.com", preview, false, true, false);
-Out("preview vscode clicked", "vscode://file/etc/passwd", preview, false, true, false);
-Out("preview buildapp", "buildapp://s/abc", preview, false, true, false);
-// a window the preview opened, another site, nothing known
-Out("pop-up of the preview, vscode", "vscode://x", blank, true, true, false);
-Out("pop-up of the preview, web clicked", "https://example.com/", blank, true, true, true);
-Out("another site's top frame, mailto", "mailto:a@example.com", otherSite, true, true, false);
-Out("server's origin but a subframe", "vscode://x", page, false, true, false);
-Out("no source frame", "vscode://x", null, false, false, false);
-Out("no server set", "vscode://x", page, true, true, false, noServer: true);
-Out("no server set, web clicked", "https://example.com/", page, true, true, true, noServer: true);
+Check(LinkPolicy.HandOff(new Uri("tel:1"), "tel:1\"x") == "tel:1", "hand-off: the raw text is never what is opened");
 // SameOrigin: scheme, host and port must all match (Uri fills in the default port)
 foreach (var (a, b, want) in new (string, string, bool)[] {
 	("https://build.example.net/x", "https://build.example.net", true), ("https://BUILD.example.net:443/", "https://build.example.net", true),
@@ -148,6 +123,20 @@ foreach (var (a, b, want) in new (string, string, bool)[] {
 	("http://192.168.1.142:3009/#/", "http://192.168.1.142:3009", true), ("http://192.168.1.142/", "http://192.168.1.142:3009", false),
 	("https://build.example.net.evil.example/", "https://build.example.net", false), ("about:blank", "https://build.example.net", false) })
 	Check(LinkPolicy.SameOrigin(new Uri(a), new Uri(b)) == want, $"same origin {a} {b} want {want}");
+
+// ---- WaitPid: the restart hand-over waits for, and ends, only the very process that asked (Windows reuses process ids)
+{
+	var t0 = new DateTime(2026, 12, 23, 10, 0, 0, DateTimeKind.Utc);
+	Check(WaitPid.Arg(4242, t0) == $"--wait-pid 4242 {t0.Ticks}", "wait-pid: id and start time");
+	var p1 = WaitPid.Parse(["--updated", "--wait-pid", "4242", t0.Ticks.ToString(), "--show"]);
+	Check(p1 is { Pid: 4242 } && p1.Value.Start == t0.Ticks && p1.Value.Others.SequenceEqual(["--updated", "--show"]), "wait-pid: parsed, the rest kept in order");
+	var p2 = WaitPid.Parse(["--wait-pid", "4242", "--background"]); // an older copy: the id only
+	Check(p2 is { Pid: 4242, Start: null } && p2.Value.Others.SequenceEqual(["--background"]), "wait-pid: an older copy's id alone");
+	Check(WaitPid.Parse(["--show"]) == null && WaitPid.Parse(["--wait-pid"]) == null && WaitPid.Parse(["--wait-pid", "x"]) == null, "wait-pid: none, or no id");
+	Check(WaitPid.Same(t0.Ticks, t0) && WaitPid.Same(t0.Ticks, t0.ToLocalTime()), "wait-pid: the same process (UTC or local time)");
+	Check(!WaitPid.Same(t0.Ticks, t0.AddSeconds(5)) && !WaitPid.Same(t0.Ticks, t0.AddMilliseconds(-2)), "wait-pid: another process under a reused id is never ended");
+	Check(!WaitPid.Same(null, t0), "wait-pid: no start time passed: never ended");
+}
 
 // ---- HotKeySpec
 void Key(string s, string? want) { var k = HotKeySpec.Parse(s); Check((k?.ToString()) == want, $"hot key {s} -> {k?.ToString() ?? "null"}, want {want ?? "null"}"); }

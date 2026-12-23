@@ -6,7 +6,7 @@
 // calls initTranscript. R (the open chat's render state) and stuck (the reader follows the end) are `let`s that app.js reassigns, so they
 // are read and written through `app` (accessors defined in app.js), never copied. The cards, the sign-in card, the message sheet and the
 // composer's file tag come from inits that run later, so they arrive as wrappers.
-import { iconSvg } from '/js/icons.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
+import { iconSvg } from '/js/icons.js'; import { chatNames } from '/js/marks.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
 const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
@@ -705,7 +705,7 @@ function paintPill(b) {
 	b.replaceChildren(h('span', { class: 'sw' }), h('span', { class: 'fpt' }, on ? 'Following updates' : r?.ended === 'closed' ? 'Finished' : 'Follow updates'), h('small', null, trunc(title, 50)));
 	b.title = on ? 'Updates on this work (asking you, finished, merged, deployed, failed) come into this chat. Tap to stop.' : 'Tap to get this work\'s updates in this chat.';
 }
-function paintPills() { for (const b of $log.querySelectorAll('.fpill[data-follow]')) paintPill(b); }
+function paintPills() { for (const b of $log.querySelectorAll('.fpill[data-follow]')) paintPill(b); chatNames($log, S.sessions); } // chips naming another chat follow its name (js/marks.js)
 async function followToggle(b) {
 	const id = b.dataset.follow, r = FOLLOWS.get(id), on = !(r ? r.on && !r.ended : b.dataset.on === 'true');
 	try { const x = await api('PATCH', `/api/follows/${id}`, { on }); FOLLOWS.set(id, x); b.dataset.on = String(x.on); paintPill(b); toast(on ? 'Following: its updates come into this chat.' : 'Stopped following it.'); }

@@ -9,13 +9,14 @@ import { createWallPower, wattsOf, meanWatts, powerRatePut } from '../lib/wallpo
 import { wallPowerConfig } from '../lib/config.mjs';
 
 async function fakeHA() {
-	const H = { token: 'tok-1', status: 200, state: { entity_id: 'sensor.plug_power', state: '169.7', attributes: { unit_of_measurement: 'W', friendly_name: 'Plug' }, last_updated: '2026-12-10T21:30:15Z', last_reported: '2026-12-10T21:30:15Z' }, hits: [], hang: false };
+	const H = { token: 'tok-1', status: 200, state: { entity_id: 'sensor.plug_power', state: '169.7', attributes: { unit_of_measurement: 'W', friendly_name: 'Plug' }, last_updated: '2026-12-10T21:30:15Z', last_reported: '2026-12-10T21:30:15Z' }, hits: [], hang: false, extra: {} }; // extra: more entities by id (the host sub-meter)
 	const srv = http.createServer((req, res) => {
 		H.hits.push({ url: req.url, auth: req.headers.authorization });
 		if (H.hang) return; // never answers
 		if (req.headers.authorization !== `Bearer ${H.token}`) { res.writeHead(401); return res.end('401: Unauthorized'); }
-		if (req.url !== '/api/states/sensor.plug_power') { res.writeHead(404); return res.end('{"message":"Entity not found."}'); }
-		res.writeHead(H.status, { 'content-type': 'application/json' }); res.end(JSON.stringify(H.state));
+		const id = req.url.replace('/api/states/', ''), st = id === 'sensor.plug_power' ? H.state : H.extra[id];
+		if (!st) { res.writeHead(404); return res.end('{"message":"Entity not found."}'); }
+		res.writeHead(id === 'sensor.plug_power' ? H.status : 200, { 'content-type': 'application/json' }); res.end(JSON.stringify(st));
 	});
 	await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 	return { H, url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise((r) => { srv.closeAllConnections(); srv.close(r); }) };
@@ -147,4 +148,40 @@ test('sparkline keeps the point before its window; age never goes negative', asy
 	assert.deepEqual(wp.snapshot().spark.map((p) => p[1]), [169.7, 200], 'the 40-minute-old point is the value the window starts with');
 	ha.H.state = { ...ha.H.state, last_reported: new Date(Date.parse('2026-12-10T21:30:30Z') + 40 * 60_000 + 5000).toISOString() }; // HA 5 s ahead of us
 	await wp.poll(); assert.equal(wp.snapshot().age, 0);
+});
+
+test('config: host sub-meter and covers label; the host sensor cannot be the main one', () => {
+	const base = { WALL_POWER_URL: 'https://ha.example', WALL_POWER_ENTITY: 'sensor.river_ac_output_power', WALL_POWER_TOKEN_FILE: '/t' };
+	const c = wallPowerConfig({ ...base, WALL_POWER_HOST_ENTITY: 'sensor.host_power', WALL_POWER_COVERS: 'rack and network' });
+	assert.equal(c.hostEntity, 'sensor.host_power'); assert.equal(c.covers, 'rack and network');
+	assert.equal(wallPowerConfig({ ...base, WALL_POWER_HOST_ENTITY: 'sensor.river_ac_output_power' }).hostEntity, '', 'the same sensor twice would read as a split');
+	assert.equal(wallPowerConfig({ ...base, WALL_POWER_HOST_ENTITY: 'switch.x' }).hostEntity, '');
+	assert.equal(wallPowerConfig(base).hostEntity, ''); assert.equal(wallPowerConfig(base).covers, '');
+});
+
+test('host sub-meter: read beside the main sensor, never added to it, and its failure leaves the main reading alone', async (t) => {
+	const { wp, ha } = await setup(t, { hostEntity: 'sensor.host_power', covers: 'rack and network' });
+	ha.H.extra['sensor.host_power'] = { entity_id: 'sensor.host_power', state: '120.5', attributes: { unit_of_measurement: 'W', friendly_name: 'Host plug' }, last_reported: '2026-12-10T21:30:20Z' };
+	await wp.poll(); let s = wp.snapshot();
+	assert.equal(s.w, 169.7, 'the main reading is the main sensor alone'); assert.equal(s.covers, 'rack and network');
+	assert.deepEqual({ ...s.host }, { w: 120.5, state: null, name: 'Host plug', entity: 'sensor.host_power', age: 10, stale: false, error: null });
+	assert.equal(s.spark.length, 1, 'only the main sensor is recorded');
+	delete ha.H.extra['sensor.host_power']; await wp.poll(); s = wp.snapshot();
+	assert.equal(s.error, null); assert.equal(s.w, 169.7);
+	assert.equal(s.host.w, 120.5, 'the last host value is kept'); assert.equal(s.host.error, 'entity not found');
+	ha.H.extra['sensor.host_power'] = { entity_id: 'sensor.host_power', state: 'unavailable', attributes: { unit_of_measurement: 'W' }, last_reported: '2026-12-10T21:30:25Z' };
+	await wp.poll(); s = wp.snapshot(); assert.equal(s.host.w, null); assert.equal(s.host.state, 'unavailable');
+});
+
+test('host sub-meter not configured: no host in the snapshot, one request per poll', async (t) => {
+	const { wp, ha } = await setup(t);
+	await wp.poll();
+	assert.strictEqual(wp.snapshot().host, null); assert.equal(ha.H.hits.length, 1);
+});
+
+test('host sub-meter that never answers (mistyped entity) still shows, with its error', async (t) => {
+	const { wp } = await setup(t, { hostEntity: 'sensor.typo_power' });
+	await wp.poll(); const h = wp.snapshot().host;
+	assert.equal(h.w, null); assert.equal(h.error, 'entity not found'); assert.equal(h.entity, 'sensor.typo_power');
+	assert.equal(wp.snapshot().error, null, 'the main reading is untouched');
 });

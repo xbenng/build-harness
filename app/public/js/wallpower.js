@@ -31,9 +31,16 @@ export function sparkPath(points, now, win = 30 * 60_000) {
 // what the detail panel and the hover title say, as [label, value] rows
 export function powerRows(p) {
 	const rows = [['Wall', `${fmtW(p.w)}${p.w == null && p.state ? ` (${p.state})` : ''}`]];
+	const chips = p.cpuW != null || p.gpuW != null, rest = (w) => Math.max(0, w - (p.cpuW || 0) - (p.gpuW || 0));
+	// a host sub-meter inside the main one (a plug between a UPS and this host): split the main reading, never add to it
+	const hw = p.host?.w ?? null;
+	if (p.host) rows.push(['This host', `${fmtW(hw)}${hw == null && p.host.state ? ` (${p.host.state})` : p.host.stale ? ' (stale)' : ''}`]);
 	if (p.cpuW != null) rows.push(['CPU package', `≈ ${fmtW(p.cpuW)}`]);
 	if (p.gpuW != null) rows.push(['GPU card', `≈ ${fmtW(p.gpuW)}`]);
-	if (p.w != null && (p.cpuW != null || p.gpuW != null)) rows.push(['Everything else', `≈ ${fmtW(Math.max(0, p.w - (p.cpuW || 0) - (p.gpuW || 0)))}`]);
+	if (p.host && !p.host.stale) { // a stale host value would quietly skew both splits
+		if (hw != null && chips) rows.push(['Rest of the host', `≈ ${fmtW(rest(hw))}`]);
+		if (hw != null && p.w != null) rows.push(['Everything else', `≈ ${fmtW(Math.max(0, p.w - hw))}`]);
+	} else if (p.w != null && chips) rows.push(['Everything else', `≈ ${fmtW(rest(p.w))}`]);
 	if (p.avg24 != null) {
 		const kwh = (p.avg24 * 24) / 1000, span = p.span >= 1380 ? '24 h' : p.span >= 90 ? `${Math.round(p.span / 60)} h` : `${p.span} min`;
 		rows.push([`Average (${span})`, `${fmtW(p.avg24)} · ${kwh.toFixed(1)} kWh/day`]);
@@ -50,10 +57,11 @@ export function initWallPower({ box, openSettings }) {
 	function paintDetail() {
 		const p = last; if (!p) return;
 		detail.replaceChildren(
-			h('div', { class: 'uacct' }, 'Wall power'),
+			h('div', { class: 'uacct' }, p.covers ? `Wall power · ${p.covers}` : 'Wall power'),
 			...powerRows(p).map(([k, v]) => h('div', { class: 'pwrow' }, h('span', null, k), h('span', null, v))),
 			h('div', { class: 'ureset' }, `${p.name ? `${p.name} · ` : ''}${p.entity} · reported ${fmtAge(p.age)}${p.stale ? ' · stale' : ''}${p.error ? ` · ${p.error}` : ''}`),
-			p.cpuW != null || p.gpuW != null ? h('div', { class: 'ureset' }, 'CPU and GPU are the chips’ own counters (whole host); the rest is the board, drives, fans and power-supply losses.') : null,
+			p.host ? h('div', { class: 'ureset' }, `This host: ${p.host.name ? `${p.host.name} · ` : ''}${p.host.entity} · reported ${fmtAge(p.host.age)}${p.host.stale ? ' · stale' : ''}${p.host.error ? ` · ${p.host.error}` : ''}`) : null,
+			p.cpuW != null || p.gpuW != null ? h('div', { class: 'ureset' }, p.host ? `CPU and GPU are the chips’ own counters; the rest of the host is its board, drives, fans and power-supply losses; everything else is what else the wall meter powers${p.covers ? ` (${p.covers})` : ''}.` : 'CPU and GPU are the chips’ own counters (whole host); the rest is the board, drives, fans and power-supply losses.') : null,
 			h('span', { class: 'usettings', role: 'link', tabindex: '0', 'data-pw': 'price' }, p.rate ? `Price $${p.rate}/kWh · change` : 'Set electricity price'));
 	}
 	// clicks inside the power cell or its panel stay here (the bar itself is a link to hostmon)

@@ -2,6 +2,7 @@
 import { h, api } from '/js/core.js'; import { kl } from '/js/keys.js';
 import { iconSvg, icon } from '/js/icons.js';
 import { initInlFold } from '/js/inl-fold.js';
+import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion } from '/js/gesture.js';
 
 /* Split screen on a phone (Ben, 2026-11-30, task board: "add split screen file view on mobile similar to desktop view. add a
    button to toggle while viewing the file. make the shade adjustable and come from top"). On a wide screen the viewer is a pane
@@ -17,6 +18,73 @@ import { initInlFold } from '/js/inl-fold.js';
    header: the file starts at the top, and the grip strip at its foot carries the only controls, ‹ back (when there is a
    back stack), full screen and ✕ (grip(); its back button follows the stack each time the viewer repaints its header), and the
    header's "Updated" / "Deleted" mark, mirrored. */
+/* Pulling the files pane out with a finger (Ben, 2026-12-23, Quick thought: "Make the file viewer gesture animate pulling out the pane when
+   swiping left", after the wide layout's swipe of 12-22 only snapped it open at the lift). One pull for both layouts: the phone's swipe on
+   the chat (app.js) and the wide layout's (initWideFilesSwipe below) call begin() once the stroke is clearly theirs, move(dx) per touchmove
+   and end() at the lift. begin() opens the pane off screen to the right; in the wide layout it lies over the chat while it moves
+   (#app.vpull), so the transcript does not reflow under the finger, and takes its room beside the chat once it has settled open. end()
+   settles it (design guide §11): open past 30% of the pane's width (160 px at most) or on a leftward flick (over 0.5 px/ms, the last 100 ms), back out and
+   closed otherwise, a rightward flick closes it even past 30%; over --dur-2 at most, shorter when the finger was already fast (as if it
+   carried on at its speed), --ease-out; Reduce Motion: at once. A touch the system cancelled settles by distance alone. */
+const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160; // px: a full-width pane on a big screen (an iPad in portrait, 834) opens past 160 px, not 250
+export function initFilesPull({ V, $app, wide, open, close }) {
+	let p = null, settleT = 0, mo = null; // p: the pull under way { w: the pane's width, x: px pulled out, trail, wide }; mo: drops .vpulled when the viewer closes
+	const at = (el, x, w) => { el.style.transform = `translateX(${Math.round(w - x)}px)`; };
+	return {
+		get on() { return p !== null; },
+		begin(ts) {
+			clearTimeout(settleT); open();
+			if (!mo && V.el) { mo = new MutationObserver(() => { if (V.el.hidden) V.el.classList.remove('vpulled'); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); }
+			V.el.classList.add('vpulled'); // the phone split shade's drop-in animation stays off for this opening (removed while hidden, so it never restarts)
+			const w = wide.matches; if (w) $app.classList.add('vpull');
+			V.el.classList.remove('vsettle'); V.el.classList.add('vpulling');
+			p = { w: V.el.getBoundingClientRect().width || innerWidth, x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur }; at(V.el, 0, p.w);
+		},
+		move(dx, ts) { if (!p) return; p.x = Math.max(0, Math.min(p.w, -dx)); p.trail.push(p.x, ts); at(V.el, p.x, p.w); },
+		end(ts, lifted) {
+			const s = p; p = null; if (!s) return;
+			const v = lifted && s.trail.moved ? s.trail.speed(ts) : 0; // px/ms, + toward open
+			const keep = v > FLICK_V || (v >= -FLICK_V && s.x > Math.min(s.w * OPEN_SHARE, OPEN_MAX)), el = V.el, left = keep ? s.w - s.x : s.x;
+			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; el.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (!keep && V.cur === s.cur && !el.hidden) close(); }; // not if a row tapped while it slid out (or a chat switch) put something else in it
+			if (reduceMotion() || left < 1) return done();
+			const ms = Math.round(Math.max(90, Math.min(180, Math.abs(v) > 0.05 ? left / Math.abs(v) : 180)));
+			el.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); at(el, keep ? s.w : 0, s.w);
+			settleT = setTimeout(done, ms + 30);
+		},
+	};
+}
+/* The files pane by a touch swipe left on the chat in the wide layout (Ben, 2026-12-22, task board, on an iPad in landscape: "it doesn't
+   open with a swipe gesture"; only the phone layout's swipe in app.js and the trackpad's opened it). Since 12-23 the pane follows the
+   finger (initFilesPull above): undecided until the stroke goes 10 px left and 1.5 times more sideways than up or down, so taps and
+   scrolling are untouched (given up once it goes 10 px right or scrolls more than it moves sideways); from then on the touch is claimed
+   (no page scroll) and the pane moves with it. Not from something with touches of its own (ownsSwipe: the viewer, fields, toasts, dialogs),
+   nor over a block that would scroll left, nor while text in the chat is selected (selectionIn), nor with a sheet up or the page
+   pinch-zoomed, nor in a pop-out. Called once by viewer.js's initViewer() with the wide-screen query, can(el) (a chat is open, the touch is
+   on it, no viewer is up) and the pull. */
+export function initWideFilesSwipe({ wide, can, pull }) {
+	let g = null; // the stroke: { x0, y0, on (claimed: the pane follows) }
+	const el = (t) => (t?.nodeType === 1 ? t : t?.parentElement);
+	const stop = (ts, lifted) => { const s = g; g = null; if (s?.on) pull.end(ts, lifted); };
+	document.addEventListener('touchstart', (e) => {
+		if (g?.on) return stop(e.timeStamp, false); // a second finger: settle by distance
+		g = null; const t = el(e.target);
+		if (!wide.matches || e.touches.length !== 1 || window.visualViewport?.scale > 1.02 || !t?.closest?.('#chat') || ownsSwipe(t) || leftScrollable(t) || selectionIn(t.closest('#chat')) || !document.getElementById('sheet')?.hidden || document.documentElement.classList.contains('popout') || !can(t)) return;
+		g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, on: false };
+	}, { passive: true });
+	document.addEventListener('touchmove', (e) => {
+		if (!g) return; if (e.touches.length !== 1) return stop(e.timeStamp, false);
+		const x = e.touches[0].clientX, dx = x - g.x0, dy = Math.abs(e.touches[0].clientY - g.y0);
+		if (!g.on) {
+			if (dx > 10 || (dy > 10 && dy > Math.abs(dx))) { g = null; return; } // going right, or a scroll: not this
+			if (!(along(-dx, dy, 10, 1.5) && e.cancelable)) return;
+			g.on = true; g.x0 = x; document.activeElement?.blur?.(); pull.begin(e.timeStamp); // counted from here, so nothing jumps
+		}
+		e.preventDefault(); pull.move(x - g.x0, e.timeStamp);
+	}, { passive: false });
+	document.addEventListener('touchend', (e) => stop(e.timeStamp, true));
+	document.addEventListener('touchcancel', (e) => stop(e.timeStamp, false)); // the system took the touch (a text selection, a system gesture)
+}
+
 // From one picture of the chat to the next (js/picture-steps.js), loaded with the first file opened, not at boot (perf watch 2026-12-20: its
 // static import in viewer.js was one more request on every page load, past the budget). Until it has loaded, or if it cannot, it does nothing.
 export function lazyPictureSteps(o) {
@@ -30,10 +98,12 @@ const SP = { on: false, f: 0.45, ready: false };
 const MIN = 0.2, MAX = 0.8, CLOSE_AT = 0.12;
 const SPLIT_SVG = iconSvg('split', 18);
 const FULL_SVG = iconSvg('fullscreen', 18);
-// the saved choice, read once on the first use (the viewer is built on its first open)
+// the saved choice, read once on the first use (the viewer is built on its first open); none saved: full screen on a phone, split on a tablet
+// (a touch screen whose short side is 700 px or more, so not a desktop; Ben, 2026-12-23, iPad portrait in the app: "It doesn't resize")
+const TABLET = () => Math.min(screen.width || 0, screen.height || 0) >= 700 && matchMedia('(pointer: coarse)').matches;
 function load() {
 	if (SP.ready) return; SP.ready = true;
-	try { SP.on = localStorage.getItem('viewer-split') === '1'; SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
+	try { const saved = localStorage.getItem('viewer-split'); SP.on = saved == null ? TABLET() : saved === '1'; SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
 	$app.classList.toggle('vsplit', SP.on && !STANDALONE); $app.style.setProperty('--vsplit', String(SP.f));
 }
 const on = () => { load(); return SP.on && !wide.matches && !STANDALONE; };

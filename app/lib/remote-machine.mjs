@@ -28,6 +28,7 @@ import { ClaudeLogin } from './login.mjs';
 import { sdkClaudeVersion, machineVerdict } from './claude-version.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
 import { machineListMax, machineCacheBytes, machineSearchBytes } from './config.mjs';
+import { parseRel, relPath, size, transcriptAnswer, safeDir, plainSize, openNew, openCopy, COPY_MAX } from './machine-answers.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
@@ -37,20 +38,24 @@ export const LIST_MAX = machineListMax(); // the newest transcripts per machine 
 export const WHOAMI_MS = 10 * 60_000;
 const TRIM_MS = 10 * 60_000; // the transcript cache is trimmed at most this often
 const ENDS_BATCH = 32;
+const ENDS_MAX = 256 << 10; // an end the machine sends: the agent sends 64 KB (agent/handlers.mjs ENDS); more is not used
 
 // The first and last 64 KB of a transcript (what getSessionInfo reads) at their places in a sparse file of the transcript's size and
 // mtime: enough for the chat list's rows, and never mistaken for the transcript (these live in their own folder, `list/`).
-async function writeEnds(file, e, mtimeMs) {
-	const unz = async (b64) => { const b = Buffer.from(b64 || '', 'base64'); return e.gz && b.length ? gunzip(b) : b; };
+// root: the folder the copies go under; file: checked by transcriptAnswer. An answer with a size out of range or ends longer than it is not written.
+async function writeEnds(root, file, e, mtimeMs) {
+	const n = size(e?.size); if (n == null) return false;
+	const unz = async (b64) => { const b = Buffer.from(typeof b64 === 'string' ? b64 : '', 'base64'); return e.gz && b.length ? gunzip(b, { maxOutputLength: ENDS_MAX }) : b; };
 	const [head, tail] = await Promise.all([unz(e.head), unz(e.tail)]);
-	await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-	const fh = await fsp.open(file, 'w', 0o600);
+	if (head.length > Math.min(n, ENDS_MAX) || tail.length > Math.min(n, ENDS_MAX)) return false;
+	const fh = await openNew(root, file);
 	try {
-		await fh.truncate(e.size);
+		await fh.truncate(n);
 		if (head.length) await fh.write(head, 0, head.length, 0);
-		if (tail.length) await fh.write(tail, 0, tail.length, e.size - tail.length);
+		if (tail.length) await fh.write(tail, 0, tail.length, n - tail.length);
+		const t = new Date(mtimeMs); await fh.utimes(t, t);
 	} finally { await fh.close(); }
-	const t = new Date(mtimeMs); await fsp.utimes(file, t, t);
+	return true;
 }
 // What a chat's environment may carry to another machine: Claude Code's and the SDK's own switches and the chat's control token.
 // Not config locations or anything describing this server (PATH, HOME, ...), and no credential from this server's environment: a spare
@@ -59,8 +64,7 @@ async function writeEnds(file, e, mtimeMs) {
 // A build profile's own Claude folder on a machine (issue #41, step 2) is named by this key (agent/folders.mjs: ~/.claude-build-<key>);
 // its transcripts' rels start @<key>/. The machine's own sign-in (its CLAUDE_CONFIG_DIR or ~/.claude) has none.
 export const profileKey = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-const keyOfRel = (rel) => /^@([a-z0-9][a-z0-9-]{0,39})\//.exec(String(rel || ''))?.[1] || '';
-const bare = (rel) => String(rel).replace(/^@[^/]+\//, ''); // a rel as the cache lays it out (one folder for all: session ids are unique)
+const keyOfRel = (rel) => parseRel(rel)?.key || ''; // a rel the machine gave: checked (lib/machine-answers.mjs)
 export const payEnv = (pay) => (!pay?.token ? {} : pay.kind === 'api' ? { ANTHROPIC_API_KEY: pay.token } : { CLAUDE_CODE_OAUTH_TOKEN: pay.token });
 const PASS = /^(CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_AGENT_|MCP_|DISABLE_|ENABLE_|MAX_THINKING_TOKENS$|BASH_(DEFAULT|MAX)_TIMEOUT_MS$|BUILD_CTL_TOKEN$)/;
 export const remoteEnv = (env) => Object.fromEntries(Object.entries(env || {}).filter(([k, v]) => typeof v === 'string' && PASS.test(k)));
@@ -105,7 +109,7 @@ export class RemoteProcess extends EventEmitter {
 	_attach(s) {
 		if (this._done) return s.reset('already over');
 		this._stream = s;
-		s.on('data', (d) => this._frame(d));
+		s.on('data', (d) => { try { this._frame(d); } catch (e) { this._fail(new Error(`the machine sent something this server cannot read (${e.message})`)); } });
 		s.once('close', (err) => { if (this._stream === s) { this._stream = null; if (!this._done) void this._resume(err); } });
 		if (!this.reconnects) for (const b of this._inBuf) s.write(b.f); // input written before the stream opened
 	}
@@ -181,43 +185,59 @@ export class TranscriptCache {
 	// call(method, params): the machine's calls; root: this machine's cache folder, laid out like a Claude config folder
 	// search's full copies (lib/remote-search.mjs) live in this folder too: the cap leaves room for them, or the trim and search would delete and fetch each other's files for ever
 	constructor(call, root, { maxBytes = machineCacheBytes() + machineSearchBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
-	local(rel) { return path.join(this.root, 'projects', ...bare(rel).split('/')); }
+	local(rel, id = null) { return relPath(this.root, rel, id); } // null: not a transcript path (lib/machine-answers.mjs)
 
 	// Brings the session's transcript up to date here. Resolves { rel, file, size } or null when the machine has none (any cached
 	// copy is then dropped, so a reader cannot find a transcript the machine no longer has).
-	pull(id) {
-		let p = this.pulls.get(id);
-		if (!p) { p = this._pull(id).finally(() => this.pulls.delete(id)); this.pulls.set(id, p); }
+	// max: the most bytes it may be (a bigger one fails with ETOOBIG, nothing fetched). A pull already on its way with a smaller max is
+	// waited for, and asked again with this one if it was too small for its own (search copies ask for less than an open does)
+	pull(id, { max = COPY_MAX } = {}) {
+		const on = this.pulls.get(id);
+		if (on) return on.max >= max ? on.p : on.p.catch((e) => (e?.code === 'ETOOBIG' ? this.pull(id, { max }) : Promise.reject(e)));
+		const p = this._pull(id, max).finally(() => { if (this.pulls.get(id)?.p === p) this.pulls.delete(id); });
+		this.pulls.set(id, { p, max });
 		return p;
 	}
-	async _pull(id) {
-		const found = await this.call('session.find', { id });
-		if (!found) { await this._drop(id); return null; }
-		const file = this.local(found.rel);
-		const have = await fsp.stat(file).then((s) => s.size, () => -1);
+	async _pull(id, max = COPY_MAX) {
+		const answer = await this.call('session.find', { id });
+		if (!answer) { await this._drop(id); return null; }
+		const found = transcriptAnswer(this.root, answer, id); // its path, size and time checked: a machine's answer never leaves the cache folder
+		if (!found) throw Object.assign(new Error('the machine answered with a transcript path or size this server does not use'), { status: 502, code: 'EMACHINEANSWER' });
+		const mb = (n) => `${(n / 2 ** 20).toFixed(1).replace(/\.0$/, '')} MB`;
+		if (found.size > max) throw Object.assign(new Error(`this chat's transcript is ${mb(found.size)}, more than build copies from a machine (${mb(max)})`), { status: 413, code: 'ETOOBIG' });
+		const { file } = found;
+		await safeDir(this.root, file);
+		const have = await plainSize(file);
 		this.trimSoon(id);
-		if (have === found.size) { const t = new Date(); await fsp.utimes(file, t, t).catch(() => {}); return { ...found, file }; } // its time says when it was last opened (trim)
-		await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+		if (have === found.size) { const t = new Date(); await fsp.lutimes(file, t, t).catch(() => {}); return found; } // its time says when it was last opened (trim)
 		// grown: keep what we have if its last bytes still match the machine's, and fetch only the rest
 		if (have > 0 && have < found.size) {
 			const n = Math.min(4096, have);
-			const mine = Buffer.alloc(n), fh = await fsp.open(file, 'r');
+			const mine = Buffer.alloc(n), fh = await openCopy(file, 'r');
 			try { await fh.read(mine, 0, n, have - n); } finally { await fh.close(); }
 			const theirs = await this._read(found.rel, have - n, have);
-			if (theirs.equals(mine)) { await fsp.appendFile(file, await this._read(found.rel, have, found.size)); return { ...found, file }; }
+			if (theirs.equals(mine)) {
+				const fa = await openCopy(file, 'a');
+				try { await this._read(found.rel, have, found.size, (b) => fa.write(b)); } catch (e) { await fa.truncate(have).catch(() => {}); throw e; } finally { await fa.close(); } // all or nothing: no cut line for search copies
+				return found;
+			}
 		}
-		const tmp = `${file}.${process.pid}.tmp`;
-		await fsp.writeFile(tmp, await this._read(found.rel, 0, found.size), { mode: 0o600 });
+		const tmp = `${file}.${process.pid}.tmp`, fw = await openNew(this.root, tmp);
+		try { await this._read(found.rel, 0, found.size, (b) => fw.write(b)); } catch (e) { await fw.close(); await fsp.rm(tmp, { force: true }); throw e; }
+		await fw.close();
 		await fsp.rename(tmp, file);
-		return { ...found, file };
+		return found;
 	}
-	async _read(rel, start, end) {
+	// bytes [start, end) of a transcript there; never more than asked for, whatever the machine sends. sink(piece): each piece written as
+	// it comes (at most READ_MAX held at once) and nothing returned; without one, the bytes (only for the few KB compared above)
+	async _read(rel, start, end, sink = null) {
 		const parts = [];
 		for (let at = start; at < end;) {
 			const r = await this.call('session.read', { rel, start: at, end: Math.min(end, at + READ_MAX) });
-			const b = Buffer.from(r.data, 'base64');
+			const b = Buffer.from(typeof r?.data === 'string' ? r.data : '', 'base64').subarray(0, end - at);
 			if (!b.length) break;
-			parts.push(b); at += b.length;
+			if (sink) await sink(b); else parts.push(b);
+			at += b.length;
 		}
 		return Buffer.concat(parts);
 	}
@@ -245,7 +265,7 @@ export class TranscriptCache {
 	// sizes of the transcripts in one project folder here, to tell afterwards what a reader wrote
 	async sizes(dir) {
 		const out = new Map();
-		for (const f of await fsp.readdir(dir).catch(() => [])) if (f.endsWith('.jsonl')) out.set(f, await fsp.stat(path.join(dir, f)).then((s) => s.size, () => 0));
+		for (const f of await fsp.readdir(dir).catch(() => [])) if (f.endsWith('.jsonl')) { const st = await fsp.lstat(path.join(dir, f)).catch(() => null); if (st?.isFile()) out.set(f, st.size); } // a link is not ours: never sent
 		return out;
 	}
 	// bytes onto a transcript there, in pieces of at most PIECE ending at a line's end where one fits (a frame is 16 MiB at most: a
@@ -290,13 +310,13 @@ export class RemoteMachine {
 		this.keyNames = keyNames; this.folderAuth = new Map(); this.folderKeys = null; this.keyOfView = new Map(); // a profile's own Claude folder there (issue #41)
 		this.index = new SessionIndex({
 			configDir: () => this.listRoot, infoFor: (_a, sid) => getSessionInfo(sid), deep: async () => null,
-			list: async () => { const all = (await this.call('sessions.files', {})).sort((a, b) => b.mtimeMs - a.mtimeMs); this.listCut = all.length > LIST_MAX ? { total: all.length, shown: LIST_MAX } : null; const files = all.slice(0, LIST_MAX)
-				.map((f) => ({ file: path.join(this.listRoot, 'projects', ...bare(f.rel).split('/')), id: path.basename(f.rel, '.jsonl'), size: f.size, mtime: f.mtimeMs, rel: f.rel }));
+			list: async () => { const got = await this.call('sessions.files', {}), all = (Array.isArray(got) ? got : []).map((f) => transcriptAnswer(this.listRoot, f)).filter(Boolean).sort((a, b) => b.mtimeMs - a.mtimeMs); // each path, size and time checked (lib/machine-answers.mjs)
+				this.listCut = all.length > LIST_MAX ? { total: all.length, shown: LIST_MAX } : null; const files = all.slice(0, LIST_MAX).map((f) => ({ file: f.file, id: f.id, size: f.size, mtime: f.mtimeMs, rel: f.rel }));
 				this.listFiles = new Map(files.map((f) => [f.id, f.file])); this.listed = files; this.pruneEnds(files).catch(() => {}); return files; }, // id -> its copy, for rows()' message times
 			prepare: async (_a, todo) => {
 				for (let i = 0; i < todo.length; i += ENDS_BATCH) {
 					const batch = todo.slice(i, i + ENDS_BATCH), got = await this.call('session.ends', { rels: batch.map((f) => f.rel) });
-					await Promise.all(batch.map((f, j) => (got[j]?.size >= 0 ? writeEnds(f.file, got[j], f.mtime) : null)));
+					await Promise.all(batch.map((f, j) => (Array.isArray(got) && got[j]?.size >= 0 ? writeEnds(this.listRoot, f.file, got[j], f.mtime).catch(() => false) : null))); // one bad answer: that row only
 				}
 			}
 		});
@@ -479,7 +499,7 @@ export class RemoteMachine {
 	// folder stays in it, so a resume finds it).
 	async bindAccount(view) {
 		const a = await this.whoami().catch(() => null);
-		const found = view.id ? await this.call('session.find', { id: view.id }).catch(() => null) : null;
+		const answer = view.id ? await this.call('session.find', { id: view.id }).catch(() => null) : null, found = answer && parseRel(answer.rel, view.id) ? answer : null;
 		const at = found ? keyOfRel(found.rel) : null; // null: a new chat; '': in the machine's own folder
 		const own = at ? { key: at } : at === null ? await this.folderFor(view.account).catch(() => null) : null;
 		if (own && (at || (own.loggedIn && own.profile === view.account))) {

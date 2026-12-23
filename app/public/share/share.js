@@ -38,7 +38,7 @@ function clampAttrs(cls) {
 }
 /* ===== copied verbatim from app.js or js/*.js (build's own transcript code); keep in step with it ===== */
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TEX_INLINE = /^(?:\$\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$\$|\$(?![\s$])((?:\\.|[^\\\n$])+?)(?<![\s\\])\$(?![\w$])|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\])/;
+const TEX_INLINE = /^(?:\$\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$\$|\$(?![\s$])((?:\\.|[^\\\n$"`])+?)(?<![\s\\])\$(?![\w$])|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\])/;
 const TEX_BLOCK = /^(?:\$\$\n?((?:\\[\s\S]|[^\\$])+?)\n?\$\$|\\\[\n?([\s\S]+?)\n?\\\])[ \t]*(?:\n+|$)/;
 const texHtml = (t) => `<span data-tex="${escHtml(t.text)}"${t.display ? ' data-disp="1"' : ''}>${escHtml(t.raw.trim())}</span>`;
 marked.use({
