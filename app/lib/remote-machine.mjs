@@ -27,7 +27,7 @@ import { Kept } from './machine-kept.mjs';
 import { ClaudeLogin } from './login.mjs';
 import { sdkClaudeVersion, machineVerdict } from './claude-version.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './site.mjs';
-import { machineListMax, machineCacheBytes } from './config.mjs';
+import { machineListMax, machineCacheBytes, machineSearchBytes } from './config.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code });
 const READ_MAX = 4 << 20;
@@ -179,7 +179,8 @@ export class RemoteProcess extends EventEmitter {
 /* ---------- transcripts, fetched on demand ---------- */
 export class TranscriptCache {
 	// call(method, params): the machine's calls; root: this machine's cache folder, laid out like a Claude config folder
-	constructor(call, root, { maxBytes = machineCacheBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
+	// search's full copies (lib/remote-search.mjs) live in this folder too: the cap leaves room for them, or the trim and search would delete and fetch each other's files for ever
+	constructor(call, root, { maxBytes = machineCacheBytes() + machineSearchBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
 	local(rel) { return path.join(this.root, 'projects', ...bare(rel).split('/')); }
 
 	// Brings the session's transcript up to date here. Resolves { rel, file, size } or null when the machine has none (any cached

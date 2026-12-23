@@ -44,3 +44,10 @@ test('the list’s copies of transcript ends go when a chat is no longer listed'
 		assert.ok(await fsp.stat(old), 'at most every 10 minutes');
 	} finally { await fsp.rm(root, { recursive: true, force: true }); }
 });
+
+test('the default cap leaves room for search copies in the same folder (MACHINE_CACHE_MB + MACHINE_SEARCH_MB)', async () => {
+	const { machineCacheBytes, machineSearchBytes } = await import('../lib/config.mjs');
+	const c = new TranscriptCache(async () => null, '/nonexistent');
+	assert.equal(c.maxBytes, machineCacheBytes() + machineSearchBytes());
+	assert.ok(c.maxBytes >= machineSearchBytes(), 'never below what search keeps');
+});
