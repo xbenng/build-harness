@@ -177,8 +177,13 @@ try {
 		check('portrait: the viewer opens split on a tablet (nothing saved)', await page.evaluate(() => document.getElementById('app').classList.contains('vsplit')));
 		const v0 = await page.locator('#viewer').boundingBox(), body = await page.locator('#viewer .view-body').boundingBox();
 		check('portrait: the split shade starts below the status bar', body && body.y >= TOP, body ? `top ${Math.round(body.y)}` : 'no body');
-		const gr = await page.locator('#viewer .vshade-grip').boundingBox({ timeout: 3000 }).catch(() => null), vsc = await page.locator('#viewer .vshade-grip .vsclose').boundingBox({ timeout: 3000 }).catch(() => null);
-		check('portrait: the shade\'s foot shows ✕', Boolean(vsc), vsc ? `top ${Math.round(vsc.y)}` : 'no ✕');
+		const gr = await page.locator('#viewer .vshade-grip').boundingBox({ timeout: 3000 }).catch(() => null);
+		// on a tablet the shade keeps the viewer's header (Ben, 12-23: "iPad can't scroll header buttons in portrait mode on side page"): all its buttons, ✕ below the status bar; the foot is only the drag strip
+		const hd = await page.evaluate(() => { const h = document.querySelector('#viewer .view-head'), r = h?.getBoundingClientRect(), x = h?.querySelector('.vclose')?.getBoundingClientRect(); return { shown: Boolean(h && h.offsetParent && r.height > 0), n: h ? [...h.querySelectorAll('button')].filter((b) => b.offsetParent).length : 0, closeTop: x ? Math.round(x.top) : null, foot: [...document.querySelectorAll('#viewer .vshade-grip .vsbtn')].filter((b) => b.offsetParent).length }; });
+		check('portrait split: the viewer\'s header is there with its buttons, ✕ below the status bar', hd.shown && hd.n >= 4 && hd.closeTop >= TOP, JSON.stringify(hd));
+		check('portrait split: the shade\'s foot is only the drag strip (its buttons are the header\'s)', hd.foot === 0, JSON.stringify(hd));
+		const vsc = hd.shown ? { y: hd.closeTop } : null;
+		check('portrait: the split viewer has ✕ to tap', Boolean(vsc), vsc ? `top ${Math.round(vsc.y)}` : 'no ✕');
 		if (gr) {
 			const gx = Math.round(gr.x + gr.width / 2), gy = Math.round(gr.y + gr.height / 2);
 			await drag(cdp, line(gx, gy, gx, gy + 240));
@@ -191,6 +196,58 @@ try {
 		} else check('portrait: the shade has a foot to drag', false);
 		await page.screenshot({ path: '/tmp/ipad-portrait-files.png' });
 		check('portrait: no page errors', stub.errors.length === 0, stub.errors.join(' | '));
+		await c.close();
+	}
+	// ---------- an iPad at Display Zoom "More Space" (Ben's): 970 x 1408 in portrait is the wide layout, and it splits too ----------
+	// (Ben, 2026-12-23: "why can't we do split horizontal on ipad. we should be able to")
+	{
+		const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 970, height: 1408 }, screen: { width: 970, height: 1408 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+		const page = await c.newPage(); const cdp = await c.newCDPSession(page);
+		await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: TOP, bottom: BOTTOM } });
+		const stub = await installStub(page, { api, streams });
+		await page.goto(stub.url(`#/s/${ID}`));
+		await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === NAMES.length));
+		await page.locator('#log .prose a[data-fp]').first().tap(); await waitFor(() => page.locator('#viewer:not([hidden])').count(), { timeout: 3000 }); await sleep(400);
+		const box = (sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e || !e.offsetParent && getComputedStyle(e).position !== 'fixed') return null; const r = e.getBoundingClientRect(); return r.width ? { x: Math.round(r.x), y: Math.round(r.y), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) } : null; }, sel);
+		const lay = async () => ({ split: await page.evaluate(() => document.getElementById('app').classList.contains('vsplit')), side: await box('#drawer'), chat: await box('#chat'), v: await box('#viewer'), grip: await box('#viewer .vshade-grip'), rz: await box('#viewer .view-resize'), btn: await box('#viewer .vsplitbtn'), x: await box('#viewer .view-head .vclose') });
+		let L = await lay();
+		check('wide iPad portrait: wide layout, and the file opens split (nothing saved)', await page.evaluate(() => matchMedia('(min-width: 900px)').matches) && L.split, JSON.stringify(L));
+		check('wide iPad portrait split: the sidebar stays beside it, full height', L.side && L.side.x === 0 && L.side.h > 1300, JSON.stringify(L.side));
+		check('wide iPad portrait split: the file on top of the chat\'s column, the chat below it', L.v && L.chat && Math.abs(L.v.x - L.chat.x) <= 1 && Math.abs(L.v.r - L.chat.r) <= 1 && L.v.y === 0 && L.chat.y >= L.v.b - 2 && L.chat.h > 300, JSON.stringify([L.v, L.chat]));
+		check('wide iPad portrait split: the chat\'s header under the shade has no status-bar gap', await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('top')).paddingTop) <= 8));
+		check('wide iPad portrait split: its header keeps ✕ and the split button below the status bar; no side grip', L.x && L.x.y >= TOP && L.btn && !L.rz, JSON.stringify(L));
+		if (L.grip) {
+			const gx = Math.round(L.grip.x + L.grip.w / 2), gy = Math.round(L.grip.y + L.grip.h / 2);
+			await drag(cdp, line(gx, gy, gx, gy + 240)); const v1 = await box('#viewer');
+			check('wide iPad portrait split: dragging the foot down makes the file taller', v1.h > L.v.h + 150, `${L.v.h} -> ${v1.h}`);
+		} else check('wide iPad portrait split: the shade has a foot to drag', false, JSON.stringify(L));
+		await page.screenshot({ path: '/tmp/ipad-wide-portrait-split.png' });
+		// the keyboard shrinks only the window's height (iOS): the split stays (the reviewer's catch, 12-23); turning the iPad changes the screen's orientation
+		const metrics = (w, hh, land) => cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: hh, deviceScaleFactor: 2, mobile: true, screenWidth: land ? 1408 : 970, screenHeight: land ? 970 : 1408, screenOrientation: land ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } });
+		await metrics(970, 960, false); await sleep(400); L = await lay();
+		check('wide iPad portrait split: the keyboard up (the window 960 tall) keeps the split', L.split && L.v && L.chat && L.chat.y >= L.v.b - 2 && Math.abs(L.v.x - L.chat.x) <= 1, JSON.stringify([L.v, L.chat]));
+		await metrics(970, 1408, false); await sleep(300);
+		await metrics(1408, 970, true); await sleep(500); L = await lay();
+		check('wide iPad turned to landscape (nothing saved): the file goes beside the chat', !L.split && L.v && L.chat && L.v.x >= L.chat.r - 2 && L.rz, JSON.stringify(L));
+		await page.locator('#viewer .vsplitbtn').tap(); await sleep(400); L = await lay();
+		check('wide iPad landscape: the split button splits it there too, and keeps the choice', L.split && L.v && L.chat && Math.abs(L.v.x - L.chat.x) <= 1 && L.chat.y >= L.v.b - 2 && await page.evaluate(() => localStorage.getItem('viewer-split') === '1'), JSON.stringify(L));
+		await metrics(1408, 540, true); await sleep(400); L = await lay();
+		check('wide iPad landscape split: the keyboard up (540 tall) keeps the split layout', L.split && L.v && L.chat && L.chat.y >= L.v.b - 2 && Math.abs(L.v.x - L.chat.x) <= 1, JSON.stringify([L.v, L.chat]));
+		await metrics(1408, 970, true); await sleep(300);
+		await page.locator('#viewer .vsplitbtn').tap(); await sleep(400); L = await lay();
+		check('wide iPad landscape: tapped again, the file is back beside the chat', !L.split && L.v.x >= L.chat.r - 2, JSON.stringify(L));
+		check('wide iPad: no page errors', stub.errors.length === 0, stub.errors.join(' | '));
+		await c.close();
+	}
+	// ---------- a desktop browser at the same width: no split button (a mouse; the pane beside the chat) ----------
+	{
+		const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1408, height: 970 } });
+		const page = await c.newPage(); const stub = await installStub(page, { api, streams });
+		await page.goto(stub.url(`#/s/${ID}`));
+		await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === NAMES.length));
+		await page.locator('#log .prose a[data-fp]').first().click(); await waitFor(() => page.locator('#viewer:not([hidden])').count(), { timeout: 3000 });
+		check('desktop browser: no split button on a wide screen, the viewer beside the chat', await page.evaluate(() => { const b = document.querySelector('#viewer .vsplitbtn'); return !document.getElementById('app').classList.contains('vsplit') && !(b && b.offsetParent); }));
+		check('desktop browser: no page errors', stub.errors.length === 0, stub.errors.join(' | '));
 		await c.close();
 	}
 	// ---------- a phone: no extra layers ----------
@@ -228,6 +285,8 @@ try {
 		check('phone: the viewer still opens full screen (nothing saved)', !(await page.evaluate(() => document.getElementById('app').classList.contains('vsplit'))));
 		await page.locator('#viewer .vsplitbtn').tap(); await sleep(200);
 		check('phone: the split button still splits it', await page.evaluate(() => document.getElementById('app').classList.contains('vsplit') && localStorage.getItem('viewer-split') === '1'));
+		await sleep(400);
+		check('phone split: still no header in the shade, its foot carries ✕ (Ben\'s pick of 11-30)', await page.evaluate(() => { const h = document.querySelector('#viewer .view-head'); return Boolean(h && !h.offsetParent && document.querySelector('#viewer .vshade-grip .vsclose')?.offsetParent); }));
 		check('phone: no page errors', stub.errors.length === 0, stub.errors.join(' | '));
 		await c.close();
 	}

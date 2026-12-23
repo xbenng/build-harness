@@ -38,6 +38,13 @@ try {
 		ok(r.headerPad >= INSET, `${name}: the inset is emulated (chat header padded ${r.headerPad}px)`);
 		ok(r.frameTop >= INSET, `${name}: the docked desktop starts below the status bar (${r.frameTop}px)`);
 		ok(r.n >= 3 && r.btnTop >= INSET && r.btnTop - r.frameTop < 16, `${name}: its bar's buttons are below the status bar (${r.btnTop}px, ${r.n} buttons)`);
+		// the dock on top of the chat, as wide as the chat: past 512 px its frame's bar and screen get layers of their own, so WebKit's
+		// tile seam cannot cut them (Ben's iPad, 2026-12-23: "still clipping rendering here"; desk.css)
+		await page.evaluate(() => { document.getElementById('chat').classList.remove('dock-side'); document.getElementById('deskdock').hidden = false; });
+		await page.waitForTimeout(200);
+		const L = await page.evaluate(() => { const f = document.getElementById('insetframe'), d = f.contentDocument; return { w: Math.round(f.getBoundingClientRect().width), own: ['bar', 'screen'].filter((i) => d.defaultView.getComputedStyle(d.getElementById(i)).willChange === 'opacity') }; });
+		if (L.w >= 512) ok(L.own.length === 2, `${name}: the docked desktop's bar and screen have layers of their own (frame ${L.w}px: ${L.own.join(', ') || 'none'})`);
+		else ok(L.own.length === 0, `${name}: a frame narrower than the tile seam adds no layers (frame ${L.w}px)`);
 		if (SHOT && name === 'iPad landscape') await page.screenshot({ path: SHOT });
 		await page.close();
 	}

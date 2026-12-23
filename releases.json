@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.23-2",
+    "edge": "2026.12.23-3",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.23-3",
+      "date": "2026-12-23",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.23-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:9fcb502d67973390894323a852ad73bc9934348d6b2a0213fb9bf89376ce77c6",
+          "sizeBytes": 4041580368
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.23-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:a37b669d499381c6ceff01a6f3ea0f1ec9d2d0df0b354ab0f7047fccade61243",
+          "sizeBytes": 2682167074
+        }
+      },
+      "changes": [
+        "Files: On an iPad the file viewer can split top and bottom with the chat (sidebar still beside them); it opens that way in portrait.",
+        "Desktop: On an iPad, a desktop docked in a chat is no longer cut off partway across.",
+        "Files: On an iPad in portrait the split file viewer shows its full header again, with all its buttons."
+      ]
+    },
     {
       "version": "2026.12.23-2",
       "date": "2026-12-23",

@@ -306,7 +306,7 @@ async function openViewer(p, { keep = false, back = false, src = null, shell = f
 	if (V.el.hidden) { V.from = document.activeElement; const a = OV.arm(p, src); if (a) await a; } else OV.keep(p); // on a desktop, media clicked in the chat opens in the overlay (js/media-overlay.js); text opened inside it moves it to the pane
 	V.cur = p; V.missing = null; V.data = null; V.liveNext = 0; V.liveN = 0; const gen = ++V.gen; V.unswipe?.(); // a swipe's slide-out from the last close does not carry over (js/swipe-away.js)
 	V.el.hidden = false; if (!OV.on) $app.classList.add('viewing');
-	if (p === FILES) return shell ? undefined : paintFiles(); // shell: initFilesPull fills it once the pull settles open
+	if (p === FILES) return shell ? undefined : paintFiles();
 	if (isPicUrl(p)) { if (!PS.loaded()) { await PS.ready(); if (gen !== V.gen) return; } return paintViewer({ data: picData(p) }); }
 	paintViewer({ loading: true });
 	let res, data;
@@ -627,7 +627,7 @@ function hiddenSection(cwd, refs = chatRefs()) {
 }
 // the pane's chat parts again (pins, hides or the chat changed): the sections at the top and the Hidden one at the bottom
 function chatSecRefresh() {
-	if (!filesShown() || !V.chatSec?.isConnected) return; if (V.el.classList.contains('vpulling')) return filesSoon(); // not while a finger pulls the pane (initFilesPull): after it
+	if (!filesShown() || !V.chatSec?.isConnected) return; if (V.el.classList.contains('vpulling')) return filesSoon();
 	const refs = chatRefs(), a = document.activeElement, k = V.body.contains(a) && rowKey(V.body, a.closest('.vrow, .fmore')); // the selected row stays selected (it was redrawn away, so the arrow keys started over at the top)
 	V.chatSec.replaceWith(V.chatSec = chatSection(refs));
 	if (V.hidSec?.isConnected) V.hidSec.replaceWith(V.hidSec = hiddenSection(sessionCwd(), refs));

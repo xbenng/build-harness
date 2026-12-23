@@ -6,7 +6,7 @@
 // calls initTranscript. R (the open chat's render state) and stuck (the reader follows the end) are `let`s that app.js reassigns, so they
 // are read and written through `app` (accessors defined in app.js), never copied. The cards, the sign-in card, the message sheet and the
 // composer's file tag come from inits that run later, so they arrive as wrappers.
-import { iconSvg } from '/js/icons.js'; import { chatNames } from '/js/marks.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes, announce, firstSentence } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
+import { iconSvg } from '/js/icons.js'; import { chatNames } from '/js/marks.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes, announce } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
 const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
@@ -812,7 +812,7 @@ function retryWhy(a) {
 }
 // The working line: the phase the CLI is in, with a clock on it, and the turn's own clock at the right.
 function paintWorking() {
-	if (app.R.older) return; if (app.R.live) $log.setAttribute('aria-busy', 'true'); else $log.removeAttribute('aria-busy'); // aria-busy: a reply is streaming. An older stretch drawn for the top of the chat has no working row of its own
+	if (app.R.older) return; if (app.R.live) $log.setAttribute('aria-busy', 'true'); else $log.removeAttribute('aria-busy'); // a reply streams. An older stretch drawn for the top of the chat has no working row of its own
 	const st = S.status?.state;
 	const busy = st === 'running' || st === 'requires_action';
 	if (!busy) { app.R.workingEl?.remove(); app.R.workingEl = null; return; }
@@ -923,7 +923,7 @@ function renderEv(ev) {
 			closeLive(); closeGroup(); TC.settle(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
 			if (ev.isError && ev.text && !/· Please run \/login\s*$/.test(ev.text)) append(h('div', { class: 'note bad' }, trunc(ev.text, 400))); // that one is the Sign in card
 			else if (ev.errors?.length) append(h('div', { class: 'note bad' }, trunc(ev.errors.join(' · '), 600)));
-			if (!app.R.catching && document.visibilityState === 'visible') seen(); if (!app.R.catching && !ev.preempted) announce(ev.isError ? (ev.text || ev.errors?.length ? 'Claude stopped with an error.' : 'Claude stopped.') : app.R.said ? `Claude replied: ${firstSentence(app.R.said)}` : 'Claude finished.'); // screen readers: once per finished turn of the open chat, never for a replay (core.js announce)
+			if (!app.R.catching && document.visibilityState === 'visible') seen(); if (!app.R.catching && !ev.preempted) announce(ev.isError ? (ev.text || ev.errors?.length ? 'Claude stopped with an error.' : 'Claude stopped.') : { reply: app.R.said }); // screen readers, once per live turn
 			break;
 		case 'follow': followRow(ev); break;
 		case 'permission': permissionCard(ev); break;

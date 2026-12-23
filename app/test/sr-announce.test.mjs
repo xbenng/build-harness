@@ -1,8 +1,9 @@
-// Screen readers (public/js/core.js announce + firstSentence; design guide §12): a finished reply is said as "Claude replied: <its first
+// Screen readers (public/js/sr-say.js say + firstSentence, loaded by core.js announce; design guide §12): a finished reply is said as "Claude replied: <its first
 // sentence>", as plain words. These check the sentence: Markdown marks, code and link targets are dropped, and a long one is cut.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstSentence, announce } from '../public/js/core.js';
+import { firstSentence, say } from '../public/js/sr-say.js';
+import { announce } from '../public/js/core.js';
 
 test('the first sentence only', () => {
 	assert.equal(firstSentence('Done. The tests pass.\n\nMore here.'), 'Done.');
@@ -27,8 +28,9 @@ test('a long sentence is cut to 160 characters', () => {
 	assert.equal(s.length, 158);
 	assert.ok(s.endsWith('…'));
 });
-test('empty or missing text says nothing, and announce() without the page is a no-op', () => {
+test('empty or missing text says nothing, and announce() / say() without the page are no-ops', () => {
 	assert.equal(firstSentence(''), '');
 	assert.equal(firstSentence(null), '');
 	assert.doesNotThrow(() => announce(''));
+	assert.doesNotThrow(() => say({ reply: 'Done.' }));
 });

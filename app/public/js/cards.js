@@ -8,7 +8,7 @@
 import { h, $, api, fail, smooth, trunc, announce } from '/js/core.js'; import { letter, kl, isMac } from '/js/keys.js'; import { snapRest } from '/js/track-rest.js';
 export function initCards(ctx) {
 const { st: app, S, $log, $input, fine, WA, md, describe, hlLangOf, hlPre, diffEl, dockOf, append, closeLive, closeGroup, scrollDown, closeSheet, jumpTo, cardDraft, cardDraftSet } = ctx;
-// screen readers: a card that asks him something, said as it appears in the open chat; never for a replay or a settled card (core.js announce)
+// screen readers: a new card in the open chat is said (core.js announce), never a replay or a settled one
 const asking = (text) => { if (!app.R.catching) announce(trunc(text, 220)); };
 const forms = new Map(); // '<chat>:<card>' -> the newest drawing of that open question card (its ._apply takes a draft)
 function permissionCard(ev) {
