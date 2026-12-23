@@ -120,16 +120,8 @@ export function toast(text, action) {
 	t.hidden = false; arm();
 }
 export const fail = (err) => toast(err.message || String(err));
-/* Screen readers (design guide §12, 2026-12-23): what arrives in the open chat that a sighted reader would notice is said through one hidden
-   polite region (#sr-say in index.html): a finished reply with its first sentence, a question or approval card. Emptied first, so the same
-   words twice are said twice; what arrives together is said together, none lost. firstSentence(md): a reply's opening words as plain text (code, link targets and Markdown marks dropped), 160 characters at most; only the first 1500 characters are read, so a huge one-line reply costs nothing. */
-export function announce(text) { if (!text) return; const r = $('sr-say'); if (!r) return; (announce.q ||= []).push(text); if (announce.t) return; r.textContent = ''; announce.t = setTimeout(() => { announce.t = null; r.textContent = announce.q.join(' '); announce.q = []; }, 60); } // what comes within 60 ms is said together
-export function firstSentence(src) {
-	const s = String(src ?? '').slice(0, 1500).replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`([^`\n]*)`/g, '$1').replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1').replace(/<\/?[A-Za-z][^>\n]*>/g, ' ')
-		.replace(/^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)]|>)[ \t]+|\|[ \t]*)/gm, '').replace(/(\*\*|__|~~|\*)(\S(?:.*?\S)?)\1/g, '$2').replace(/\s+/g, ' ').trim();
-	const one = /^.*?[.!?](?=\s|$)/.exec(s)?.[0] || s;
-	return one.length > 160 ? `${one.slice(0, 157).trimEnd()}…` : one;
-}
+// screen readers: js/sr-say.js, loaded at the first announcement (design guide §12)
+let SRM = null; export const announce = (x) => { if (x) (SRM ||= import('./sr-say.js')).then((m) => m.say(x), () => { SRM = null; }); };
 /* a note's times in this page's own zone (lib/local-times.mjs, 2026-12-19): the server wrote each time in its zone; ev.times = [{ ms, style, s }] */
 export const fmtAt = (ms, style = 'near', now = Date.now()) => { const d = new Date(ms), t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); return style === 'wday' ? d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : style === 'full' ? d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.toDateString() === new Date(now).toDateString() ? t : `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${t}`; };
 export const localTimes = (ev) => { const text = String(ev?.text ?? ''), ts = (Array.isArray(ev?.times) ? ev.times : []).filter((x) => x?.s && x.ms > 0).sort((a, b) => b.s.length - a.s.length); if (!ts.length) return text; const re = new RegExp(ts.map((x) => x.s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'); return text.replace(re, (m) => fmtAt(ts.find((x) => x.s === m).ms, ts.find((x) => x.s === m).style)); }; // one pass, longest first: a swapped time is never swapped again

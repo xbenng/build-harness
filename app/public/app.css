@@ -804,6 +804,18 @@ input, textarea, select { font-size: max(16px, 1em); }
 @keyframes vshade-in { from { translate: 0 -100%; } }
 #app.vsplit.viewing > .viewer.vpulled { animation: none !important; } /* pulled in from the right by a finger (initFilesPull, until it closes): not also dropped from the top */
 @media (prefers-reduced-motion: reduce) { #app.vsplit.viewing > .viewer { animation: none !important; } } /* !important: the gated rule above is more specific */
+/* the shade's foot strip, wherever the split is shown (the layouts below) */
+.vshade-grip::before { content: ''; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 44px; height: 4px; border-radius: var(--r-4); background: var(--muted); opacity: .55; pointer-events: none; }
+.vshade-grip .vsgap { flex: 1; align-self: stretch; }
+.vshade-grip .vslive { min-width: 0; overflow: hidden; }
+.vshade-grip .vslive .vlive { padding: 0 6px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; } /* the strip is short: the mirrored "Updated N · HH:MM" gives way before the buttons and the handle */
+.vsbtn { flex: none; display: grid; place-items: center; width: 38px; height: 30px; border-radius: var(--r-8); color: var(--muted); cursor: pointer; }
+.vsbtn:active:not(:disabled) { background: var(--surface); color: var(--fg); }
+.vsbtn:disabled { visibility: hidden; }
+#app.vsplit-drag .vshade-grip::before { background: var(--accent); opacity: 1; }
+#app.vsplit-drag .view-body iframe { pointer-events: none; } /* a framed PDF or page must not swallow the drag */
+#app.vsplit-drag > .viewer { animation: none; }
+#app.vsplit-closing > .viewer { opacity: .45; transition: opacity var(--dur-1); } /* the grip is past the close line: letting go closes */
 @media (max-width: 899px) {
 	html:not(.standalone) .vsplitbtn { display: inline-flex; }
 	/* the header's buttons are wider than a phone (they pushed ✕ off the edge, a Markdown file's even before split): the middle
@@ -822,17 +834,30 @@ input, textarea, select { font-size: max(16px, 1em); }
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { padding-top: env(safe-area-inset-top, 0px); } /* no header in the shade: the file starts under the status bar */
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-head { display: none; } /* Ben, 2026-11-30: "just show the file at top, dont even show the file menu header bar" */
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip { position: relative; display: flex; align-items: center; gap: 2px; flex: none; height: 34px; padding: 0 6px; margin-top: -1px; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--line); }
-	.vshade-grip::before { content: ''; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 44px; height: 4px; border-radius: var(--r-4); background: var(--muted); opacity: .55; pointer-events: none; }
-	.vshade-grip .vsgap { flex: 1; align-self: stretch; }
-	.vshade-grip .vslive { min-width: 0; overflow: hidden; }
-	.vshade-grip .vslive .vlive { padding: 0 6px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; } /* the strip is short: the mirrored "Updated N · HH:MM" gives way before the buttons and the handle */
-	.vsbtn { flex: none; display: grid; place-items: center; width: 38px; height: 30px; border-radius: var(--r-8); color: var(--muted); cursor: pointer; }
-	.vsbtn:active:not(:disabled) { background: var(--surface); color: var(--fg); }
-	.vsbtn:disabled { visibility: hidden; }
-	#app.vsplit-drag .vshade-grip::before { background: var(--accent); opacity: 1; }
-	#app.vsplit-drag .view-body iframe { pointer-events: none; } /* a framed PDF or page must not swallow the drag */
-	#app.vsplit-drag > .viewer { animation: none; }
-	#app.vsplit-closing > .viewer { opacity: .45; transition: opacity var(--dur-1); } /* the grip is past the close line: letting go closes */
+}
+/* a tablet in portrait (an iPad: 700-899 px wide and tall enough; Ben, 2026-12-23: "iPad can't scroll header buttons in portrait mode on side page",
+   after split became the tablet default): the shade keeps the viewer's header, so all its buttons are there (a phone's shade has none, Ben's
+   pick of 11-30); its foot is only the drag strip, its buttons being the header's */
+@media (min-width: 700px) and (max-width: 899px) and (min-height: 600px) {
+	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-head { display: flex; }
+	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { padding-top: 0; } /* the header pads itself under the status bar */
+	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip .vsbtn { display: none; }
+}
+/* a wide touch screen (an iPad from 900 px: Ben's, at Display Zoom "More Space", is 970 x 1408 in portrait and 1408 x 970 in landscape,
+   so it never had the split; 2026-12-23: "why can't we do split horizontal on ipad. we should be able to"): the same split, the
+   shade over the chat's column and the sidebar beside both. Like the tablet portrait shade it keeps its header; its foot is the drag
+   strip. Not while a finger pulls the files pane in (.vpull lays it over the chat). html.wsplit: a tablet by its screen (js/viewer-split.js TABLET(), set at first use), not the window's height, which the keyboard
+   shrinks; a phone on its side is wide and touch but no wsplit. */
+@media (min-width: 900px) and (pointer: coarse) {
+	html.wsplit:not(.standalone) .vsplitbtn { display: inline-flex; }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: clamp(min(150px, 35%), calc(var(--vsplit, .45) * 100%), max(35%, calc(100% - 210px))) minmax(0, 1fr); }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #drawer { grid-area: 1 / 1 / 3 / 2; }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { grid-area: 1 / 2; width: auto; min-height: 0; border-left: 0; border-bottom: 1px solid var(--line); z-index: var(--z-sticky); animation: vshade-in .24s cubic-bezier(.2, .8, .2, 1); }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat { grid-area: 2 / 2; min-height: 0; }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat #top { padding-top: 6px; } html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat.dock-side .deskdock { padding-top: 0; } /* under the shade, not under the status bar */
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-resize { display: none; }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip { position: relative; display: flex; align-items: center; flex: none; height: 34px; padding: 0 6px; margin-top: -1px; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--line); }
+	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip .vsbtn { display: none; }
 }
 
 /* files pane (2026-11-17): the chat's files and its folder, inside the viewer */

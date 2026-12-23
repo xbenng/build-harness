@@ -25,6 +25,11 @@ html.embed .emb { display: inline-flex; }
 @media (max-width: 560px) { .agent { max-width: 22vw; } .tab .tl { display: none; } #tabs { flex: 0 1 auto; } #bar { gap: 2px; } }
 #screen { flex: 1; min-height: 0; position: relative; background: #0e0e0d; overflow: hidden; }
 #screen > div:not(#pad):not(#pcur):not(.empty) { background: #0e0e0d !important; } /* noVNC's own container */
+/* iPad: the docked desktop was cut 512 px from the frame's left edge, bar and picture alike, the rest left unpainted (Ben, 2026-12-23,
+   "still clipping rendering here"). The same WebKit tile seam as the chat's (app.css #log > *): the frame's document is painted in
+   512-device-px tile columns and the iPad's visible width ends short, so the third column is dropped. A layer of its own under 1280
+   px is painted whole. Touch screens only, frames wider than the seam. docs/features/desktop.md "iPad: the docked desktop cut off" */
+@media (pointer: coarse) and (min-width: 512px) { #bar, #screen, #keys { will-change: opacity; } }
 /* trackpad mode: a layer over the desktop takes the touches (desk.js turns them into mouse events), with a drawn pointer */
 /* the last picture, kept up while the stream reconnects (desk.js staleKeep): over the new container until it has drawn, never takes
    input, dims if the wait gets long; .going fades it out */
