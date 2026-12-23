@@ -14,12 +14,15 @@ import { createHash } from 'node:crypto';
 const APPS_MAX = 10;
 const isUp = (a) => a.env === 'unifiedpush';
 const isStream = (a) => a.env === 'stream'; // the Windows app's open stream (lib/appstream.mjs; Ben, 2026-12-18)
+const isRelay = (a) => a.env === 'relay'; // the iPhone/Mac app through the push relay (lib/pushrelay.mjs; Ben, 2026-12-23): Apple Push without this server's own key
+const kindOfEnv = (env) => (env === 'unifiedpush' ? 'unifiedpush' : env === 'stream' ? 'stream' : env === 'relay' ? 'relay' : 'apns');
 const STREAM_TOKEN = /^[A-Za-z0-9_-]{32,64}$/;
-const kindOf = (a) => (isUp(a) ? 'unifiedpush' : isStream(a) ? 'stream' : 'apns');
+const kindOf = (a) => kindOfEnv(a.env);
 const idOf = (endpoint) => createHash('sha256').update(endpoint).digest('hex').slice(0, 12);
 
 export class Push {
-	constructor({ file, subject, send, apns = null, up = null, stream = null }) {
+	constructor({ file, subject, send, apns = null, up = null, stream = null, relay = null }) {
+		this.relay = relay; // lib/pushrelay.mjs PushRelay (or a stub); null: relay registrations are refused
 		this.stream = stream; // lib/appstream.mjs AppStream: the Windows app's open streams (always on: it needs no key or host)
 		this.up = up; // lib/unifiedpush.mjs UnifiedPush (or a stub); null: Android registrations are refused
 		this.apns = apns; // lib/apns.mjs Apns (or a stub with send(device, msg)); null: app tokens are kept but nothing is sent
@@ -60,14 +63,15 @@ export class Push {
 		caps = Array.isArray(caps) ? [...new Set(caps.filter((c) => typeof c === 'string' && /^[a-z-]{1,20}$/.test(c)))].slice(0, 8) : null;
 		if (install != null && !/^[A-Za-z0-9._-]{1,64}$/.test(String(install))) throw Object.assign(new Error('install must be 1-64 characters of A-Z a-z 0-9 . _ -'), { status: 400 });
 		install = install == null ? null : String(install); replaces = typeof replaces === 'string' && replaces ? replaces.trim() : null;
-		if (env === 'unifiedpush') { // the Android app: the endpoint URL (case matters in a path), checked against UNIFIEDPUSH_HOSTS
-			if (!this.up) throw Object.assign(new Error('Android push is off on this server (UNIFIEDPUSH_HOSTS is not set)'), { status: 400 });
-			token = String(token || '').trim(); this.up.validate(token);
+		if (env === 'unifiedpush' || env === 'relay') { // the Android app's UnifiedPush endpoint URL (checked against UNIFIEDPUSH_HOSTS), or the iPhone/Mac app's push relay endpoint (case matters in a path)
+			const via = env === 'relay' ? this.relay : this.up;
+			if (!via) throw Object.assign(new Error(env === 'relay' ? 'the push relay is off on this server (PUSH_RELAY_URL is not set)' : 'Android push is off on this server (UNIFIEDPUSH_HOSTS is not set)'), { status: 400 });
+			token = String(token || '').trim(); via.validate(token);
 			// the Web Push keys (RFC 8291): every body is encrypted to them, so both are required
 			const pk = typeof p256dh === 'string' ? Buffer.from(p256dh, 'base64url') : null, ak = typeof auth === 'string' ? Buffer.from(auth, 'base64url') : null;
-			if (!pk || pk.length !== 65 || pk[0] !== 4 || !ak || ak.length !== 16) throw Object.assign(new Error('p256dh (base64url, 65 bytes) and auth (base64url, 16 bytes) are required for a UnifiedPush device'), { status: 400 });
+			if (!pk || pk.length !== 65 || pk[0] !== 4 || !ak || ak.length !== 16) throw Object.assign(new Error(`p256dh (base64url, 65 bytes) and auth (base64url, 16 bytes) are required for a ${env === 'relay' ? 'push relay' : 'UnifiedPush'} device`), { status: 400 });
 			p256dh = pk.toString('base64url'); auth = ak.toString('base64url');
-			if (token.length > 500) throw Object.assign(new Error('not a UnifiedPush endpoint URL'), { status: 400 });
+			if (token.length > 500) throw Object.assign(new Error('not a push endpoint URL'), { status: 400 });
 		} else if (env === 'stream') { // the Windows app: an app-made random id (case matters), the key of its open stream
 			token = String(token || '').trim();
 			if (!STREAM_TOKEN.test(token)) throw Object.assign(new Error('a stream token is 32-64 characters of A-Z a-z 0-9 _ -'), { status: 400 });
@@ -78,13 +82,24 @@ export class Push {
 		}
 		const old = this.data.apps.find((a) => a.token === token);
 		const n = this.data.apps.length;
-		const stale = (a) => a.token !== token && ((replaces && (a.token === replaces || (env !== 'unifiedpush' && env !== 'stream' && a.token === replaces.toLowerCase()))) || (install && a.install === install && kindOf(a) === (env === 'unifiedpush' ? 'unifiedpush' : env === 'stream' ? 'stream' : 'apns')));
+		// an install moving between direct APNs and the relay is the same app: its old entry of either kind goes (one buzz, not two)
+		const family = (k) => (k === 'relay' ? 'apns' : k);
+		const stale = (a) => a.token !== token && ((replaces && (a.token === replaces || (family(kindOfEnv(env)) === 'apns' && a.token === replaces.toLowerCase()))) || (install && a.install === install && family(kindOf(a)) === family(kindOfEnv(env))));
 		this.data.apps = this.data.apps.filter((a) => a.token !== token && !stale(a));
 		const replaced = n - this.data.apps.length - (old ? 1 : 0);
 		this.data.apps = this.data.apps.slice(-(APPS_MAX - 1)); // the newest few: each one is a request per push
-		this.data.apps.push({ token, env, device: String(device || (env === 'unifiedpush' ? 'Android app' : 'iPhone app')).slice(0, 60), createdAt: old?.createdAt || Date.now(), lastOkAt: old?.lastOkAt || null, ...((install || old?.install) ? { install: install || old.install } : {}), ...(env === 'unifiedpush' ? { p256dh, auth } : {}), ...(paired ? { paired } : {}), ...(caps?.length ? { caps } : {}) });
+		this.data.apps.push({ token, env, device: String(device || (env === 'unifiedpush' ? 'Android app' : 'iPhone app')).slice(0, 60), createdAt: old?.createdAt || Date.now(), lastOkAt: old?.lastOkAt || null, ...((install || old?.install) ? { install: install || old.install } : {}), ...(env === 'unifiedpush' || env === 'relay' ? { p256dh, auth } : {}), ...(paired ? { paired } : {}), ...(caps?.length ? { caps } : {}) });
 		this.save(); this.reap();
+		if (env === 'relay') this.claimRelay(token);
 		return replaced;
+	}
+	// own a relay endpoint as soon as the app hands it over (lib/pushrelay.mjs claim); one the relay says is gone or another server's is dropped
+	claimRelay(token) {
+		if (!this.relay?.claim) return;
+		this.claiming = this.relay.claim(token).then((r) => {
+			if (r.gone) { this.data.apps = this.data.apps.filter((a) => a.token !== token); this.save(); console.log(`[relay] dropped an endpoint the relay does not know (${r.status})`); }
+			else if (!r.ok) console.error('[relay] claim', r.status, r.reason);
+		}).catch(() => {});
 	}
 	// the app signs out: drop the entry with this token. -> how many were removed
 	unsubscribeApp(token) {
@@ -98,7 +113,7 @@ export class Push {
 	// a stream connected: it counts as seen. Saved at most every 10 min (a reconnect loop must not write the file each time)
 	touchApp(token) { const a = this.data.apps.find((x) => x.token === token); if (!a) return; const was = a.lastOkAt || 0; a.lastOkAt = Date.now(); if (a.lastOkAt - was > 600_000) this.save(); }
 	hasApp() { return this.data.apps.length > 0; }
-	senderFor(a) { return isUp(a) ? this.up : isStream(a) ? this.stream : this.apns; }
+	senderFor(a) { return isUp(a) ? this.up : isStream(a) ? this.stream : isRelay(a) ? this.relay : this.apns; }
 	// some app device on file has a sender behind it (the widget feed and the notifier's "app push works" test)
 	canSendApp() { return this.data.apps.some((a) => this.senderFor(a)); }
 	list() {
@@ -119,15 +134,15 @@ export class Push {
 	async sendBackground(data, { only = null, need = null, collapse } = {}) {
 		let sent = 0, changed = false;
 		const one = async (a) => {
-			if ((only && kindOf(a) !== only) || (need && !a.caps?.includes(need))) return;
+			if ((only && kindOf(a) !== only && !(only === 'apns' && isRelay(a))) || (need && !a.caps?.includes(need))) return; // 'apns' = the Apple apps, direct or through the relay
 			const via = this.senderFor(a); if (!via?.sendBackground) return;
 			const r = await via.sendBackground(a, data, collapse);
 			if (r.ok) sent++;
 			else if (r.gone) { this.data.apps = this.data.apps.filter((x) => x.token !== a.token); changed = true; console.log(`[${kindOf(a)}] dropped a dead device (${r.status} ${r.reason})`); }
 			else if (!isStream(a)) console.error(`[${kindOf(a)}] background`, r.status, r.reason); // a stream that is not open is normal (the app is not running)
 		};
-		const apps = [...this.data.apps], ups = Promise.all(apps.filter((x) => isUp(x) || isStream(x)).map(one));
-		for (const a of apps.filter((x) => !isUp(x) && !isStream(x))) await one(a);
+		const apps = [...this.data.apps], ups = Promise.all(apps.filter((x) => isUp(x) || isStream(x) || isRelay(x)).map(one));
+		for (const a of apps.filter((x) => !isUp(x) && !isStream(x) && !isRelay(x))) await one(a);
 		await ups;
 		if (changed) this.save();
 		return sent;
@@ -142,7 +157,7 @@ export class Push {
 		const opts = { vapidDetails: { subject: this.subject, publicKey: this.data.vapid.publicKey, privateKey: this.data.vapid.privateKey }, TTL: 3600, urgency: 'high' };
 		let sent = 0;
 		let okAt = false;
-		// the native app first (APNs); with an app token on file, iPhone Web Push (a Home Screen copy) stays quiet: one buzz per phone
+		// the native app first (APNs, direct or through the push relay: both are Apple's, so both count as "the app was reached"); with an app token on file, iPhone Web Push (a Home Screen copy) stays quiet: one buzz per phone
 		let apnsOk = 0, apnsTried = 0, upOk = 0, upTried = 0; // upTried/upOk: the non-APNs app devices (UnifiedPush and the Windows stream)
 		const one = async (a) => {
 			const via = this.senderFor(a); if (!via) return;
@@ -154,9 +169,12 @@ export class Push {
 			else if (r.gone) { this.data.apps = this.data.apps.filter((x) => x.token !== a.token); okAt = true; console.log(`[${kindOf(a)}] dropped a dead device (${r.status} ${r.reason})`); }
 			else if (!isStream(a)) console.error(`[${kindOf(a)}]`, r.status, r.reason);
 		};
-		// UnifiedPush devices in parallel, started first and awaited last: a hung endpoint (10 s timeout) never delays APNs or the Web Push below
-		const apps = [...this.data.apps], ups = Promise.all(apps.filter((x) => isUp(x) || isStream(x)).map(one));
-		for (const a of apps.filter((x) => !isUp(x) && !isStream(x))) await one(a);
+		// UnifiedPush devices in parallel, started first and awaited last: a hung endpoint (10 s timeout) never delays APNs or the Web Push below.
+		// Relay devices also start first, in parallel (a remote server with the same timeout), but are awaited before the Web Push: they
+		// are the Apple app, so whether one was reached decides the iPhone's Web Push copy
+		const apps = [...this.data.apps], ups = Promise.all(apps.filter((x) => isUp(x) || isStream(x)).map(one)), rel = Promise.all(apps.filter(isRelay).map(one));
+		for (const a of apps.filter((x) => !isUp(x) && !isStream(x) && !isRelay(x))) await one(a);
+		await rel;
 		// the iPhone's Web Push copy stays quiet only when the app was actually reached; an APNs failure falls back to it. lastAppFailed is the APNs outcome exactly as before Android existed; an Android
 		// device only decides it when there is no APNs device at all
 		const appOn = apnsOk > 0;

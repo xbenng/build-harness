@@ -116,4 +116,6 @@ export const PDF_CSP = "default-src 'none'; img-src 'self' data:; style-src 'uns
 // page is unreadable). Macro-enabled files (.docm/.xlsm/.pptm) are not converted.
 export const OFFICE = { docx: 'pdf', doc: 'pdf', odt: 'pdf', pptx: 'pdf', ppt: 'pdf', odp: 'pdf', xlsx: 'html', xls: 'html', ods: 'html' };
 // a converted spreadsheet: no script at all, pictures only as data: (lib/office.mjs inlines LibreOffice's chart pictures), links open a new tab
+// a spreadsheet's cells as LibreOffice's flat XML (lib/office.mjs gridXml), read by the page with fetch + DOMParser (js/sheet-view.js): text, never a page
+export const OFFICE_GRID_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 export const OFFICE_HTML_CSP = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";

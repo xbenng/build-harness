@@ -39,7 +39,7 @@ export function providerToken({ key, keyId, teamId, now = Date.now() }) {
 // ios-voice Notify/) and a `build` block: {sid, kind, chat, project, text, card?}. Apple takes 4 KB per payload, so the text is cut to fit.
 export const CATEGORY = 'build.chat';
 const PAYLOAD_MAX = 4000;
-export function apnsPayload({ title, body, url, tag, badge, rich }) {
+export function apnsPayload({ title, body, url, tag, badge, rich }, max = PAYLOAD_MAX) { // max: lib/pushrelay.mjs encrypts this, so it fits it smaller
 	const aps = { alert: { title: String(title || 'Build').slice(0, 200), body: String(body || '').slice(0, 900) }, sound: 'default', ...(tag ? { 'thread-id': String(tag).slice(0, 64) } : {}) };
 	if (Number.isInteger(badge) && badge >= 0) aps.badge = badge;
 	const p = { aps, url: url || '/' };
@@ -50,14 +50,14 @@ export function apnsPayload({ title, body, url, tag, badge, rich }) {
 		// double in size) all count as they are sent (review 2026-12-13: cutting raw bytes emptied escape-heavy replies)
 		const size = () => Buffer.byteLength(JSON.stringify(p));
 		const full = Array.from(p.build.text);
-		if (size() > PAYLOAD_MAX) {
+		if (size() > max) {
 			let lo = 0, hi = full.length;
-			while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); p.build.text = full.slice(0, mid).join('') + '…'; if (size() <= PAYLOAD_MAX) lo = mid; else hi = mid - 1; }
+			while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); p.build.text = full.slice(0, mid).join('') + '…'; if (size() <= max) lo = mid; else hi = mid - 1; }
 			p.build.text = lo ? full.slice(0, lo).join('').trimEnd() + '…' : '';
 		}
-		if (size() > PAYLOAD_MAX) { delete p.build; delete aps.category; } // a huge question or labels: a plain notification that opens the chat
+		if (size() > max) { delete p.build; delete aps.category; } // a huge question or labels: a plain notification that opens the chat
 	}
-	while (Buffer.byteLength(JSON.stringify(p)) > PAYLOAD_MAX && aps.alert.body) aps.alert.body = Array.from(aps.alert.body).slice(0, -50).join(''); // a multi-byte title+body
+	while (Buffer.byteLength(JSON.stringify(p)) > max && aps.alert.body) aps.alert.body = Array.from(aps.alert.body).slice(0, -50).join(''); // a multi-byte title+body
 	return p;
 }
 

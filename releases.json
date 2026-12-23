@@ -1,9 +1,48 @@
 {
   "channels": {
-    "edge": "2026.12.23-3",
+    "edge": "2026.12.23-4",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.23-4",
+      "date": "2026-12-23",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.23-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:11c90e8d2c3f57eee86c3c544fcf2555156c0998af3b0a19e07b076cf74ae90c",
+          "sizeBytes": 4041663040
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.23-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:78c63746daae2a78ad0edeaf3690b57c1e35b97941413a75e3048a7dbf6a68d7",
+          "sizeBytes": 2682163882
+        }
+      },
+      "changes": [
+        "Files: Excel files in the viewer now have a tab for every sheet (hidden ones behind a chip), zoom with pinch, keys or the - + buttons (kept per file), and column letters and row numbers that stay in view.",
+        "IPad: held upright with the sidebar out, a file now covers the chat column like on an iPhone, and the split button splits it; hide the sidebar to have it beside the chat.",
+        "Notifications: Groundwork for a push relay so build servers without the app's Apple key can notify the iPhone and Mac apps (off until PUSH_RELAY_URL is set; the app side comes later).",
+        "IPad: the file pane's and the sidebar's edges are easy to grab and drag (a handle shows where); dragging the pane past its widest slides the sidebar away, and a double tap resets either.",
+        "Files: On an iPad the files pane no longer gets stuck half open when a swipe is interrupted."
+      ]
+    },
     {
       "version": "2026.12.23-3",
       "date": "2026-12-23",

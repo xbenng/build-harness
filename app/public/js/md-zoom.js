@@ -51,6 +51,7 @@ export function initViewZoom({ V, SP, STANDALONE, wide }) {
 	const active = () => !V.el.hidden && (STANDALONE || (!wide.matches && !SP.on()) || V.el.matches(':hover') || (!document.documentElement.matches(':hover') && V.el.contains(document.activeElement)));
 	const zoom = (content, id, cls = 'vmd') => mdZoom(content, { id, scroller: () => V.body, active, cls });
 	zoom.wideBtn = () => mdWideBtn(() => V.body.querySelector(':scope > .vmd'));
+	zoom.active = active; // a preview with keys of its own asks it too (js/sheet-view.js: ⌥PageUp / ⌥PageDown)
 	return zoom;
 }
 const sig = (t) => { let a = 0x811c9dc5, b = 5381; for (let i = 0; i < t.length; i++) { const k = t.charCodeAt(i); a = Math.imul(a ^ k, 16777619); b = (Math.imul(b, 33) + k) | 0; } return `${t.length}:${a >>> 0}:${b >>> 0}`; }; // a short signature of a block's HTML (two hashes and the length), not a second copy of the text

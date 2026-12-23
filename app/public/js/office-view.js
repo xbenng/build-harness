@@ -1,6 +1,6 @@
 // Word/Excel/PowerPoint in the file viewer and in replies (Ben, 2026-12-02). The server converts them (lib/office.mjs): documents and
 // decks become a PDF that js/viewer.js shows like any PDF (page pictures), spreadsheets an HTML page of tables shown here in a sandboxed
-// frame with no script. Pure helpers: viewer.js hands in what they need; nothing runs at load.
+// frame with no script (in a reply) or as tabs of sheets (the viewer, js/sheet-view.js). Pure helpers: viewer.js hands in what they need; nothing runs at load.
 import { h } from '/js/core.js';
 
 // extensions the viewer treats as office files (lib/files.mjs OFFICE is the server's list)
@@ -11,11 +11,23 @@ const deck = (ext) => /^(pptx?|odp)$/.test(ext);
 export const pageUnit = (d, ext) => (d.kind === 'office' && deck(ext) ? 'slide' : 'page');
 
 // the viewer's body for an office answer ({kind: 'office', as, pages} or {kind: 'office', error}); zoomDoc draws the pages
-export function officeBody(d, { fileUrl, zoomDoc, full }) {
+export function officeBody(d, { fileUrl, zoomDoc, full, zoom }) {
 	if (d.error) return h('div', { class: 'vmsg' }, h('b', null, 'No preview for this file'), h('div', { class: 'sub' }, d.error), h('div', { class: 'sub' }, 'Use Download in the header.'));
 	full();
-	if (d.as === 'html') return h('iframe', { class: 'vpdf vhtml vsheet', sandbox: SHEET_SANDBOX, src: fileUrl(d.path, { v: d.mtime }) + '&render=1', title: d.name });
+	if (d.as === 'html') return sheetBody(d, { fileUrl, zoom });
 	return zoomDoc(d);
+}
+// a spreadsheet: its sheets behind tabs, zoomed like the viewer's other previews (js/sheet-view.js, loaded now); the framed HTML when
+// the sheet view cannot show it (too big for it, an old server, an error). The box answers the viewer's place at once, before the cells come.
+function sheetBody(d, { fileUrl, zoom }) {
+	const frame = () => h('iframe', { class: 'vpdf vhtml vsheet', sandbox: SHEET_SANDBOX, src: fileUrl(d.path, { v: d.mtime }) + '&render=1', title: d.name });
+	if (!zoom) return frame();
+	const wrap = h('div', { class: 'sheetwrap' });
+	wrap._want = null; wrap._place = () => wrap._want; wrap._restore = (p) => { wrap._want = p || null; return wrap; };
+	const box = zoom(wrap, 'sheet:' + (d.host ? `${d.host}:${d.path}` : d.path), 'vsheetz');
+	import('/js/sheet-view.js').then((m) => m.mountSheet(wrap, d, { fileUrl, active: zoom.active, fallback: () => { box.classList.add('framed'); wrap.replaceChildren(frame()); } }),
+		() => wrap.replaceChildren(frame()));
+	return box;
 }
 
 // a spreadsheet in a reply: its tables in a frame of fixed height (scrolls inside), folded state kept like a PDF's (pdf-folded:<path>);

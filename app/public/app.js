@@ -31,7 +31,7 @@ import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
 import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
-import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast } from '/js/gesture.js';
+import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
 /* Build client. Consumes one thing per session: a replayable event log over
@@ -70,7 +70,7 @@ const wide = matchMedia('(min-width: 900px)'); // was further down: the viewer m
 const { restoreFocus } = initFocus({ S, $input: $('input'), fine, chatShown: () => chatShown() });
 const { openSheet, closeSheet, optBtn, keyList, radioList, SH } = initSheets({ $app, fine, checkVersion, restoreFocus });
 // the file viewer, files pane, pins and inline previews (js/viewer.js); R and stuck are reassigned here, so it reads them through accessors
-const { beforePop, sidesChanged, fileUrl, localRef, linkFiles, inlObserver, inlineFiles, V, openViewer, closeViewer, filesShown, noteToolFile, filesSoon, mediaKind, toggleFiles, filesPull, filesSwipe, chatHasFiles, filesFollow, isPinned, togglePinned, pinsFollow, msgPinMarks, msgLabel, replyPin, viewerFollow } = initViewer({ st: { get R() { return R; }, get stuck() { return stuck; }, set stuck(v) { stuck = v; } }, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump: (...a) => paintJump(...a), loadAllOlder: (...a) => loadAllOlder(...a), closeSheet, keyList, go, btwOpen: (...a) => btwOpen(...a), btwShade: (...a) => btwShade(...a), popTarget });
+const { beforePop, sidesChanged, fileUrl, localRef, linkFiles, inlObserver, inlineFiles, V, openViewer, closeViewer, filesShown, noteToolFile, filesSoon, mediaKind, toggleFiles, filesPull, filesSwipe, chatHasFiles, filesFollow, isPinned, togglePinned, pinsFollow, msgPinMarks, msgLabel, replyPin, viewerFollow } = initViewer({ hideSide: () => toggleSidebar(true), st: { get R() { return R; }, get stuck() { return stuck; }, set stuck(v) { stuck = v; } }, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump: (...a) => paintJump(...a), loadAllOlder: (...a) => loadAllOlder(...a), closeSheet, keyList, go, btwOpen: (...a) => btwOpen(...a), btwShade: (...a) => btwShade(...a), popTarget });
 const { noteView } = initViewHistory({ go, toast, POPOUT }); // ⌘← ⌘→ (Ctrl off a Mac) through the views this tab showed (js/view-history.js)
 initKeyHints({ S, POPOUT }); // hold ⌃ 0.5 s: 1-9 over the first nine identicons, the ⌃1-9 targets (js/keyhints.js)
 Object.assign(mdHooks, { fileUrl, localRef, linkFiles }); /* md() reaches the viewer through these */
@@ -478,7 +478,7 @@ addEventListener('keydown', (e) => {
 });
 $('sqk').textContent = fine ? `${CTRL}G` : ''; $('sqk').hidden = !fine;
 try { if (POPOUT || localStorage.getItem('sidebar-hidden')) $app.classList.add('side-hidden'); } catch {}
-$('drawer-resize').title = `Drag to resize · click to hide the sidebar (${CTRL}[)`;
+$('drawer-resize').title = fine ? `Drag to resize · click to hide the sidebar (${CTRL}[)` : 'Drag to resize · double-tap to reset';
 $('menu').title = `Chats (${CTRL}[)`; // the shortcut list: ? or ⌃/ anywhere, and App Settings (js/shortcuts.js)
 if (fine) $('new').title = `New: a quick thought, or a chat in a project (${ALT}N for the project list)`;
 
@@ -491,14 +491,7 @@ if (fine) $('new').title = `New: a quick thought, or a chat in a project (${ALT}
 	let saved = DEF; try { saved = Number(localStorage.getItem(KEY)) || DEF; } catch {}
 	set(saved, false);
 	addEventListener('resize', () => set(saved, false));
-	grip.addEventListener('pointerdown', (e) => {
-		if (e.button !== 0) return;
-		e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('resizing');
-		const x0 = e.clientX, w0 = $('drawer').getBoundingClientRect().width; let dragged = false;
-		const move = (ev) => { if (Math.abs(ev.clientX - x0) > 3) dragged = true; if (dragged) saved = set(w0 + ev.clientX - x0, false); };
-		const up = (ev) => { grip.removeEventListener('pointermove', move); document.body.classList.remove('resizing'); if (dragged) saved = set(saved, true); else if (ev.type === 'pointerup') toggleSidebar(true); };
-		grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
-	});
+	dragEdge(grip, { dir: 1, width: () => $('drawer').getBoundingClientRect().width, set: (w, keep) => (saved = set(w, keep)), snaps: () => [DEF], reset: () => { saved = set(DEF, true); }, tap: () => toggleSidebar(true) }); // shared with the viewer's edge (js/gesture.js): touch, a double tap resets, a mouse click hides
 	grip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSidebar(true); $('menu').focus(); return; } const d = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0; if (d) { e.preventDefault(); saved = set(saved + d, true); } });
 })();
 window.visualViewport?.addEventListener('resize', fit); window.visualViewport?.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('pageshow', fit); fit(); if (window.ResizeObserver) { const box = document.createElement('div'); box.className = 'vp-watch'; box.setAttribute('aria-hidden', 'true'); document.body.append(box); new ResizeObserver(() => fit()).observe(box); } // iOS 26 shrinks the fixed layout box a moment after visualViewport, with no resize event: without this the keyboard counted twice (Quick thought sheet a keyboard above the keys, 2026-12-20; docs/features/sidebar-and-keyboard.md)
@@ -598,7 +591,7 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	const fy = (t) => t.clientY + (F ? F.getBoundingClientRect().top : 0);
 	const blurAll = () => { document.activeElement?.blur?.(); try { F?.contentDocument?.activeElement?.blur?.(); } catch {} }; // the keyboard goes away, also from a frame
 	const sideHidden = () => $app.classList.contains('side-hidden');
-	const start = (e, fr = null) => {
+	const start = (e, fr = null) => { if (x0 != null && e.touches.length === 1) cancel(); // one finger down while a stroke is still on: its lift was lost (the system took it); end it first, so a pulled pane or half-drawn drawer settles
 		if (POPOUT || e.touches.length !== 1 || !$('sheet').hidden || window.visualViewport?.scale > 1.02 || (fr ? fr.closest('#deskdock') : ownsSwipe(e.target))) return void cancel(); // a popout has no drawer; a pinch-zoomed page pans with its own swipes; a second finger ends the stroke (and any stroke whose end was lost); toasts, the chat's desktop, the viewer, dialogs and controls keep their touches (js/core.js OWN_SWIPE)
 		F = fr;
 		if (wide.matches) { // a touch screen at desktop width: a swipe in from the edge brings a hidden sidebar back, a swipe left on it hides it

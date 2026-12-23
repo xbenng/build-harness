@@ -107,3 +107,31 @@ export function stopCoast(sc, then) {
 	sc.classList.add('coast-stop');
 	requestAnimationFrame(() => { sc.classList.remove('coast-stop'); then?.(); });
 }
+
+// A pane's edge dragged to resize it, shared by the sidebar's (app.js) and the file viewer's (viewer.js) (Ben, 2026-12-23, iPad: "still
+// can't expand the viewer pane", "apply the dragging to the sidebar as well"): any pointer (mouse, pen, finger), captured; one width
+// write per frame; let go within SNAP_PX of a snap width and it lands there; a double tap or double click resets it; a mouse click that
+// did not drag runs tap() (the sidebar's edge hides it); a touch tap that did not drag goes, once no second tap follows, to what lies
+// under the strip (a 44 px strip sits over the rows' edges). dir: +1 when the pane grows as the pointer goes right (a left pane), -1 for a
+// right one. width(): its width now; set(w, save): clamp, apply, keep when save, return the width; snaps(): widths; reset(): the default.
+// app.css gives the grip a 44 px strip and a visible handle on touch screens. docs/features/sidebar-and-keyboard.md "Pane edges by touch"
+export const SNAP_PX = 24;
+export function dragEdge(grip, { dir, width, set, snaps = () => [], reset, tap = null }) {
+	let lastUp = 0, passT = 0;
+	const pass = (x, y) => { grip.classList.add('gpass'); const el = document.elementFromPoint(x, y); grip.classList.remove('gpass'); const t = el?.closest?.('button, a[href], summary, input, textarea, select, [role=button]'); if (t && !t.disabled) { if (t.matches('input, textarea, select')) t.focus(); else t.click(); } };
+	grip.addEventListener('pointerdown', (e) => {
+		if (e.button || !e.isPrimary) return; // one finger drags; a second one on the strip is ignored
+		e.preventDefault(); grip.setPointerCapture?.(e.pointerId); document.body.classList.add('resizing');
+		const x0 = e.clientX, w0 = width(); let w = w0, moved = false, raf = 0;
+		const move = (ev) => { if (!moved && Math.abs(ev.clientX - x0) <= 3) return; moved = true; w = w0 + dir * (ev.clientX - x0); raf ||= requestAnimationFrame(() => { raf = 0; set(w, false); }); };
+		const up = (ev) => {
+			for (const [k, f] of [['pointermove', move], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', up]]) grip.removeEventListener(k, f);
+			cancelAnimationFrame(raf); document.body.classList.remove('resizing');
+			if (moved) { const c = set(w, false), s = snaps().find((v) => Math.abs(v - c) <= SNAP_PX); set(s ?? c, true); lastUp = 0; return; }
+			if (ev.type !== 'pointerup') return;
+			if (ev.timeStamp - lastUp < 350) { lastUp = 0; clearTimeout(passT); reset(); return; }
+			lastUp = ev.timeStamp; if (tap && e.pointerType === 'mouse') tap(); else if (e.pointerType !== 'mouse') { const { clientX: x, clientY: y } = ev; passT = setTimeout(() => pass(x, y), 350); }
+		};
+		grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up); grip.addEventListener('lostpointercapture', up);
+	});
+}

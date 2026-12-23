@@ -5,7 +5,7 @@
 // through `st` (accessors defined in app.js), never copied. STANDALONE (a file in a tab of its own) stays in app.js; pop-outs: js/shell.js.
 import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { initInlFold } from '/js/inl-fold.js';
-import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initWideFilesSwipe, initFilesPull, lazyPictureSteps, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js';
+import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initWideFilesSwipe, initFilesPull, lazyPictureSteps, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js'; import { dragEdge } from '/js/gesture.js';
 export function initViewer(ctx) {
 const { st, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump, loadAllOlder, closeSheet, keyList, go, btwOpen, btwShade, popTarget } = ctx;
 /* ---------- local file links and the file viewer (Ben, 2026-11-16) ----------
@@ -210,7 +210,7 @@ const LH = 20; // px per line in the source view
 const vSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 function viewerEl() {
 	if (V.el) return V.el;
-	const grip = h('div', { class: 'view-resize', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the file viewer', title: 'Drag to resize · double-click to reset', tabindex: 0 });
+	const grip = h('div', { class: 'view-resize', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the file viewer', title: 'Drag to resize · double-click or double-tap to reset', tabindex: 0 });
 	V.head = h('div', { class: 'view-head' });
 	V.body = h('div', { class: 'view-body', tabindex: -1 });
 	V.body.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) V.body.querySelector('.zpic, .zdocwrap, .m3d')?._key?.(e); });
@@ -220,24 +220,17 @@ function viewerEl() {
 	// closes it) down from its header or from anywhere once the content is at the top (Ben, 12-05: "a swipe down when the sheet is fully expanded").
 	// Not from something scrolled sideways (a wide code line), a zoomed picture or page, the grips, a table's column edge, or the editor while text is
 	// selected (there only a quick swipe: a held press is iOS selecting text). A framed PDF swallows touches, so there the header is the place to swipe.
-	const el = V.el; V.unswipe = swipeClose(el, { on: (e) => !STANDALONE && !OV.on && !(window.visualViewport?.scale > 1.02) && !e.target.closest?.('.zpic.zoomed, .zdoc.zoomed, .m3d-cv, .vshade-grip, .view-resize, .tblrz, .otgrip') && !(e.target.closest?.('.cv-ed, .cv-md') && getSelection()?.isCollapsed === false), right: () => !PS.on(), quick: (t) => t.closest?.('.cv-ed, .cv-md'), down: (t) => !wide.matches && !SP.on() && Boolean(t.closest?.('.view-head') || atTop(t, el)), close: () => closeViewer(), gen: () => V.gen });
+	const el = V.el; V.unswipe = swipeClose(el, { on: (e) => !STANDALONE && !OV.on && !(window.visualViewport?.scale > 1.02) && !e.target.closest?.('.zpic.zoomed, .zdoc.zoomed, .m3d-cv, .vshade-grip, .view-resize, .tblrz, .otgrip') && !(e.target.closest?.('.cv-ed, .cv-md') && getSelection()?.isCollapsed === false), right: () => !PS.on(), quick: (t) => t.closest?.('.cv-ed, .cv-md'), down: (t) => (!wide.matches || SP.covers()) && !SP.on() && Boolean(t.closest?.('.view-head') || atTop(t, el)), close: () => closeViewer(), gen: () => V.gen });
 	$app.append(V.el); PS.wire();
 	const MIN = 300, KEY = 'viewer-width', DEF = 560;
-	const side = () => parseInt(document.documentElement.style.getPropertyValue('--side-w')) || 320;
+	const side = () => ($app.classList.contains('side-hidden') ? 0 : parseInt(document.documentElement.style.getPropertyValue('--side-w')) || 320); // a hidden sidebar leaves the room to the pane
 	const max = () => Math.max(MIN, innerWidth - side() - 340);
 	const set = (w, save) => { w = Math.round(Math.min(max(), Math.max(MIN, w))); document.documentElement.style.setProperty('--view-w', w + 'px'); if (save) try { localStorage.setItem(KEY, String(w)); } catch {} return w; };
 	let saved = DEF; try { saved = Number(localStorage.getItem(KEY)) || DEF; } catch {}
 	set(saved, false);
 	addEventListener('resize', () => set(saved, false));
-	grip.addEventListener('pointerdown', (e) => {
-		if (e.button !== 0) return;
-		e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('resizing');
-		const x0 = e.clientX, w0 = V.el.getBoundingClientRect().width;
-		const move = (ev) => { saved = set(w0 + x0 - ev.clientX, false); };
-		const up = () => { grip.removeEventListener('pointermove', move); document.body.classList.remove('resizing'); saved = set(saved, true); };
-		grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
-	});
-	grip.addEventListener('dblclick', () => { saved = set(DEF, true); });
+	let sideGone = $app.classList.contains('side-hidden'); new MutationObserver(() => { const g = $app.classList.contains('side-hidden'); if (g !== sideGone) { sideGone = g; set(saved, false); } }).observe($app, { attributes: true, attributeFilter: ['class'] }); /* the sidebar hidden or back: the pane's room changed (the chat keeps its least width) */
+	dragEdge(grip, { dir: -1, width: () => V.el.getBoundingClientRect().width, set: (w, keep) => { if (w > max() + 48 && wide.matches && !$app.classList.contains('side-hidden') && matchMedia('(pointer: coarse)').matches) ctx.hideSide?.(); return (saved = set(w, keep)); }, snaps: () => [Math.round((innerWidth - side()) / 2), max()], reset: () => { saved = set(DEF, true); } }); // shared with the sidebar's edge (js/gesture.js): touch, snaps to half and widest, double tap resets; on a touch screen a drag well past the widest pushes the sidebar away
 	grip.addEventListener('keydown', (e) => { const d = e.key === 'ArrowLeft' ? 16 : e.key === 'ArrowRight' ? -16 : 0; if (d) { e.preventDefault(); saved = set(saved + d, true); } });
 	V.el.addEventListener('keydown', (e) => {
 		if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'ArrowLeft') { e.preventDefault(); viewerBack(); return; }
@@ -1106,7 +1099,7 @@ function renderFile(d) {
 	if (d.kind === 'audio') return h('div', { class: 'vmedia' }, h('audio', { src: raw, controls: true }));
 	if (d.kind === 'pdf' && d.pages) { V.body.classList.add('vfull'); return zoomDoc(d); } // pages as pictures that zoom (see zoomDoc)
 	if (d.kind === 'pdf') { V.body.classList.add('vfull'); return h('iframe', { class: 'vpdf', src: raw + '#view=FitH&zoom=page-width', title: d.name }); } // fit the width where the browser's PDF viewer honours it
-	if (d.kind === 'model') { V.body.classList.add('vfull'); const box = h('div', { class: 'm3d' }, h('div', { class: 'm3d-prog' }, 'Loading the 3D viewer…')); import('/js/model-view.js').then((m) => m.modelView(box, d, raw), (e) => box.replaceChildren(h('div', { class: 'vmsg err' }, h('b', null, 'Could not load the 3D viewer'), h('div', { class: 'sub' }, e.message)))); return box; } if (d.kind === 'office') return officeBody(d, { fileUrl, zoomDoc, full: () => V.body.classList.add('vfull') }); if (isDbc(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return dbcBody(d); /* any size: it reads the raw file (js/dbc-view.js) */ } if (isCsv(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return zoom(csvBody(d), 'csv:' + d.path, 'vcsvz'); /* its own text size: pinch, ⌘+ − 0 (js/md-zoom.js) */ } if (d.kind === 'binary' || d.tooBig) return h('div', { class: 'vmsg' }, h('b', null, d.tooBig ? `Too big to show here (${vSize(d.size)})` : `Not a text file (${vSize(d.size)})`), h('div', { class: 'sub' }, 'Use the raw file or download button in the header.'));
+	if (d.kind === 'model') { V.body.classList.add('vfull'); const box = h('div', { class: 'm3d' }, h('div', { class: 'm3d-prog' }, 'Loading the 3D viewer…')); import('/js/model-view.js').then((m) => m.modelView(box, d, raw), (e) => box.replaceChildren(h('div', { class: 'vmsg err' }, h('b', null, 'Could not load the 3D viewer'), h('div', { class: 'sub' }, e.message)))); return box; } if (d.kind === 'office') return officeBody(d, { fileUrl, zoomDoc, zoom, full: () => V.body.classList.add('vfull') }); if (isDbc(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return dbcBody(d); /* any size: it reads the raw file (js/dbc-view.js) */ } if (isCsv(d) && V.mode !== 'source') { V.body.classList.add('vfull'); return zoom(csvBody(d), 'csv:' + d.path, 'vcsvz'); /* its own text size: pinch, ⌘+ − 0 (js/md-zoom.js) */ } if (d.kind === 'binary' || d.tooBig) return h('div', { class: 'vmsg' }, h('b', null, d.tooBig ? `Too big to show here (${vSize(d.size)})` : `Not a text file (${vSize(d.size)})`), h('div', { class: 'sub' }, 'Use the raw file or download button in the header.'));
 	if (d.kind === 'markdown' && V.mode === 'edit') return zoom(CV.body(d), d.path); if (d.kind === 'markdown' && V.mode === 'rendered') return mdOutline(zoom(MI.apply(md(d.text, { dir: dirOf(d.path) })), d.path), () => V.body, d.path, V.refreshing); // its own font size: ⌘+ ⌘− ⌘0, pinch (js/md-zoom.js); its outline (js/outline.js)
 	// an HTML file as the page it is (Ben, 2026-11-16): framed from ?render=1, which the server sandboxes (no reach into build)
 	if (isHtmlFile(d) && V.mode === 'rendered') { V.body.classList.add('vfull'); return h('iframe', { class: 'vpdf vhtml', sandbox: 'allow-scripts allow-popups allow-modals', src: fileUrl(d.path, { v: d.mtime }) + '&render=1', title: d.name }); }

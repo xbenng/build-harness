@@ -6,7 +6,7 @@ import { promises as fs, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { createOffice, sheetPage } from '../lib/office.mjs';
+import { createOffice, sheetPage, gridXml } from '../lib/office.mjs';
 import { officeConfig } from '../lib/config.mjs';
 
 const FIX = path.join(import.meta.dirname, 'fixtures', 'office');
@@ -42,6 +42,46 @@ test('Word, PowerPoint and Excel convert in the sandbox, once per version of the
 		assert.notEqual(again.file, doc.file); assert.equal(runs.length, 4);
 		assert.deepEqual((await fs.readdir(path.join(d, 'cache', 'office'))).filter((n) => n.startsWith('.work-')), [], 'work folders are removed');
 	} finally { await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test("a spreadsheet's flat XML for the sheet view: every sheet with its hidden flag, real places, trimmed, its own cache entry", { skip: !REAL && 'soffice or bwrap not installed' }, async () => {
+	const d = await tmp();
+	try {
+		const o = createOffice({ dataDir: d, cfg: cfg() });
+		const f = path.join(d, 'sheets.xlsx'); await fs.copyFile(path.join(FIX, 'sheets.xlsx'), f);
+		const st = await fs.stat(f);
+		const grid = await o.convert(f, st, 'fods'), html = await o.convert(f, st);
+		assert.equal(grid.as, 'fods'); assert.equal(html.as, 'html'); assert.notEqual(grid.file, html.file);
+		const x = await fs.readFile(grid.file, 'utf8');
+		assert.match(x, /^<\?xml[^>]*><office:document\b/);
+		assert.deepEqual([...x.matchAll(/<table:table table:name="([^"]*)"/g)].map((m) => m[1]), ['Summary', 'Hidden', 'Data', 'Secret', 'Offset', 'Last &amp; &lt;Quotes&gt;'], 'hidden sheets are in it, in order');
+		assert.match(x, /table:display="false"/, 'with their hidden flag');
+		assert.match(x, /table:visibility="collapse"/, 'hidden rows and columns are marked, not dropped');
+		assert.match(x, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/, 'cell text stays escaped');
+		assert.ok(!/office:value="|calcext:value-type|>\n\s*</.test(x), 'values and indentation the page never reads are cut');
+		assert.ok(existsSync(grid.file + '.gz'), 'a gzipped copy for the route');
+		const page = await fs.readFile(html.file, 'utf8'); // the sheet view takes a sheet's pictures from its anchor here: table<N> counts hidden sheets
+		assert.match(page, /<A NAME="table2"><h1>[^<]*<em>Data<\/em>/i); assert.match(page, /<A NAME="table4"><h1>[^<]*<em>Offset<\/em>/i); assert.ok(!/<em>Hidden<\/em>/.test(page));
+		const x2 = await fs.readFile(path.join(d, 'cache', 'office', path.basename(grid.file)), 'utf8'); assert.equal(x2, x);
+		const w = path.join(d, 'doc.docx'); await fs.copyFile(path.join(FIX, 'doc.docx'), w);
+		assert.equal((await o.convert(w, await fs.stat(w), 'fods')).as, 'pdf', 'a Word file asked for a grid still gets its PDF');
+	} finally { await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('gridXml: chart documents and binary blobs go, the frame stays; values, indentation, page styles go; text stays', () => {
+	const x = '<?xml version="1.0"?>\n<office:document>\n <office:master-styles><style:master-page/></office:master-styles>\n <office:body>\n  <table:table-cell office:value-type="float" office:value="3" calcext:value-type="float"><text:p>3 <text:span>a</text:span> b</text:p></table:table-cell>\n  <draw:frame><draw:object draw:x="1"><office:document><chart:chart/></office:document></draw:object><draw:image><office:binary-data>QUJD\nREVG</office:binary-data></draw:image></draw:frame>\n </office:body>\n</office:document>';
+	const y = gridXml(x);
+	assert.ok(!/master-page|chart:chart|QUJD|office:value=|calcext/.test(y), y);
+	assert.match(y, /<draw:frame><draw:object\/><draw:image><\/draw:image><\/draw:frame>/);
+	assert.match(y, /office:value-type="float"/);
+	assert.match(y, /<text:p>3 <text:span>a<\/text:span> b<\/text:p>/, 'spaces inside a paragraph are kept');
+	assert.ok(!/>\n/.test(y), 'no indentation left');
+});
+
+test('gridXml: the same row many times over (a tall merge) becomes one row with a repeat count; other rows stay', () => {
+	const r = '<table:table-row table:style-name="ro1"><table:covered-table-cell/></table:table-row>', q = '<table:table-row table:style-name="ro2" table:number-rows-repeated="2"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row>';
+	const y = gridXml(`<office:document><table:table>${r.repeat(5)}${q}${q}${r}<table:table-row table:style-name="ro1"><table:table-cell/></table:table-row></table:table></office:document>`);
+	assert.equal(y, '<office:document><table:table><table:table-row table:number-rows-repeated="5" table:style-name="ro1"><table:covered-table-cell/></table:table-row><table:table-row table:number-rows-repeated="4" table:style-name="ro2"><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row>' + r + '<table:table-row table:style-name="ro1"><table:table-cell/></table:table-row></table:table></office:document>');
 });
 
 test('limits: size cap, not an office file, turned off, missing LibreOffice', async () => {

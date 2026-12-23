@@ -7,7 +7,12 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findDeployDir } from './find-deploy.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(here, '..', '..');
+const DEPLOY = findDeployDir(ROOT);
+// no deploy.sh to rehearse: say so and do nothing (a labeled block, so the script needs no process.exit for it)
+run: {
+if (!DEPLOY) { console.log('skip  wakes-e2e: no deploy/ here and no ops repo (git config build.opsTree, default <main checkout>/ops) with deploy/deploy.sh'); break run; }
 let failed = 0; const check = (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${d ? '  · ' + d : ''}`); };
 const D = mkdtempSync('/tmp/build-test-wk-'); for (const d of ['data', 'scratch', 'claude']) mkdirSync(`${D}/${d}`);
 const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -70,7 +75,7 @@ try {
 	const repo = mkdtempSync('/tmp/wake-deploy-repo-'), run = mkdtempSync('/tmp/wake-deploy-run-');
 	const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 	mkdirSync(`${repo}/deploy`); mkdirSync(`${repo}/app/lib`, { recursive: true }); mkdirSync(`${repo}/tools`); mkdirSync(`${repo}/app/public`); mkdirSync(`${repo}/app/test`);
-	copyFileSync(`${ROOT}/deploy/deploy.sh`, `${repo}/deploy/deploy.sh`); copyFileSync(`${ROOT}/deploy/build.service`, `${repo}/deploy/build.service`);
+	copyFileSync(`${DEPLOY}/deploy.sh`, `${repo}/deploy/deploy.sh`); copyFileSync(`${DEPLOY}/build.service`, `${repo}/deploy/build.service`);
 	for (const f of ['build-progress', 'build_progress.py', 'build-wake']) copyFileSync(`${ROOT}/tools/${f}`, `${repo}/tools/${f}`);
 	writeFileSync(`${repo}/app/server.mjs`, 'export {};\n'); writeFileSync(`${repo}/app/public/app.js`, '1;\n'); writeFileSync(`${repo}/app/package.json`, '{}\n'); writeFileSync(`${repo}/app/package-lock.json`, '{}\n');
 	git('init', '-q', '-b', 'master'); git('add', '-A'); git('commit', '-qm', 'one'); const head = git('rev-parse', 'HEAD').trim();
@@ -121,3 +126,4 @@ try {
 } catch (e) { failed++; console.log('FAIL exception', e.stack); }
 finally { await stop(); rmSync(D, { recursive: true, force: true }); }
 console.log(failed ? `${failed} FAILED` : 'all ok'); process.exit(failed ? 1 : 0);
+}

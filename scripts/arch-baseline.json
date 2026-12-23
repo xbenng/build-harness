@@ -83,10 +83,10 @@
 		"app/lib/board.mjs": 847,
 		"app/lib/chat.mjs": 2077,
 		"app/lib/viz.mjs": 803,
-		"app/public/app.js": 730,
+		"app/public/app.js": 723,
 		"app/public/js/sidebar.js": 1002,
 		"app/public/js/transcript.js": 967,
-		"app/public/js/viewer.js": 1120,
+		"app/public/js/viewer.js": 1113,
 		"app/server.mjs": 726
 	},
 	"exit": {
