@@ -20,7 +20,8 @@
 // the old server already recorded (recordedAt) is left alone, so nothing is woken twice; a deploy restart whose old server hung is
 // covered the same way.
 //
-// Working = a running or starting turn, a question or approval waiting inside one, background tasks (killed with the process), or
+// Working = a running or starting turn, a question or approval waiting inside one, background tasks (killed with the process; a
+// monitor too, though the deploy does not wait for one: its chat is told which stopped), or
 // messages of Ben's queued to go after a turn or for a free slot. Not: idle chats, chats with only "After the update restart" chips or
 // build's own queued messages (a wake-up behind the turn: those go out by themselves after the boot), asleep chats, /btw side chats
 // (store meta sideOf: a quick hidden answer, not work to resume), meeting hosts (they have no view), and chats that already have an
@@ -28,6 +29,7 @@
 import path from 'node:path';
 import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { readJson, writeJsonAtomic } from './store.mjs';
+import { workTasks, monitors } from './failover.mjs';
 
 export const MARKER = 'restart-wakes.json';
 export const SNAPSHOT = 'working-chats.json';
@@ -36,7 +38,6 @@ export const FRESH_MS = 10 * 60_000; // deploy.sh writes it seconds before the r
 export const HARD_MAX = 50, DEFAULT_MAX = 10;
 export const DEADLINE_S = 6 * 3600; // a backstop only: an after-restart hook fires at the next boot whatever its deadline
 
-const bgRunning = (l) => Boolean(l && ((l.bgTasks && l.bgTasks.length) || (l.tasks && [...l.tasks.values()].some((x) => x.background))));
 
 // what each view was doing, newest first; only views that were doing something
 export function interruptedChats(mgr, { exclude = () => false } = {}) {
@@ -48,7 +49,9 @@ export function interruptedChats(mgr, { exclude = () => false } = {}) {
 		const l = v.live, why = [];
 		if (v.starting || l?.working) why.push('running a turn');
 		if (l?.pending?.size) why.push('waiting for an answer');
-		if (bgRunning(l)) why.push('running background tasks');
+		if (workTasks(l).length) why.push('running background tasks');
+		// a deploy does not wait for a monitor (issue #127), so the wake-up says which ones stopped
+		const mon = monitors(l).map((t) => t.description || 'a monitor'); if (mon.length) why.push(`watching with ${mon.length === 1 ? 'a monitor' : `${mon.length} monitors`} (${mon.map((d) => String(d).slice(0, 80)).join('; ')})`);
 		if ((v.queued || []).some((q) => !q.system && (q.reason === 'after' || q.reason === 'slot'))) why.push('with a message queued');
 		if (!why.length) continue;
 		let title = null; try { title = v.status?.()?.title || meta?.title || null; } catch {}
@@ -61,9 +64,11 @@ export function message({ why, commit, by, cause }) {
 	const doing = why.join(', ');
 	const what = by === 'selfheal' ? `build stopped answering${cause ? ` (${cause})` : ''} and its self-heal watchdog restarted it`
 		: `build restarted to install a deploy${commit ? ` (commit ${commit.slice(0, 9)})` : ''}`;
+	if (why.length && why.every((w) => w.startsWith('watching with'))) // nothing else was cut: a deploy does not wait for a monitor (issue #127)
+		return `${what[0].toUpperCase()}${what.slice(1)} and stopped this chat's ${doing.replace(/^watching with (a )?/, '')}. Start it again if you still need it (or wake_me for a long wait); if not, say so in one line. The line above says which commit is live now.`;
 	return `Your turn was cut short: ${what} while this chat was ${doing}. `
 		+ 'Pick up where you left off: look at your last steps above, redo anything the restart killed (running commands, background tasks and subagents all stopped; '
-		+ 'a question card or approval you were waiting on was lost, so ask again if you still need it), and finish the task. '
+		+ 'a question card or approval you were waiting on was lost, so ask again if you still need it; a monitor stopped too, so start it again if you still need it), and finish the task. '
 		+ 'If it was already done, say so in one line. The line above says which commit is live now.';
 }
 
