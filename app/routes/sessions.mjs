@@ -20,6 +20,7 @@ import { setCompact, compactNow } from '../lib/compaction.mjs';
 import { readTail, taskSummary } from '../lib/task-summary.mjs';
 import { folderThere } from '../lib/machine-projects.mjs';
 import { USER_NAME } from '../lib/site.mjs';
+import { sendOnce, SEND_ID } from '../lib/send-once.mjs';
 
 // a new chat on a paired machine (docs/dev/remote-machines.md): the folder is that machine's own path, and it must exist there
 async function createRemote(chat, b, res) {
@@ -33,6 +34,7 @@ async function createRemote(chat, b, res) {
 // the names server.mjs hands over that are defined after the table is built (shares, suggestions, ctlWhen) arrive as functions
 export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watcher, records, bgReplies, carry = null, UUID, defaults = null, moveRoots, pageVersion, HISTORY_TAIL, historyCut, LOCK_LOCAL, suggestions, suggestionList, suggestPing, shares, shareOf, ctlWhen }) {
 	const where = { id: UUID };
+	const once = sendOnce(); // POST /messages: a repeat of a message id is answered with the first result (lib/send-once.mjs, #114)
 	// the prelude of every per-session route: the chat's view, or 404
 	const withView = (fn) => async (ctx) => {
 		const v = await chat.view(ctx.params.id);
@@ -295,12 +297,13 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			if ((b.files || []).length > 8) throw new HttpError(400, 'At most 8 files per message.');
 			const files = (b.files || []).map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.data }));
 			if (!text.trim() && !images.length && !files.length) throw new HttpError(400, 'empty message');
+			if (b.cid !== undefined && (typeof b.cid !== 'string' || !SEND_ID.test(b.cid))) throw new HttpError(400, 'cid must be 8 to 64 letters, digits, - or _');
 			// from another chat (the control socket: buildctl send) the default is INTO the running turn, so it is seen at
 			// the chat's next step without cutting its work (Ben, 2026-11-19, replacing 11-18's preempt default); `queue: true`
 			// waits behind the turn; a cut needs `when: "interrupt"` AND `cut: true` (ctlWhen). Bare `after` / `interrupt` from
 			// tool processes started before the change count as the default, so running chats get it at once.
 			const when = who.ctl ? ctlWhen(b) : ['after', 'interrupt'].includes(b.when) ? b.when : 'now';
-			return json(res, 202, await chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}) })); // the message box (another chat's send_message: no via, it has its own header)
+			return json(res, 202, await once.run(v.id, b.cid ?? null, async () => chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}) }))); // the message box (another chat's send_message: no via, it has its own header)
 		}), { where }],
 		// send with reply: true (tools/build-mcp.mjs): the message goes out like /messages with a marker in its first line; read the reply with GET /reply
 		['POST', '/api/sessions/:id/ask/**', postOnly(async ({ req, res, who, v, b }) => {

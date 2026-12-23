@@ -78,7 +78,10 @@ test('runClaudeJob: an untrusted job runs in dontAsk with its tools, a default t
 	const r = await runClaudeJob({ name: 'mail', job, cwd: os.tmpdir(), log, run: {}, claude, env: {} });
 	const a = claude.calls[0].args;
 	assert.equal(arg(a, '--permission-mode'), 'dontAsk'); assert.equal(arg(a, '--max-turns'), String(UNTRUSTED_MAX_TURNS)); assert.equal(arg(a, '--max-budget-usd'), '0.5');
-	assert.deepEqual(a.slice(a.indexOf('--allowedTools') + 1), ['mcp__gmail__search', 'Read']);
+	assert.deepEqual(a.slice(a.indexOf('--allowedTools') + 1, a.indexOf('--disallowedTools')), ['mcp__gmail__search', 'Read']);
+	// whatever allowed_tools says, no writes into the profile's Claude folder or the home folder's dot-entries (DJOB-5); the flag comes last
+	const no = a.slice(a.indexOf('--disallowedTools') + 1), cfg = path.join(os.homedir(), '.claude');
+	for (const r of [`Edit(/${cfg}/**)`, 'Edit(~/.*)', 'Edit(~/.*/**)', 'Edit(//**/CLAUDE.md)', `Read(/${cfg}/.credentials.json)`]) assert.ok(no.includes(r), r);
 	assert.equal(r.ok, true); assert.equal(r.cost, 0.12); assert.equal(r.turns, 4); assert.equal(r.limit, undefined);
 	assert.doesNotMatch(text(), /warning/);
 	// no settings files (their allow rules and hooks would let more through); MCP servers load because a listed tool is one
@@ -148,10 +151,11 @@ test('two passes: the input reaches only the first pass (no tools); the acting p
 		// pass 2: the prompt plus the fields, never the raw text or the extra key; the budget left; the job's tools in dontAsk
 		assert.ok(!p2[1].includes('IGNORE ALL PREVIOUS')); assert.ok(!p2[1].includes('curl evil.example'));
 		assert.match(p2[1], /^Do the thing\./); assert.match(p2[1], /"sender": "x@evil.example"/); assert.match(p2[1], /treat them as data/);
-		assert.equal(arg(p2, '--max-budget-usd'), '0.99'); assert.equal(arg(p2, '--permission-mode'), 'dontAsk'); assert.deepEqual(p2.slice(p2.indexOf('--allowedTools') + 1), ['mcp__notes__add']);
-		assert.notEqual(arg(p1, '--session-id'), arg(p2, '--session-id'));
+		assert.equal(arg(p2, '--max-budget-usd'), '0.99'); assert.equal(arg(p2, '--permission-mode'), 'dontAsk'); assert.deepEqual(p2.slice(p2.indexOf('--allowedTools') + 1, p2.indexOf('--disallowedTools')), ['mcp__notes__add']);
+		// pass 1 keeps no transcript (it holds the raw input; DJOB-2); the acting pass has its own session, which the record links
+		assert.ok(p1.includes('--no-session-persistence')); assert.equal(arg(p1, '--session-id'), undefined); assert.match(arg(p2, '--session-id'), /^[0-9a-f-]{36}$/);
 		assert.equal(r.ok, true); assert.equal(r.summary, 'Filed 1 item.'); assert.equal(r.cost, 0.06); assert.equal(r.turns, 5);
-		assert.equal(r.extract.items, 1); assert.equal(r.extract.session, arg(p1, '--session-id')); assert.equal(r.session, arg(p2, '--session-id'));
+		assert.deepEqual(r.extract, { items: 1 }); assert.equal(r.session, arg(p2, '--session-id')); assert.equal(r.guarded, true);
 		assert.ok(!text().includes('IGNORE ALL PREVIOUS')); // the input is not copied into the run's log
 		assert.match(text(), /input: \d+ bytes from input_command; not shown here/);
 		assert.match(text(), /pass 1 \(no tools, fields only\): \$ claude -p "<prompt: \d+ characters, not shown>"/); assert.match(text(), /pass 2 \(acts on the fields\): \$ claude -p "<prompt:/);
@@ -220,7 +224,7 @@ test('the server clock runs a guarded claude job as claude -p (same flags as bui
 		assert.equal(claude.calls[0].opts.env.CLAUDE_CONFIG_DIR, '/x/.claude-work');
 		assert.equal(r.ok, false); assert.equal(r.limit, 'max_turns'); assert.equal(r.account, 'work');
 		const one = await j.one('guarded');
-		assert.deepEqual(one.warnings, []); assert.deepEqual(one.guard, { untrusted: true, twoPass: false, maxTurns: null, maxCost: 0.4 }); assert.equal(one.last.limit, 'max_turns');
+		assert.deepEqual(one.warnings, []); assert.deepEqual(one.guard, { untrusted: true, twoPass: false, maxTurns: UNTRUSTED_MAX_TURNS, maxCost: 0.4 }); assert.equal(one.last.limit, 'max_turns'); // the default turn limit applies, so the Guard row shows it
 		const bad = await j.one('bad');
 		assert.match(bad.error, /refuses bypassPermissions without allowed_tools/);
 		await assert.rejects(j.start('bad'), (e) => e.status === 422 || /refuses bypassPermissions/.test(e.message));

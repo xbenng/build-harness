@@ -114,14 +114,96 @@ export const maxTurnsOf = (job) => job.max_turns || (job.untrusted_input ? UNTRU
 // would trade a trusted job's chat (build's hook, live in the sidebar) for a bare claude -p; a chat run logs them as not applied
 export const needsPrint = (job) => job?.type === 'claude' && Boolean(job.untrusted_input || job.input_command);
 
-// what the Jobs panel and each run's log warn about. Warnings only: a job that ran before keeps running until it is migrated.
-export function jobWarnings(job) {
+/* What the Jobs panel and each run's log warn about. Warnings only: a job that ran before keeps running until it is migrated.
+   chat: the server clock would run this job as a build chat (a trusted claude job on JOBS_CLOCK=builtin), which applies none of allowed_tools,
+   max_turns and max_cost_usd; otherwise it runs as claude -p, where the caps apply and allowed_tools does nothing in bypassPermissions mode.
+   cwd, home, protect: for judging an Edit scope (riskyTools below). */
+export function jobWarnings(job, { chat = false, cwd = null, home = os.homedir(), protect = [] } = {}) {
 	if (job?.type !== 'claude') return [];
-	const w = [], mode = job.permission_mode || 'bypassPermissions', tools = job.allowed_tools || [];
-	if (!job.untrusted_input && mode === 'bypassPermissions' && !tools.length) w.push('runs unwatched with every tool and connector (bypassPermissions, no allowed_tools); if it reads mail, texts or web pages, set untrusted_input = true and list allowed_tools');
-	if (!maxTurnsOf(job) && job.max_cost_usd == null) w.push('no turn or spend limit (max_turns, max_cost_usd)');
-	if (job.untrusted_input && tools.some((t) => /^Bash(\((\*|\*:\*)?\))?$/.test(t))) w.push('allowed_tools has unscoped Bash: whatever the input says can run any command; scope it, e.g. Bash(python3 -I /path/script.py:*)');
+	const w = [], mode = job.permission_mode || 'bypassPermissions', tools = job.allowed_tools || [], chatRun = chat && !needsPrint(job);
+	if (!job.untrusted_input && mode === 'bypassPermissions') w.push(tools.length
+		? `allowed_tools does nothing here: bypassPermissions lets every tool and connector through${chatRun ? '' : ' (permission_mode = "dontAsk" runs only the listed ones)'}; if it reads mail, texts or web pages, set untrusted_input = true`
+		: 'runs unwatched with every tool and connector (bypassPermissions, no allowed_tools); if it reads mail, texts or web pages, set untrusted_input = true and list allowed_tools');
+	const unapplied = chatRun ? [job.max_turns != null && `max_turns = ${job.max_turns}`, job.max_cost_usd != null && `max_cost_usd = ${job.max_cost_usd}`, tools.length && `allowed_tools (${tools.length})`].filter(Boolean) : [];
+	if (unapplied.length) w.push(`not applied: ${unapplied.join(', ')}. This clock runs a trusted claude job as a build chat, which does not enforce them; untrusted_input = true runs it as claude -p, where they apply`);
+	else if (chatRun || (!maxTurnsOf(job) && job.max_cost_usd == null)) w.push('no turn or spend limit (max_turns, max_cost_usd)');
+	if (job.untrusted_input) for (const r of riskyTools(tools, { cwd, home, protect })) w.push(`allowed_tools has ${JSON.stringify(r.tool)}: ${r.why}`);
 	return w;
+}
+
+/* The allowed_tools entries that make the untrusted-input guard meaningless (delta audit DJOB-5): a regex over tool strings will always miss
+   some interpreter, so this is advice; the hard part is the write deny runClaudeJob adds (guardDenies). -> [{ tool, why }] */
+const SHELLS = /^(source|\.|sh|bash|zsh|dash|ksh|mksh|fish|csh|tcsh|busybox|python[\d.]*|pypy[\d.]*|node(js)?|deno|bun|perl[\d.]*|ruby|php[\d.]*|lua[\d.]*|luajit|tclsh|osascript|pwsh|powershell|R|Rscript|julia)$/;
+const EVAL_FLAG = /^(-c|-e|-E|-r|--eval|--exec|--command|-Command|-p|--print)$/;
+// tools that run other commands of their own when nothing fixed follows them (git -c, find -exec, sed's e, make, npx, ssh, tmux send-keys, …)
+const RUNNERS = /^(git|find|awk|gawk|mawk|sed|gsed|make|gmake|npx|npm|pnpm|yarn|uv|uvx|pip|pip3|pipx|ssh|tmux|screen|docker|podman|kubectl|systemctl|crontab|at|build-job|cjob|ansible|rsync)$/;
+const ALWAYS = /^(claude|claude-work|sudo|doas|su|runuser|pkexec)$/; // another agent, or another user: no prefix makes these safe
+const WRAPPERS = /^(env|exec|eval|xargs|nohup|nice|ionice|timeout|time|command|builtin|stdbuf|setsid|chroot|unshare|nsenter|flock|watch|parallel|script|systemd-run|chrt|taskset|caffeinate)$/;
+function shellPrefix(tokens) { // the Bash(...) prefix lets any command through once what follows it is free
+	if (!tokens.length) return true;
+	const prog = path.basename(tokens[0]), rest = tokens.slice(1);
+	if (ALWAYS.test(prog)) return true;
+	if (RUNNERS.test(prog)) return rest.every((t) => t.startsWith('-'));
+	if (WRAPPERS.test(prog)) return shellPrefix(rest.filter((t) => !/^-/.test(t) && !/^[A-Za-z_]\w*=/.test(t) && !/^\d+(\.\d+)?[smhd]?$/.test(t)));
+	if (!SHELLS.test(prog)) return false;
+	const ev = rest.findIndex((t) => EVAL_FLAG.test(t));
+	return rest.every((t) => t.startsWith('-')) || (ev >= 0 && ev === rest.length - 1);
+}
+// an Edit/Write scope's folder, as Claude Code reads one: //abs, ~/home, anything else from the job's folder; the part before the first glob
+const scopeBase = (p, cwd, home) => {
+	const s = p.split(/[*?[{]/)[0];
+	const abs = s.startsWith('//') ? s.slice(1) : s === '~' || s.startsWith('~/') ? path.join(home, s.slice(1)) : path.join(cwd || home, s.replace(/^\/+/, ''));
+	return path.resolve(abs);
+};
+// a whole connector: mcp__server, mcp__server__*, mcp__* (server names may hold single underscores; a tool is mcp__server__tool)
+const wholeServer = (name, sc) => name.startsWith('mcp__') && (sc === '*' || !name.slice(5).includes('__') || /__\*?$/.test(name.slice(5)) || name.includes('*'));
+const within = (dir, p) => p === dir || p.startsWith(dir.endsWith('/') ? dir : dir + '/');
+export function riskyTools(tools, { cwd = null, home = os.homedir(), protect = [] } = {}) {
+	const out = [];
+	for (const t of tools) {
+		const m = /^([\w*.-]+)(?:\((.*)\))?$/s.exec(String(t).trim()); if (!m) continue;
+		const [, name, scope = ''] = m, sc = scope.trim();
+		if (name === 'Bash') {
+			const pre = sc.split('*')[0].replace(/:\s*$/, '').trim();
+			if (!pre) out.push({ tool: t, why: 'unscoped Bash: whatever the input says can run any command; scope it, e.g. Bash(python3 -I /path/script.py:*)' });
+			else if (shellPrefix(pre.split(/\s+/))) out.push({ tool: t, why: `"${pre}" starts a shell or interpreter on whatever follows, so this is unscoped Bash; scope it to one script, e.g. Bash(python3 -I /path/script.py:*)` });
+		} else if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) {
+			const base = sc ? scopeBase(sc, cwd, home) : '/';
+			const risky = base === '/' || within(base, home) || protect.some((d) => d && (within(base, d) || within(d, base))) || (within(home, base) && base !== home && path.relative(home, base).startsWith('.'));
+			if (risky) out.push({ tool: t, why: `${sc ? `it reaches ${base}` : 'unscoped, it reaches every folder'}: that covers the home folder, the jobs folder, build's state or Claude's settings, so whatever the input says could plant a job or a command that later runs as you; scope it to the folder the job writes, e.g. ${name}(//path/to/output/**)` });
+		} else if (name === 'WebFetch' && (!sc || sc === '*' || sc === 'domain:*')) out.push({ tool: t, why: 'unscoped web fetches can send what the run read to any address, and read more untrusted text; scope it, e.g. WebFetch(domain:example.com)' });
+		else if (name === 'WebSearch') out.push({ tool: t, why: 'search queries can carry what the run read out to the web; leave it out unless the job needs it' });
+		else if (name === 'Task' || name === 'Agent') out.push({ tool: t, why: 'lets the run start subagents that act on what a pass that read the input tells them; leave it out unless the job needs it' });
+		else if (name === '*') out.push({ tool: t, why: 'allows every tool and connector; list the tools the job needs' });
+		else if (wholeServer(name, sc)) out.push({ tool: t, why: 'allows every tool of that connector, including any that send, post or delete; list the tools one by one, e.g. mcp__server__search' });
+	}
+	return out;
+}
+
+/* What an untrusted job's acting pass never gets, whatever allowed_tools says (--disallowedTools; Edit rules cover every file-writing tool, and the
+   CLI applies them to the paths of the shell commands it parses, cp, tee, mv and the like, but not to an interpreter's own writes):
+   - writes into the jobs folder (a job.toml there is loaded and run), build's state, the profile's Claude folder, every dot-entry of the home folder
+     (shell start-up files, ~/.config/systemd, ~/.local/bin), any CLAUDE.md or CLAUDE.local.md (standing instructions for later chats), and the files
+     input_command names (the job's own fetch script runs again next time, as the user);
+   - reads of ssh, gpg and cloud keys and of the profile's login (.credentials.json).
+   Checked against the real CLI (2.1.357) on 2026-12-23: each write refused, other writes go through. A path holding ( or ) cannot be written as a
+   rule and is left out. */
+const SCRIPTISH = /\.(py|sh|bash|zsh|js|mjs|cjs|ts|rb|pl|php|lua|r|jl|ps1)$/i;
+// the files input_command names that exist as regular files when the run starts (never a folder: `cd /job/dir && python3 fetch.py` must not make the
+// job's own folder unwritable); one bounded stat each. A module the script imports, a Makefile or package.json it runs through are not found here:
+// keep a guarded job's scripts in a folder its allowed_tools cannot write
+export async function inputFiles(inputCommand, { cwd = null, home = os.homedir(), timeoutMs = 2000 } = {}) {
+	const abs = (t) => (t === '~' || t.startsWith('~/') ? path.join(home, t.slice(1)) : path.resolve(cwd || home, t));
+	const cand = [...new Set(String(inputCommand || '').split(/[\s;&|<>()]+/).map((t) => t.replace(/^['"]|['"]$/g, '')).filter((t) => t && !t.startsWith('-') && !t.includes('=') && !t.includes('$') && !/^[a-z]+:\/\//i.test(t) && (t.includes('/') || SCRIPTISH.test(t))).map(abs))].slice(0, 20);
+	const out = [];
+	for (const f of cand) if (await bounded(fs.stat(f), timeoutMs, 'stat').then((st) => st.isFile(), () => false)) out.push(f);
+	return out;
+}
+export function guardDenies({ dirs = [], configDir = null, files = [] } = {}) {
+	const ok = (p) => !/[()]/.test(p);
+	const roots = [...new Set([...dirs, configDir].filter(Boolean).map((d) => path.resolve(d)))].filter(ok);
+	return [...roots.map((d) => `Edit(/${d}/**)`), 'Edit(~/.*)', 'Edit(~/.*/**)', 'Edit(//**/CLAUDE.md)', 'Edit(//**/CLAUDE.local.md)', ...[...new Set(files)].filter(ok).map((f) => `Edit(/${path.resolve(f)})`),
+		'Read(~/.ssh/**)', 'Read(~/.gnupg/**)', 'Read(~/.aws/**)', ...(configDir && ok(path.resolve(configDir)) ? [`Read(/${path.resolve(configDir)}/.credentials.json)`] : [])];
 }
 
 /* fields = { name = "string" | "string:N" | "boolean" | "integer" | "number" | ["one", "of", "these"] } -> { name: { type, max?, values? } }; throws a message */
@@ -214,12 +296,15 @@ export function captureCmd({ command, cwd, env, log, run, ms, max = EXTRACT_MAX_
    leave the job's own env alone). --session-id is ours (a fresh uuid), so even a run that times out or dies has a transcript to link. The summary is the
    JSON `result`; cost, turns and is_error come from it. With input_command, the two passes above (cost and turns are their sum; session is the acting pass).
    -> { ok, rc, summary, cost, turns, session, account, cwd, limit?, extract? } (the finishRun record). */
-export async function runClaudeJob({ name, job, cwd, log, run, account = null, cfgDir, sessionId = randomUUID(), claude = claudeRun, env: baseE = baseEnv(), settings = null, now = () => Date.now() }) { // settings: --settings JSON (the default auto-compact point, lib/compaction.mjs scheduledSettings)
+export async function runClaudeJob({ name, job, cwd, log, run, account = null, cfgDir, sessionId = randomUUID(), claude = claudeRun, env: baseE = baseEnv(), settings = null, protect = [], home = os.homedir(), beforeAct = null, now = () => Date.now() }) { // protect: folders an untrusted job may never write (the jobs folder, build's state; guardDenies); beforeAct(session): locks the acting pass's chat before it starts (lib/job-chats.mjs pending) // settings: --settings JSON (the default auto-compact point, lib/compaction.mjs scheduledSettings)
 	const env = { ...baseE, ...Object.fromEntries(Object.entries(job.env || {}).map(([k, v]) => [k, String(v)])), BUILD_JOB: name, BUILD_JOB_NAME: name, CJOB_NAME: name };
 	if (cfgDir === null) delete env.CLAUDE_CONFIG_DIR; else if (cfgDir) env.CLAUDE_CONFIG_DIR = cfgDir;
 	const deadline = now() + parseDuration(job.timeout), left = () => Math.max(1000, deadline - now());
-	const base = { session: sessionId, ...(account ? { account } : {}), cwd };
-	for (const w of jobWarnings(job)) log.write(`[build] warning: ${w}\n`);
+	// pre: a record from before the acting pass ran, so with no session (pass 1 keeps none: --no-session-persistence); guarded: the acting pass's chat is
+	// marked so continuing it is refused (lib/job-chats.mjs markJobChat), on every outcome
+	const pre = { ...(account ? { account } : {}), cwd, ...(job.untrusted_input ? { guarded: true } : {}) }, base = { ...pre, session: sessionId };
+	const cfg = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), shield = [...protect, cfg];
+	for (const w of jobWarnings(job, { cwd, home, protect: shield })) log.write(`[build] warning: ${w}\n`);
 	const acct = account ? `  (account ${account}${env.CLAUDE_CONFIG_DIR ? ', ' + env.CLAUDE_CONFIG_DIR : ''})` : '';
 	// one claude call; a timeout, a stop or a launch failure ends the run here (end: the record)
 	const pass = async (args, label, hide = false) => { // hide: the prompt holds the input or fields drawn from it, so the log shows only its length
@@ -238,35 +323,37 @@ export async function runClaudeJob({ name, job, cwd, log, run, account = null, c
 		const spec = checkFields(job.fields), maxItems = job.max_items || EXTRACT_MAX_ITEMS;
 		// the whole first-pass prompt must fit one argv entry (128 KiB): the input gets what the preamble, extract_prompt and field list leave
 		const room = Math.min(EXTRACT_MAX_INPUT, ARG_ROOM - bytes(extractPrompt(job, spec, '')));
-		if (room < 1000) return { ...base, ok: false, rc: 2, summary: 'extract_prompt and fields leave no room for the input (shorten them)' };
+		if (room < 1000) return { ...pre, ok: false, rc: 2, summary: 'extract_prompt and fields leave no room for the input (shorten them)' };
 		const inp = await captureCmd({ command: job.input_command, cwd, env, log, run, ms: left(), max: room });
-		if (!inp.ok) { log.write(`\n[build] ${inp.why}\n`); return { ...base, ok: false, rc: inp.rc || 1, summary: inp.why }; }
+		if (!inp.ok) { log.write(`\n[build] ${inp.why}\n`); return { ...pre, ok: false, rc: inp.rc || 1, summary: inp.why }; }
 		const text = inp.out.trim();
 		log.write(`[build] input: ${bytes(text)} bytes from input_command${inp.cut ? ` (cut at ${room})` : ''}; not shown here\n`);
-		if (!text) { log.write('[build] no input; nothing to do\n'); return { ...base, ok: true, rc: 0, summary: 'no input; nothing to do', extract: { items: 0 } }; }
-		const sid1 = randomUUID();
-		const a1 = ['-p', extractPrompt(job, spec, text), '--output-format', 'json', '--session-id', sid1, '--model', job.model || 'sonnet', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
+		if (!text) { log.write('[build] no input; nothing to do\n'); return { ...pre, ok: true, rc: 0, summary: 'no input; nothing to do', extract: { items: 0 } }; }
+		// no transcript for this pass: it holds the raw input, and a saved one would be a chat build lists and that resumes with every tool (DJOB-2)
+		const a1 = ['-p', extractPrompt(job, spec, text), '--output-format', 'json', '--no-session-persistence', '--model', job.model || 'sonnet', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
 			'--permission-mode', 'dontAsk', '--max-turns', '3', '--json-schema', JSON.stringify(fieldsSchema(spec, maxItems))];
 		if (job.max_cost_usd != null) a1.push('--max-budget-usd', String(job.max_cost_usd));
 		const p1 = await pass(a1, 'pass 1 (no tools, fields only)', true);
 		if (!p1.end) p1.res = readResult(p1.r, job, true);
-		if (p1.end) return { ...base, session: sid1, ...p1.end };
-		sum(p1.res); extract = { session: sid1, items: 0 };
-		if (p1.res.rc !== 0) { log.write(`\n[build] pass 1 failed: ${p1.res.summary}\n`); return { ...base, session: sid1, ok: false, rc: p1.res.rc, summary: `pass 1: ${p1.res.summary}`, ...(p1.res.limit ? { limit: p1.res.limit } : {}), ...totals() }; }
+		if (p1.end) return { ...pre, ...p1.end };
+		sum(p1.res); extract = { items: 0 };
+		if (p1.res.rc !== 0) { log.write(`\n[build] pass 1 failed: ${p1.res.summary}\n`); return { ...pre, ok: false, rc: p1.res.rc, summary: `pass 1: ${p1.res.summary}`, ...(p1.res.limit ? { limit: p1.res.limit } : {}), ...totals() }; }
 		let out = p1.res.j?.structured_output; if (out == null) try { out = JSON.parse(String(p1.res.j?.result || '').replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch {}
 		const clean = cleanItems(out, spec, maxItems), act = actPrompt(job, clean.items, clean.dropped), { items, dropped } = act;
 		Object.assign(extract, { items: items.length, ...(dropped ? { dropped } : {}) });
 		log.write(`[build] pass 1: ${items.length} item(s)${dropped ? `, ${dropped} dropped` : ''}\n`);
-		if (!items.length && dropped) return { ...base, session: sid1, ok: false, rc: 1, summary: `all ${dropped} item(s) dropped (malformed or over the size limit); nothing acted on`, ...totals() };
-		if (!items.length) return { ...base, session: sid1, ok: true, rc: 0, summary: 'no items in the input; nothing to do', ...totals() };
+		if (!items.length && dropped) return { ...pre, ok: false, rc: 1, summary: `all ${dropped} item(s) dropped (malformed or over the size limit); nothing acted on`, ...totals() };
+		if (!items.length) return { ...pre, ok: true, rc: 0, summary: 'no items in the input; nothing to do', ...totals() };
 		prompt = act.prompt;
 	}
 	const args = ['-p', prompt, '--output-format', 'json', '--session-id', sessionId, '--model', job.model || 'sonnet', '--permission-mode', runMode(job)];
 	const mt = maxTurnsOf(job); if (mt) args.push('--max-turns', String(mt));
-	if (job.max_cost_usd != null) { const b = Math.round((job.max_cost_usd - spent) * 1e6) / 1e6; if (b <= 0) return { ...base, ok: false, rc: 1, limit: 'max_cost_usd', summary: `stopped at the spend cap (max_cost_usd = ${job.max_cost_usd}) before the acting pass`, ...totals() }; args.push('--max-budget-usd', String(b)); }
+	if (job.max_cost_usd != null) { const b = Math.round((job.max_cost_usd - spent) * 1e6) / 1e6; if (b <= 0) return { ...pre, ok: false, rc: 1, limit: 'max_cost_usd', summary: `stopped at the spend cap (max_cost_usd = ${job.max_cost_usd}) before the acting pass`, ...totals() }; args.push('--max-budget-usd', String(b)); }
 	if (settings) args.push('--settings', settings);
 	if (job.untrusted_input) { args.push('--setting-sources', ''); if (!(job.allowed_tools || []).some((t) => t.startsWith('mcp__'))) args.push('--strict-mcp-config'); }
 	if (job.allowed_tools?.length) args.push('--allowedTools', ...job.allowed_tools);
+	if (job.untrusted_input) args.push('--disallowedTools', ...guardDenies({ dirs: protect, configDir: cfg, files: await inputFiles(job.input_command, { cwd, home }) })); // last: the flag takes every argument after it
+	if (job.untrusted_input && beforeAct) try { await beforeAct(sessionId); } catch (e) { log.write(`[build] could not lock the acting pass's chat before it starts (${e.message}); it is marked when the run ends\n`); }
 	const p2 = await pass(args, extract ? 'pass 2 (acts on the fields)' : '', Boolean(extract));
 	if (p2.end) return { ...base, ...p2.end, ...totals() };
 	const { r, res } = p2; sum(res);
@@ -288,7 +375,7 @@ export async function openLog(stateDir, name, id) {
 export async function finishRun({ dir, id, logPath, log, trigger, start, end, rec }) {
 	await new Promise((r) => { log.once('error', r); log.end(r); }); // a broken log stream must not stop the record being written
 	const out = { ok: Boolean(rec.ok), rc: rec.rc ?? (rec.ok ? 0 : 1), trigger, start: start / 1000, duration: Math.round((end - start) / 100) / 10,
-		summary: clip(rec.summary, 2000), log: logPath, ...(rec.cost != null ? { cost_usd: rec.cost } : {}), ...(rec.turns != null ? { turns: rec.turns } : {}), ...(rec.session ? { session_id: rec.session } : {}), ...(rec.account ? { account: rec.account } : {}), ...(rec.cwd && rec.account ? { cwd: rec.cwd } : {}), ...(rec.skipped ? { skipped: true } : {}), ...(rec.limit ? { limit: rec.limit } : {}), ...(rec.extract ? { extract: rec.extract } : {}) };
+		summary: clip(rec.summary, 2000), log: logPath, ...(rec.cost != null ? { cost_usd: rec.cost } : {}), ...(rec.turns != null ? { turns: rec.turns } : {}), ...(rec.session ? { session_id: rec.session } : {}), ...(rec.account ? { account: rec.account } : {}), ...(rec.cwd && rec.account ? { cwd: rec.cwd } : {}), ...(rec.skipped ? { skipped: true } : {}), ...(rec.limit ? { limit: rec.limit } : {}), ...(rec.extract ? { extract: rec.extract } : {}), ...(rec.guarded ? { guarded: true } : {}) };
 	await fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify(out, null, 1));
 	await pruneRuns(dir);
 	return out;
@@ -305,6 +392,35 @@ export async function lastOk(dir) {
 		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return Boolean(r.ok); } catch {} }
 	} catch {}
 	return null;
+}
+
+// the newest record's state for the push rules: { ok (null = no earlier run), owed (it failed and its failure push never arrived: pushed false) }
+export async function lastRun(dir) {
+	try {
+		const js = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
+		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return { ok: Boolean(r.ok), owed: !r.ok && r.pushed === false, id: f.slice(0, -5), rec: r }; } catch {} }
+	} catch {}
+	return { ok: null, owed: false };
+}
+// after a failure push: pushed true, or false with the push's argv, so the next run (it pushes again as if the job had been ok) or the
+// server's start (catchUpPushes) can send it. Best effort: a record that cannot be rewritten only loses that second chance.
+export async function markPushed(dir, id, sent, args) {
+	const f = path.join(dir, `${id}.json`);
+	try { const r = JSON.parse(await fs.readFile(f, 'utf8')); r.pushed = Boolean(sent); if (sent) delete r.push_args; else r.push_args = args; await fs.writeFile(f + '.tmp', JSON.stringify(r, null, 1)); await fs.rename(f + '.tmp', f); } catch {}
+}
+// at the server's start: each job whose newest run failed in the last maxAgeMs with a failure push that never arrived (build was down
+// or restarting) gets it now, marked as late. push(args) -> what the router reached (0 = nothing: it stays owed for the next run).
+export async function catchUpPushes({ stateDir, push, now = Date.now(), maxAgeMs = 24 * 3600_000 }) {
+	let names = []; try { names = (await fs.readdir(stateDir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return 0; }
+	let sent = 0;
+	for (const name of names) {
+		const dir = path.join(stateDir, name, 'runs'), last = await lastRun(dir);
+		if (!last.owed || !Array.isArray(last.rec.push_args) || !last.rec.push_args.length || !(last.rec.start * 1000 >= now - maxAgeMs)) continue;
+		const args = last.rec.push_args.map(String); args[args.length - 1] += '\n(sent late: build could not be reached when it failed)';
+		let n = 0; try { n = await push(args); } catch (e) { console.error(`[jobs] late push for ${name}:`, e.message); }
+		if (n) { sent++; await markPushed(dir, last.id, true); }
+	}
+	return sent;
 }
 
 /* cjob's push rules (tools/cjob/cjob record()): a failure pushes only on the ok -> failed transition (a job that runs every minute

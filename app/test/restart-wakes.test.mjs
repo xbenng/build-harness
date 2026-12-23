@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 const { Wakes } = await import('../lib/wakes.mjs');
 const { ChatManager } = await import('../lib/chat.mjs');
-const { recordInterrupted, interruptedChats, MARKER, FRESH_MS } = await import('../lib/restart-wakes.mjs');
+const { recordInterrupted, interruptedChats, recordAtBoot, keepWorkingSnapshot, MARKER, SNAPSHOT, FRESH_MS } = await import('../lib/restart-wakes.mjs');
 
 const COMMIT = 'abcdef1234567890abcdef1234567890abcdef12';
 const live = (o = {}) => ({ working: false, pending: new Map(), bgTasks: [], tasks: new Map(), lastActivity: 0, ...o });
@@ -132,4 +132,78 @@ test('the next boot wakes the chat with the live commit in the reason, through C
 test('interruptedChats: meeting hosts and views without an id are not chats', () => {
 	const mgr = { views: new Map([['', { id: '' }], ['a', { id: 'a', live: live({ working: true }), queued: [] }]]) };
 	assert.deepEqual(interruptedChats(mgr).map((c) => c.id), ['a']);
+});
+
+// DOPS-3 (2026-12-23): the self-heal watchdog restarts a HUNG server, which cannot run its SIGTERM handler. The server keeps a snapshot
+// of the working chats; the next server reads it with the watchdog's marker at boot.
+const snapFile = (R) => path.join(R.dir, SNAPSHOT);
+const readSnap = (R) => (existsSync(snapFile(R)) ? JSON.parse(readFileSync(snapFile(R), 'utf8')) : null);
+
+test('the working-chats snapshot follows the working list, is rewritten only when it changes, and goes at a clean stop', async () => {
+	const R = rig();
+	try {
+		const v = R.add('chat-aaaa-1', { live: live({ working: true, lastActivity: 2 }) }); R.add('chat-idle-1', { live: live() });
+		let t = 1000; const k = keepWorkingSnapshot({ chat: R.mgr, dataDir: R.dir, everyMs: 3_600_000, now: () => t });
+		await k.tick();
+		assert.deepEqual(readSnap(R).chats, [{ id: 'chat-aaaa-1', title: 'chat chat-aaaa-1', why: ['running a turn'] }]); assert.equal(readSnap(R).at, 1000);
+		t = 2000; await k.tick(); assert.equal(readSnap(R).at, 1000, 'unchanged list: not rewritten');
+		v.live.pending.set('q', {}); await k.tick(); assert.deepEqual(readSnap(R).chats[0].why, ['running a turn', 'waiting for an answer']); assert.equal(readSnap(R).at, 2000);
+		v.live = live(); await k.tick(); assert.equal(readSnap(R), null, 'nothing working: no file');
+		v.live = live({ working: true }); await k.tick(); assert.ok(readSnap(R));
+		await k.clear(); assert.equal(readSnap(R), null); await k.tick(); assert.equal(readSnap(R), null, 'stopped: no more writes');
+	} finally { R.done(); }
+});
+
+test('boot after a self-heal restart of a hung server: the snapshot chats wake on this boot, saying the watchdog restarted build', async () => {
+	const R = rig();
+	try {
+		writeFileSync(snapFile(R), JSON.stringify({ at: Date.now() - 120_000, pid: 1, chats: [
+			{ id: 'chat-work-1', title: 'Work one', why: ['running a turn'] }, { id: 'chat-bg-0001', title: null, why: ['running background tasks'] },
+			{ id: '../bad', why: ['x'] }, { id: 'chat-hooked', why: ['running a turn'] }] }));
+		R.marker({ commit: undefined, from: undefined, by: 'selfheal', why: 'no answer (curl exit 28: timed out after 15 s)', max: 10 });
+		for (const id of ['chat-work-1', 'chat-bg-0001', 'chat-hooked']) R.add(id); // asleep in the new server
+		const w = R.wakes();
+		await w.create('chat-hooked', { message: 'mine', after_restart: true }, { boot: 'older' }); // a deploying chat's own hook: left alone
+		const out = await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet });
+		assert.deepEqual(out.chats.map((c) => c.id), ['chat-work-1', 'chat-bg-0001']); assert.equal(out.atBoot, true);
+		assert.ok(R.readMarker().recordedAt); assert.equal(R.readMarker().by, 'selfheal');
+		// a second read (a second boot) does nothing more
+		assert.equal(await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet }), null);
+		// this server's start() delivers them (they belong to the boot before)
+		await w.start();
+		const got = R.mgr.delivered.filter((d) => d.chat !== 'chat-hooked');
+		assert.equal(got.length, 2);
+		assert.match(got[0].text, /^\[Wake-up [0-9a-f]{8} from build: build restarted; live commit abcdef123\]\nYour turn was cut short: build stopped answering \(no answer \(curl exit 28: timed out after 15 s\)\) and its self-heal watchdog restarted it while this chat was running a turn\./);
+		assert.match(got[1].text, /while this chat was running background tasks/);
+	} finally { R.done(); }
+});
+
+test('boot: no marker, an already-recorded marker, a stale one, or no snapshot wake no one; the cap holds', async () => {
+	const R = rig();
+	try {
+		const snap = (n) => writeFileSync(snapFile(R), JSON.stringify({ at: Date.now(), chats: Array.from({ length: n }, (_, i) => ({ id: `chat-${String(i).padStart(4, '0')}`, why: ['running a turn'] })) }));
+		snap(3);
+		const w = R.wakes();
+		assert.equal(await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet }), null, 'no marker');
+		R.marker({ by: 'selfheal', recordedAt: Date.now() }); assert.equal(await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet }), null, 'the old server recorded it');
+		R.marker({ by: 'selfheal', at: Date.now() - FRESH_MS - 1000 }); assert.equal(await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet }), null, 'stale');
+		assert.equal(w.waiting().length, 0);
+		R.marker({ by: 'selfheal', max: 2 }); const out = await recordAtBoot({ wakes: w, dataDir: R.dir, log: quiet });
+		assert.equal(out.chats.length, 2); assert.equal(out.skipped.length, 1);
+		rmSync(snapFile(R)); R.marker({ by: 'selfheal' }); const none = await recordAtBoot({ wakes: R.wakes(), dataDir: R.dir, log: quiet });
+		assert.deepEqual(none.chats, []); assert.ok(R.readMarker().recordedAt);
+	} finally { R.done(); }
+});
+
+test('a self-heal restart the old server could still answer: recorded in the SIGTERM handler with the watchdog wording, no commit', async () => {
+	const R = rig();
+	try {
+		R.add('chat-alive-1', { live: live({ working: true }) });
+		R.marker({ commit: undefined, by: 'selfheal', why: 'HTTP 503' });
+		const out = await recordInterrupted({ chat: R.mgr, wakes: R.wakes(), dataDir: R.dir, log: quiet });
+		assert.equal(out.chats.length, 1);
+		R.mgr.views.get('chat-alive-1').live = null; await R.wakes().start();
+		assert.match(R.mgr.delivered[0].text, /build stopped answering \(HTTP 503\) and its self-heal watchdog restarted it/);
+		assert.doesNotMatch(R.mgr.delivered[0].text, /install a deploy/);
+	} finally { R.done(); }
 });

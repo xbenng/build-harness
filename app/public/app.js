@@ -31,7 +31,7 @@ import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
 import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
-import { upStroke, along, wheelStroke } from '/js/gesture.js';
+import { upStroke, along, wheelStroke, leftScrollable } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
 /* Build client. Consumes one thing per session: a replayable event log over
@@ -70,7 +70,7 @@ const wide = matchMedia('(min-width: 900px)'); // was further down: the viewer m
 const { restoreFocus } = initFocus({ S, $input: $('input'), fine, chatShown: () => chatShown() });
 const { openSheet, closeSheet, optBtn, keyList, radioList, SH } = initSheets({ $app, fine, checkVersion, restoreFocus });
 // the file viewer, files pane, pins and inline previews (js/viewer.js); R and stuck are reassigned here, so it reads them through accessors
-const { beforePop, sidesChanged, fileUrl, localRef, linkFiles, inlObserver, inlineFiles, V, openViewer, closeViewer, FILES, filesShown, noteToolFile, filesSoon, mediaKind, toggleFiles, filesSwipe, chatHasFiles, filesFollow, isPinned, togglePinned, pinsFollow, msgPinMarks, msgLabel, replyPin, viewerFollow } = initViewer({ st: { get R() { return R; }, get stuck() { return stuck; }, set stuck(v) { stuck = v; } }, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump: (...a) => paintJump(...a), loadAllOlder: (...a) => loadAllOlder(...a), closeSheet, keyList, go, btwOpen: (...a) => btwOpen(...a), btwShade: (...a) => btwShade(...a), popTarget });
+const { beforePop, sidesChanged, fileUrl, localRef, linkFiles, inlObserver, inlineFiles, V, openViewer, closeViewer, filesShown, noteToolFile, filesSoon, mediaKind, toggleFiles, filesPull, filesSwipe, chatHasFiles, filesFollow, isPinned, togglePinned, pinsFollow, msgPinMarks, msgLabel, replyPin, viewerFollow } = initViewer({ st: { get R() { return R; }, get stuck() { return stuck; }, set stuck(v) { stuck = v; } }, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump: (...a) => paintJump(...a), loadAllOlder: (...a) => loadAllOlder(...a), closeSheet, keyList, go, btwOpen: (...a) => btwOpen(...a), btwShade: (...a) => btwShade(...a), popTarget });
 const { noteView } = initViewHistory({ go, toast, POPOUT }); // ⌘← ⌘→ (Ctrl off a Mac) through the views this tab showed (js/view-history.js)
 initKeyHints({ S, POPOUT }); // hold ⌃ 0.5 s: 1-9 over the first nine identicons, the ⌃1-9 targets (js/keyhints.js)
 Object.assign(mdHooks, { fileUrl, localRef, linkFiles }); /* md() reaches the viewer through these */
@@ -240,7 +240,7 @@ $input.addEventListener('keydown', (e) => {
 	if (e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); if (!document.execCommand('insertText', false, '\n')) { $input.setRangeText('\n', $input.selectionStart, $input.selectionEnd, 'end'); $input.dispatchEvent(new Event('input')); } grow(); return; }
 	// a second Enter, on the now empty box, pushes the oldest waiting message (Ben, 2026-11-17): into the running turn when Claude is working
 	if (!e.shiftKey && !e.ctrlKey && !e.metaKey && fine && !hasContent() && S.status?.queued?.length) { e.preventDefault(); if (!e.repeat) pushQueued(); return; }
-	if (!e.shiftKey && fine) { e.preventDefault(); submit('now'); }
+	if (!e.shiftKey && (fine || e.metaKey || e.ctrlKey)) { e.preventDefault(); submit('now'); } // ⌘↵ / ⌃↵ sends on a touch screen too: an iPad's keyboard (no mouse: not fine, so ↵ is a new line there; Ben, 2026-12-22)
 });
 const TAB = Math.random().toString(36).slice(2, 10);
 // the message box lives in js/composer.js; settingsSheet goes in as a wrapper, since initChatSheets runs further down
@@ -585,9 +585,7 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	const EDGE = 28, OPEN_AT = 70;
 	let railTap = null, railAt = 0, railDy = 0, edgeTap = false;
 	const sideScrolled = (el) => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollLeft > 0 || el.matches?.('input[type=range], .thumbs, .chips')) return true; return false; };
-	// something under the finger that a leftward swipe would scroll (a wide code block or table not yet at its end)
-	const leftScrollable = (el) => { for (; el && el !== document.body; el = el.parentElement) { if (el.matches?.('input, textarea, input[type=range], .thumbs, .chips, .tasks')) return true; if (el.scrollWidth > el.clientWidth + 1 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; } return false; };
-	let filesOk = false, vw = 0; // a leftward swipe on the chat pulls the files pane in from the right (Ben, 2026-11-17)
+	let filesOk = false; // a leftward swipe on the chat pulls the files pane in from the right (Ben, 2026-11-17; the pull and its settle: js/viewer-split.js initFilesPull, shared with the wide layout's)
 	const drawer = $('drawer'), scrim = $('scrim');
 	// a hold in the sidebar on a phone never starts a text selection (it used to select the whole page and swallow touches; the CSS does the same for engines that honour it)
 	document.addEventListener('selectstart', (e) => { const t = e.target.nodeType === 1 ? e.target : e.target.parentElement; if (t && drawer.contains(t) && !t.closest('input, textarea, [contenteditable]') && matchMedia('(pointer: coarse)').matches) e.preventDefault(); });
@@ -641,16 +639,14 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 		if (mode === 'maybe') {
 			const dy = Math.abs(t.clientY - y0);
 			if (filesOk && along(-dx, dy, 14, 1.5) && e.cancelable) { // leftward: the files pane follows the finger in
-				mode = 'files'; x0 = t.clientX; dx = 0; document.activeElement?.blur?.();
-				V.fq = ''; openViewer(FILES); vw = V.el.getBoundingClientRect().width || innerWidth;
-				V.el.style.transition = 'none'; V.el.style.transform = `translateX(${vw}px)`;
+				mode = 'files'; x0 = t.clientX; dx = 0; document.activeElement?.blur?.(); filesPull.begin(e.timeStamp);
 				e.preventDefault(); return;
 			}
 			if ((!filesOk && dx < -10) || (dy > 10 && dy > Math.abs(dx))) { x0 = null; mode = null; return; } // leftward with no pane to pull, or a scroll
 			if (dx < 0) return;
 			if (along(dx, dy, 14, 1.5) && e.cancelable) { mode = 'open'; x0 = t.clientX; dx = 0; blurAll(); } else return; // from here the drawer follows the finger
 		}
-		if (mode === 'files') { e.preventDefault(); V.el.style.transform = `translateX(${Math.max(0, vw + Math.min(0, dx))}px)`; return; }
+		if (mode === 'files') { e.preventDefault(); filesPull.move(dx, e.timeStamp); return; }
 		if (mode === 'close' && Math.abs(t.clientY - y0) > Math.abs(dx) && Math.abs(dx) < 12) { x0 = null; mode = null; clear(); return; } // a scroll, not a swipe (clear(): a drag that had already moved the drawer left it stuck half-drawn)
 		if (mode === 'open') { e.preventDefault(); set(Math.max(0, Math.min(w, dx))); }
 		else if (dx < -12) { e.preventDefault(); set(Math.max(0, w + dx)); }
@@ -666,12 +662,7 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 			return;
 		}
 		if (mode === 'edge') { mode = null; return; } // never became a swipe: the frame had it all
-		if (mode === 'files') {
-			const el = V.el, keep = dx < -OPEN_AT; mode = null;
-			el.style.transition = 'transform .18s ease-out'; el.style.transform = keep ? '' : `translateX(${vw}px)`;
-			setTimeout(() => { el.style.transition = ''; if (!keep) { closeViewer(); el.style.transform = ''; } }, 190);
-			return;
-		}
+		if (mode === 'files') { mode = null; filesPull.end(e?.timeStamp ?? 0, e?.type === 'touchend'); return; } // open or back out by distance and flick
 		// the list refresh waits for the .22 s settle (2026-11-17, perf pass 2): its fetch + repaint landed on the release frames
 		if (mode === 'open' && edgeTap && e?.type === 'touchend' && Math.abs(dx) < 8 && railDy < 8 && Date.now() - railAt < 500) {
 			if (railTap?.isConnected) railFold(railTap);

@@ -38,5 +38,6 @@ export class MissingMachine {
 	sdk() { return Promise.reject(this._fail()); }
 	place() { return Promise.reject(this._fail()); }
 	shelve() { return Promise.reject(this._fail()); }
+	call() { return Promise.reject(this._fail()); } // a question for its agent (progress bars, ...): there is none
 	buildctl() { return {}; }
 }

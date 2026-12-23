@@ -5,15 +5,19 @@
 //
 // State: DATA_DIR/wakes.json { wakes: [{ id, chat, by, created, message, when, deadline, state, firedAt, reason }] }.
 //   when = { in_s?, at? (epoch ms), after_restart?, commit?, unit?, path?, mode? ('exists'|'gone'|'changed'), base?, boot }
-// The hook fires on the FIRST trigger met, or at its deadline (default 24 h, or the time trigger plus 1 h when later; at most 7 days): a chat is always woken.
+// The hook fires on the FIRST trigger met, or at its deadline (default 24 h, or the time trigger plus 1 h when later; at most 7 days).
 // Time triggers share one timer (the earliest due moment); unit and path triggers are polled every 15 s (each check under its own 3 s limit, every stat through nas.mjs's single-flight probe, independent of the time timer), one interval for
 // all hooks, only while some hook waits for one. A fired or cancelled hook is kept 7 days, then dropped.
 // A chat with a waiting hook keeps its board card in Doing (Board.sync() asks count(); an open question card still wins) and the card says what it waits for.
 // A chat that cannot be reached is retried every 15 s, MAX_TRIES (20) times, then the hook fires as "could not reach the chat". Every stat goes through nas.mjs's probe.
 // deploy.sh sets its hook on the deploy job's own build-deploy-* unit (ending = the job finished) plus after_restart with the commit; deadline 2 x DEPLOY_WAIT + 20 min.
-// Delivery: the state is saved as fired BEFORE the message goes out, so a crash in between cannot fire it twice. The message is
-// posted through ChatManager.message() with when 'after': after a running turn, never into the middle of it, and the restart
-// hold and the working-at-once limit apply as for any message.
+// Delivery: the state is saved as fired BEFORE the message goes out, so no trigger fires it twice. The message is posted through
+// ChatManager.message() with when 'after': after a running turn, never into the middle of it, and the restart hold and the
+// working-at-once limit apply as for any message (a held message is in the chat's saved queue and goes out by itself).
+// A post that throws is tried again DELIVER_TRIES times in all (redeliverAt, after 30 s, 2 min, 10 min), then given up
+// (deliverFailed) with a "failed" notice to the user. A restart between firing and delivering (neither delivered nor deliverError)
+// is delivered once at the next boot, if it fired in the last REDELIVER_MS and its text is not already in the chat's queue or
+// transcript, marked as a possible repeat (redelivered: never twice). A retry's text carries the same mark.
 
 import { execFile } from 'node:child_process';
 import os from 'node:os';
@@ -31,6 +35,9 @@ export const POLL_MS = 15_000;
 export const MAX_MESSAGE = 4000;
 export const CHECK_MS = 3000, LOOKUP_MS = 5000; // one poll check, and one chat lookup, get this long
 export const MAX_TRIES = 20, RETRY_MS = POLL_MS; // a chat that cannot be reached right now is tried again a few times before the hook gives up
+export const DELIVER_TRIES = 4, DELIVER_BACKOFF_MS = [30_000, 120_000, 600_000]; // a post that threw: tried again after these, then given up
+export const REDELIVER_MS = 3 * 3600_000; // a hook a restart cut off between firing and delivering is delivered at boot only if it fired this recently
+export const REPEAT_NOTE = 'sent again after a restart or a failed delivery: this may repeat a wake-up you already got';
 const UNIT_RE = /^[A-Za-z0-9@._:-]{1,200}$/;
 const UNIT_GRACE_MS = 90_000; // see check()
 const DEPLOY_UNIT_GRACE_MS = 600_000; // a deploy's job unit is named before it exists, and the outer run's checks can take minutes on a slow NAS
@@ -105,6 +112,7 @@ export class Wakes {
 		if (t.path != null && !str(t.path)) return 'bad path';
 		if (t.mode != null && !['exists', 'gone', 'changed'].includes(t.mode)) return 'bad mode';
 		if (w.retryAt != null && !num(w.retryAt)) return 'bad retryAt';
+		if (w.redeliverAt != null && !num(w.redeliverAt)) return 'bad redeliverAt';
 		for (const k of ['firedAt', 'endedAt', 'deadline']) if (w[k] != null && !num(w[k])) return `bad ${k}`;
 		return null;
 	}
@@ -121,7 +129,7 @@ export class Wakes {
 	waiting(chatId) { return this.data.wakes.filter((w) => w.state === 'waiting' && (!chatId || w.chat === chatId)); }
 	// what the board asks: a hook counts as pending until its message has been handed to the chat (deliver() returned), so a card is not
 	// judged in the window where the hook is no longer waiting but the woken turn is not yet visible as running
-	count(chatId) { return this.waiting(chatId).length + [...this.delivering.values()].filter((c) => !chatId || c === chatId).length; }
+	count(chatId) { return this.waiting(chatId).length + this.owed(chatId).length + [...this.delivering.values()].filter((c) => !chatId || c === chatId).length; } // owed: a failed post still being retried
 	all(chatId) { return this.data.wakes.filter((w) => w.chat === chatId); }
 	get(id) { return this.data.wakes.find((w) => w.id === id) || null; }
 
@@ -138,7 +146,7 @@ export class Wakes {
 		if (!Number.isFinite(ms)) throw bad('at: epoch milliseconds or an ISO time such as 2026-11-27T03:15:00');
 		return ms;
 	}
-	async create(chatId, input = {}, { by = 'tool' } = {}) {
+	async create(chatId, input = {}, { by = 'tool', boot = null } = {}) { // boot: internal only (lib/restart-wakes.mjs at boot): an after-restart hook owed by the server before this one, so this boot fires it
 		const now = this.now(), i = input || {}, src = i.when && typeof i.when === 'object' ? i.when : i; // the HTTP body nests triggers under `when`
 		const message = typeof i.message === 'string' ? i.message.trim() : '';
 		if (!message) throw bad('message: what to tell the chat when it wakes');
@@ -184,7 +192,7 @@ export class Wakes {
 		}
 		if (this.waiting(chatId).length >= MAX_PER_CHAT) throw bad(`This chat already has ${MAX_PER_CHAT} wake-ups waiting. Cancel one first.`, 409);
 		if (this.waiting().length >= MAX_TOTAL) throw bad(`build already has ${MAX_TOTAL} wake-ups waiting.`, 409);
-		when.boot = this.boot;
+		when.boot = typeof boot === 'string' && boot ? boot : this.boot;
 		let id; do id = randomBytes(4).toString('hex'); while (this.get(id));
 		const w = { id, chat: chatId, by: ['tool', 'socket', 'cli', 'deploy', 'limit', 'restart'].includes(by) ? by : 'socket', created: now, message, when, deadline: now + dl * 1000, state: 'waiting' };
 		this.data.wakes.push(w); this.save();
@@ -256,16 +264,53 @@ export class Wakes {
 		w.reason = v ? String(reason).slice(0, 500) : r.error ? 'could not reach the chat' : 'chat gone';
 		if (by) w.firedBy = by;
 		this.save(); this.rearm(); this.changed(w); // the row's mark goes as it fires, not only once the message is delivered
-		if (!v) { console.log(`[wakes] ${w.id}: chat ${w.chat} is ${r.error ? 'unreachable' : 'gone'}; nothing delivered`); return { w, v: null }; }
+		if (!v) { w.noChat = true; this.save(); console.log(`[wakes] ${w.id}: chat ${w.chat} is ${r.error ? 'unreachable' : 'gone'}; nothing delivered`); return { w, v: null }; }
 		this.delivering.set(w.id, w.chat);
-		return { w, v, text: `[Wake-up ${w.id} from build: ${w.reason.replace(/\n/g, ' ')}]\n${w.message}` };
+		return { w, v, text: this.text(w) };
+	}
+	text(w, repeat = false) { return `[Wake-up ${w.id} from build: ${w.reason.replace(/\n/g, ' ')}${repeat ? ` (${REPEAT_NOTE})` : ''}]\n${w.message}`; }
+	// fired hooks whose message is still owed: a failed post waiting for its next try (not one being posted right now)
+	owed(chatId) { return this.data.wakes.filter((w) => w.state === 'fired' && w.redeliverAt != null && !w.delivered && !w.deliverFailed && !this.delivering.has(w.id) && (!chatId || w.chat === chatId)); }
+	// a hook a restart cut off after it was saved as fired and before its post returned: nothing says it was delivered or failed
+	cutOff(w, now = this.now()) {
+		return w.state === 'fired' && !w.delivered && !w.deliverError && !w.deliverFailed && !w.redelivered && !w.noChat && w.redeliverAt == null
+			&& !['chat gone', 'could not reach the chat'].includes(w.reason) && w.firedAt > now - REDELIVER_MS && !this.delivering.has(w.id);
+	}
+	// its text already reached the chat: in the saved queue (a restart-held or after-turn message goes out by itself) or the transcript
+	present(v, w) {
+		const head = `[Wake-up ${w.id} from build:`, has = (x) => typeof x?.text === 'string' && x.text.startsWith(head);
+		try { return (v.queued || []).some(has) || (v.events || []).some((e) => e?.t === 'user' && has(e)); } catch { return false; }
+	}
+	// deliver a fired hook again (a retry after a failed post, or once at boot after a restart cut it off), marked as a possible repeat
+	async redeliver(w, { boot = false } = {}) {
+		if (this.delivering.has(w.id) || w.delivered || w.deliverFailed) return;
+		if (boot) { w.redelivered = this.now(); this.save(); } // at most once, even if this boot dies mid-post too
+		const r = await this.lookup(w.chat);
+		if (r.gone) { w.deliverFailed = true; delete w.redeliverAt; w.deliverError = 'chat gone'; this.save(); this.changed(w); return; }
+		if (r.v && this.present(r.v, w)) { w.delivered = true; delete w.redeliverAt; this.save(); console.log(`[wakes] ${w.id}: already in chat ${w.chat}; not sent again`); return; }
+		if (!r.v) { this.failed(w, new Error(r.error || 'could not reach the chat')); return; }
+		this.delivering.set(w.id, w.chat);
+		await this.deliver({ w, v: r.v, text: this.text(w, true) });
+	}
+	// a post that threw (or a chat that could not be reached for a retry): try again later, or give up and tell the user
+	failed(w, e) {
+		w.deliverError = String(e?.message || e).slice(0, 300); w.deliverTries = (w.deliverTries || 0) + 1;
+		if (w.deliverTries < DELIVER_TRIES) {
+			w.redeliverAt = this.now() + DELIVER_BACKOFF_MS[Math.min(w.deliverTries - 1, DELIVER_BACKOFF_MS.length - 1)];
+			console.error(`[wakes] ${w.id}: could not post to ${w.chat} (try ${w.deliverTries}/${DELIVER_TRIES}): ${w.deliverError}`);
+		} else {
+			w.deliverFailed = true; delete w.redeliverAt;
+			console.error(`[wakes] ${w.id}: giving up posting to ${w.chat} after ${w.deliverTries} tries: ${w.deliverError}`);
+			try { this.chat.notice?.(w.chat, 'failed', { text: `A wake-up could not be delivered to this chat (${w.reason}): ${w.message.split('\n')[0].slice(0, 160)}` }); } catch {}
+		}
+		this.save(); this.rearm();
 	}
 	async deliver(job) {
 		const { w, v, text } = job;
 		if (!v) return;
-		try { await this.chat.message(v, { text, when: 'after', system: true, src: 'wake' }); w.delivered = true; this.save(); }
-		catch (e) { w.deliverError = String(e.message || e).slice(0, 300); this.save(); console.error(`[wakes] ${w.id}: could not post to ${w.chat}:`, e.message); }
-		finally { this.delivering.delete(w.id); }
+		try { await this.chat.message(v, { text, when: 'after', system: true, src: 'wake' }); w.delivered = true; delete w.redeliverAt; this.save(); }
+		catch (e) { this.failed(w, e); }
+		finally { this.delivering.delete(w.id); if (w.redeliverAt != null) this.rearm(); } // owed() skipped it while it was being posted: arm its retry now
 		this.changed(w);
 	}
 	// Fire one hook: reason first, saved, then the message. false when it was no longer waiting (or the chat could not be reached yet).
@@ -316,6 +361,8 @@ export class Wakes {
 				if (w.when.at != null && w.when.at <= now) await go(w, `${this.timeReason(w, 'at')}${late}`);
 				else if (w.deadline <= now) await go(w, `${this.timeReason(w, 'deadline')}${late}`);
 			}
+			// fired before the restart, never delivered: once, marked as a possible repeat (a retry still owed keeps its time: rearm() below)
+			for (const w of this.data.wakes.filter((x) => this.cutOff(x, now))) { try { await this.redeliver(w, { boot: true }); } catch (e) { console.error(`[wakes] ${w.id}: redeliver:`, e?.message || e); } }
 		} finally {
 			this.rearm();
 			if (this.timers) this.pollSoon();
@@ -341,6 +388,7 @@ export class Wakes {
 			if (reason) jobs.push(await this.claim(w, reason));
 		}));
 		await this.deliverAll(jobs);
+		await Promise.all(this.owed().filter((w) => w.redeliverAt <= now).map((w) => this.redeliver(w).catch((e) => console.error(`[wakes] ${w.id}: redeliver:`, e.message))));
 	}
 	async tickPoll() {
 		if (this.pollRound) { await this.pollRound; return; }
@@ -400,9 +448,9 @@ export class Wakes {
 	rearm() {
 		if (!this.timers || !this.started) return;
 		clearTimeout(this.timer); this.timer = null;
-		const ws = this.waiting();
-		if (ws.length) {
-			const next = Math.min(...ws.map((w) => this.due(w))), ms = Math.min(Math.max(next - this.now(), 0) + 20, 2 ** 31 - 1);
+		const ws = this.waiting(), owed = this.owed();
+		if (ws.length || owed.length) {
+			const next = Math.min(...ws.map((w) => this.due(w)), ...owed.map((w) => w.redeliverAt)), ms = Math.min(Math.max(next - this.now(), 0) + 20, 2 ** 31 - 1);
 			this.timer = setTimeout(() => { this.timer = null; this.tickTime().catch((e) => console.error('[wakes]', e.message)).finally(() => this.rearm()); }, ms);
 			this.timer.unref?.();
 		}

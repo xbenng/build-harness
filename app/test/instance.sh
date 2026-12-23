@@ -49,7 +49,7 @@ start)
 	env "${drop[@]}" \
 		PORT="$port" HOST=127.0.0.1 DATA_DIR="$D/data" SCRATCH_DIR="$D/scratch" PROJECTS_DIR="$projects" \
 		RESTRICT_CWD="$D" DEFAULT_MODEL=claude-haiku-4-5-20251001 ACCOUNTS="personal:,work:$HOME/.claude-work" \
-		BUILD_TEST_INSTANCE="$D" BUILD_CTL_SOCKET="$D/ctl.sock" BOARD_TRIAGE=rules BOARD_NOTIFY=0 THOUGHT_CONCIERGE=0 VOICE_NOTIFY=0 SHARE_NOTIFY=0 RECAP_NOTIFY=0 PAIR_NOTIFY=0 RELEASE_NOTES_NOTIFY=0 JOBS_DRYRUN=1 \
+		BUILD_TEST_INSTANCE="$D" BUILD_CTL_SOCKET="$D/ctl.sock" BOARD_TRIAGE=rules BOARD_NOTIFY=0 THOUGHT_CONCIERGE=0 VOICE_NOTIFY=0 SHARE_NOTIFY=0 RECAP_NOTIFY=0 PAIR_NOTIFY=0 RELEASE_NOTES_NOTIFY=0 STATE_NOTIFY=0 JOBS_DRYRUN=1 \
 		"$@" setsid node "$APP/server.mjs" >"$D/server.log" 2>&1 </dev/null &
 	pid=$!; echo "$pid" >"$D/pid"; echo "$port" >"$D/port"
 	# Up = THIS server logged its listen line (another start racing for the same port would also answer /healthz) and still runs.

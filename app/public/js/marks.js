@@ -2,7 +2,7 @@
 // and hue (MARKS), the data: SVG background, the open chat's mark in the header. Moved verbatim out of app.js (Stage 5 of the
 // architecture roadmap, wave 2): a leaf with no app state, so it exports plain functions and needs no initX. The sidebar draws them
 // on its rows and in the settings sheet's Mark box, theme.js takes the colour for the chat's accent, app.js takes the rest.
-import { $, h } from '/js/core.js';
+import { $, h, trunc } from '/js/core.js';
 /* a mark for every chat (Ben, 2026-11-16: "identicon"): a 5x5 mirrored pixel pattern and one of 12 hues, both from the
    session id. Since 2026-12-05 a new chat's hue is drawn once from a shuffled bag on the server and comes as mark {hue, auto: true}
    (lib/marks.mjs), so chats made one after another never share a colour; older chats still hash theirs from the id. Drawn as an SVG data: background (img-src allows data:). A chat may carry its own mark (Ben, 2026-11-18: "allow for
@@ -97,4 +97,20 @@ export function identCells(id, m) {
 	for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) if (rnd() > .45) { n++; out.push({ x: x * 4.4 + 1, y: y * 4.4 + 1, pair: y * 3 + x }); if (x < 2) out.push({ x: (4 - x) * 4.4 + 1, y: y * 4.4 + 1, pair: y * 3 + x }); }
 	if (n < 3) out.push({ x: 9.8, y: 9.8, pair: 7 }, { x: 5.4, y: 5.4, pair: 4 }, { x: 14.2, y: 5.4, pair: 4 }); // never a near-empty tile
 	return out;
+}
+// The chips naming another chat follow its name (Ben, 2026-12-23: "Why does this new chat say new chat for so long"). A chat's chip
+// (transcript.js chatPill) and a plain chat link in a reply (markdown.js chatChip, its .crt) took the name once, when drawn: for a chat
+// just started that was "New chat", and it stayed until a reload, while the Follow toggle beside it was repainted from each status.
+// transcript.js paintPills() calls chatNames() on every status of the open chat, and loadSessions repaints that status after each list reload
+// (a rename anywhere pings the feed), so the list's name shows as soon as the list has it. A link with its own text (no .crt) is left
+// alone. Nothing runs at load.
+export function chatNames(root, sessions) {
+	const chips = root.querySelectorAll('a.startedchat[data-chat], a.chatref[data-chat]'); if (!chips.length) return;
+	const names = new Map(); for (const x of sessions) if (x.title) names.set(x.id, x.title); // one pass over the list, not one per chip (a dispatcher chat links hundreds)
+	for (const a of chips) {
+		const t = names.get(a.dataset.chat), pill = a.classList.contains('startedchat'), el = a.querySelector(pill ? '.fpt' : '.crt');
+		const want = t && (pill ? trunc(t, 50) : t);
+		if (!want || !el || el.textContent === want) continue;
+		el.textContent = want; if (pill) { a.title = 'Open ' + t; a.setAttribute('aria-label', 'Open ' + t); }
+	}
 }

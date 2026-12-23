@@ -85,11 +85,11 @@ export function transcriptPath(id, cwd, account) {
 }
 
 // the same lookup without blocking the event loop (request paths)
-export async function transcriptPathAsync(id, cwd, account) {
+export async function transcriptPathAsync(id, cwd, account, { unreadable = null } = {}) { // unreadable: what to answer when the projects folder cannot be listed (a prune must not read that as "gone")
 	const projects = path.join(acctDir(account) || path.join(HOME, '.claude'), 'projects'), has = (p) => fsp.access(p).then(() => true, () => false);
 	const guess = path.join(projects, String(cwd || '').replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
 	if (await has(guess)) return guess;
-	let dirs = []; try { dirs = await fsp.readdir(projects); } catch { return null; }
+	let dirs = []; try { dirs = await fsp.readdir(projects); } catch { return unreadable; }
 	for (const d of dirs) { const p = path.join(projects, d, `${id}.jsonl`); if (await has(p)) return p; }
 	return null;
 }

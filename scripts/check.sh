@@ -19,7 +19,7 @@ unit_pid=""; trap '[[ -n $unit_pid ]] && kill -- -"$unit_pid" 2>/dev/null; rm -r
 # tests expect the defaults, and a test server must never see the real units or jobs folder (2026-12-01)
 jobenv=(); for v in $(compgen -e); do [[ $v == JOBS_* || $v == CJOB_* || $v == NAS_PROBE ]] && jobenv+=(-u "$v"); done
 set -m   # the suite gets a process group of its own, so a failed quick stage stops it with all its children
-env -u HOST -u TRUSTED_PROXY -u ALLOW_IPS -u ORIGINS -u PUSH_SUBJECT -u PORT -u BUILD_CTL_SOCKET -u BUILD_PROGRESS -u BUILD_LIVE "${jobenv[@]}" \
+env -u HOST -u TRUSTED_PROXY -u ALLOW_IPS -u ORIGINS -u PUSH_SUBJECT -u PORT -u BUILD_CTL_SOCKET -u BUILD_PROGRESS -u BUILD_LIVE -u OWNER_EMAILS "${jobenv[@]}" \
 	TMPDIR="$T/tmp" PATH="$T/bin:$PATH" USER_NAME=Ben BOARD_NOTIFY=0 VOICE_NOTIFY=0 SHARE_NOTIFY=0 timeout 300 node --test test/*.test.mjs >"$T/unit.out" 2>&1 &
 unit_pid=$!; set +m
 # a quick stage failed: let the suite finish (output dropped) rather than kill it mid-test, which orphaned what tests start detached (the

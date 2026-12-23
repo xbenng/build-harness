@@ -1,12 +1,12 @@
 // Wake hooks (lib/wakes.mjs): validation, each trigger, the deadline, late at boot, after-restart across a reload, cancel, fire now,
-// fire once across a crash, delivery through the real ChatManager.message(), busy()/canSleep() unaffected, the 7-day prune.
+// fire once across a crash, retries of a failed post, delivery at boot after a restart cut it off, delivery through the real ChatManager.message(), busy()/canSleep() unaffected, the 7-day prune.
 // A fake clock, sh and stat; no timers. `node --test app/test/wakes.test.mjs`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-const { Wakes, WAKE_HEAD, MAX_PER_CHAT, MAX_TOTAL, KEEP_MS, MAX_TRIES } = await import('../lib/wakes.mjs');
+const { Wakes, WAKE_HEAD, MAX_PER_CHAT, MAX_TOTAL, KEEP_MS, MAX_TRIES, DELIVER_TRIES, DELIVER_BACKOFF_MS, REDELIVER_MS } = await import('../lib/wakes.mjs');
 const { ChatManager, Live } = await import('../lib/chat.mjs');
 const { wakeTools } = await import('../lib/waketools.mjs');
 
@@ -238,19 +238,89 @@ test('cancel, fire now with a note, and what they refuse', async () => {
 	} finally { R.done(); }
 });
 
-test('fire once: a crash between saving and delivering never fires it twice', async () => {
-	const R = rig();
+test('fire once: a post that throws is retried with backoff, marked as a possible repeat, then given up with a notice', async () => {
+	const R = rig(); const err = console.error; console.error = () => {};
+	const notices = []; R.chat.notice = (sid, kind, info) => notices.push({ sid, kind, ...info });
 	try {
 		const a = await R.w.create(CHAT, { message: 'm', in_s: 600 });
 		R.t += 601_000;
-		R.chat.message = async () => { // the process dies here: the state was saved before delivery
+		R.chat.message = async (v, o) => { // the state was saved as fired before delivery
 			const saved = JSON.parse(readFileSync(path.join(R.dir, 'wakes.json'), 'utf8')).wakes[0];
-			assert.equal(saved.state, 'fired'); throw new Error('crash');
+			assert.equal(saved.state, 'fired'); R.calls.push(o); throw new Error('crash');
 		};
-		await R.w.tick(); // delivery threw: logged, not retried
-		const w2 = R.make(); await w2.start(); R.t += 99_999_000; await w2.tick();
-		assert.equal(w2.get(a.id).state, 'fired'); assert.equal(R.calls.length, 0);
-		assert.match(R.w.get(a.id).deliverError, /crash/);
+		await R.w.tick();
+		assert.equal(R.calls.length, 1); assert.doesNotMatch(R.calls[0].text, /may repeat/);
+		const w = R.w.get(a.id);
+		assert.match(w.deliverError, /crash/); assert.equal(w.deliverTries, 1); assert.equal(w.redeliverAt, R.t + DELIVER_BACKOFF_MS[0]);
+		await R.w.tick(); assert.equal(R.calls.length, 1, 'not before its backoff');
+		for (let i = 1; i < DELIVER_TRIES; i++) { R.t = w.redeliverAt; await R.w.tick(); assert.equal(R.calls.length, i + 1); assert.match(R.calls[i].text, new RegExp(`^\\[Wake-up ${a.id} from build: .*may repeat`)); }
+		assert.equal(w.deliverFailed, true); assert.equal(w.redeliverAt, undefined);
+		assert.equal(notices.length, 1); assert.equal(notices[0].sid, CHAT); assert.equal(notices[0].kind, 'failed'); assert.match(notices[0].text, /could not be delivered/);
+		// given up: neither a later tick nor a restart sends it again, and the trigger never fires a second time
+		R.t += 99_999_000; await R.w.tick(); const w2 = R.make(); await w2.start(); await w2.tick();
+		assert.equal(R.calls.length, DELIVER_TRIES); assert.equal(w2.get(a.id).state, 'fired');
+	} finally { console.error = err; R.done(); }
+});
+
+test('a failed post outside the time timer (fire now, a poll trigger) still arms its retry', async () => {
+	const R = rig({ timers: true }); const err = console.error; console.error = () => {}; R.crash = true;
+	try {
+		R.w.started = true;
+		const a = await R.w.create(CHAT, { message: 'm', unit: 'x.service' });
+		await R.w.fireNow(CHAT, a.id, 'now');
+		assert.ok(R.w.get(a.id).redeliverAt); assert.ok(R.w.timer, 'the retry has a timer');
+	} finally { R.w.stop(); console.error = err; R.done(); }
+});
+
+test('a retry that works: delivered once, nothing more', async () => {
+	const R = rig(); const err = console.error; console.error = () => {};
+	try {
+		const a = await R.w.create(CHAT, { message: 'm', in_s: 600 }); R.t += 601_000;
+		R.crash = true; await R.w.tick(); R.crash = false;
+		R.t += DELIVER_BACKOFF_MS[0]; await R.w.tick();
+		assert.equal(R.calls.length, 2); assert.equal(R.w.get(a.id).delivered, true); assert.equal(R.w.get(a.id).redeliverAt, undefined);
+		R.t += 3600_000; await R.w.tick(); const w2 = R.make(); await w2.start(); await w2.tick(); assert.equal(R.calls.length, 2);
+	} finally { console.error = err; R.done(); }
+});
+
+test('a restart between firing and delivering: delivered once at the next boot as a possible repeat, never twice', async () => {
+	const R = rig();
+	try {
+		const a = await R.w.create(CHAT, { message: 'deploy result', in_s: 600 }); R.t += 601_000;
+		assert.ok(await R.w.claim(R.w.get(a.id), 'the 10 min you set have passed')); // saved as fired; the process dies before the post
+		R.t += 60_000;
+		const w2 = R.make(); await w2.start();
+		assert.equal(R.calls.length, 1); assert.match(R.calls[0].text, new RegExp(`^\\[Wake-up ${a.id} from build: the 10 min you set have passed \\(sent again .*may repeat.*\\)\\]\\ndeploy result$`));
+		assert.ok(WAKE_HEAD.test(R.calls[0].text)); assert.equal(w2.get(a.id).delivered, true); assert.ok(w2.get(a.id).redelivered);
+		const w3 = R.make(); await w3.start(); await w3.tick(); assert.equal(R.calls.length, 1, 'never twice');
+	} finally { R.done(); }
+});
+
+test('boot redelivery is at most once, even when that boot dies mid-post too', async () => {
+	const R = rig();
+	try {
+		const a = await R.w.create(CHAT, { message: 'm', in_s: 600 }); R.t += 601_000; await R.w.claim(R.w.get(a.id), 'r');
+		R.chat.message = () => new Promise(() => {}); // the second boot hangs in the post and dies
+		const w2 = R.make(); w2.start(); for (let i = 0; i < 50 && !JSON.parse(readFileSync(path.join(R.dir, 'wakes.json'), 'utf8')).wakes[0].redelivered; i++) await new Promise((r) => setTimeout(r, 5));
+		R.chat.message = async (v, o) => { R.calls.push(o); return { queued: false }; };
+		const w3 = R.make(); await w3.start(); assert.equal(R.calls.length, 0);
+	} finally { R.done(); }
+});
+
+test('boot redelivery skips a message already in the chat, an old one, and a chat that was gone', async () => {
+	const R = rig();
+	try {
+		const q = await R.w.create(CHAT, { message: 'queued', in_s: 600 }), t = await R.w.create(CHAT, { message: 'in transcript', in_s: 600 });
+		const old = await R.w.create(CHAT, { message: 'old', in_s: 600 }), gone = await R.w.create('99999999-9999-9999-9999-999999999999', { message: 'gone', in_s: 600 });
+		R.gone.add('99999999-9999-9999-9999-999999999999');
+		R.t += 601_000;
+		await R.w.claim(R.w.get(old.id), 'r'); R.t += REDELIVER_MS + 60_000; // fired more than REDELIVER_MS ago
+		const jq = await R.w.claim(R.w.get(q.id), 'r'), jt = await R.w.claim(R.w.get(t.id), 'r'); await R.w.claim(R.w.get(gone.id), 'r');
+		R.chat.view = async (id) => (R.gone.has(id) ? null : { id, queued: [{ text: jq.text, reason: 'restart' }], events: [{ t: 'user', text: jt.text }] });
+		const w2 = R.make(); await w2.start(); await w2.tick();
+		assert.equal(R.calls.length, 0);
+		assert.equal(w2.get(q.id).delivered, true); assert.equal(w2.get(t.id).delivered, true);
+		assert.ok(!w2.get(old.id).delivered); assert.equal(w2.get(gone.id).noChat, true);
 	} finally { R.done(); }
 });
 
@@ -522,7 +592,11 @@ test('count() keeps a hook pending until its message has been handed to the chat
 		release(); await ticking; assert.equal(R.w.count(CHAT), 0);
 	} finally { release(); R.done(); }
 });
-test('count() stops counting a hook whose delivery failed', async () => {
+test('count() keeps a hook whose post failed while it is retried, and stops once it is given up', async () => {
 	const R = rig(); const err = console.error; console.error = () => {}; R.crash = true;
-	try { await R.w.create(CHAT, { message: 'm', in_s: 60 }); R.t += 61_000; await R.w.tick(); assert.equal(R.w.count(CHAT), 0); } finally { console.error = err; R.done(); }
+	try {
+		await R.w.create(CHAT, { message: 'm', in_s: 60 }); R.t += 61_000; await R.w.tick(); assert.equal(R.w.count(CHAT), 1); assert.equal(R.w.count('other'), 0);
+		for (let i = 1; i < DELIVER_TRIES; i++) { R.t += 3600_000; await R.w.tick(); }
+		assert.equal(R.w.count(CHAT), 0);
+	} finally { console.error = err; R.done(); }
 });

@@ -18,6 +18,9 @@ export const ownsSwipe = (t) => Boolean((t?.nodeType === 1 ? t : t?.parentElemen
 export const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the text-selection guard: is there a selection (not just a caret) inside el? A drag over one is the user selecting, never a swipe
 export const selectionIn = (el) => { const s = getSelection(); return Boolean(s && !s.isCollapsed && s.rangeCount && el.contains(s.getRangeAt(0).commonAncestorContainer)); };
+// is something under the finger (el or a parent) a thing a leftward swipe would scroll: a field, a slider, a chip row, or a wide code block or
+// table not yet at its end (the sidebar's swipe and the files pane's in app.js, the wide layout's files swipe in js/viewer-split.js)
+export const leftScrollable = (el) => { for (; el && el !== document.body; el = el.parentElement) { if (el.matches?.('input, textarea, input[type=range], .thumbs, .chips, .tasks')) return true; if (el.scrollWidth > el.clientWidth + 1 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; } return false; };
 // is `main` clearly the stroke's direction: past `min` px and `ratio` times the other axis (strict, as every copy wrote it). main is signed toward the wanted way.
 export const along = (main, cross, min, ratio) => main > min && main > Math.abs(cross) * ratio;
 

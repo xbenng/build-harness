@@ -32,7 +32,8 @@
 
 import { fmtAt } from './local-times.mjs';
 import { spawn, execFile } from 'node:child_process';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { writeFileSync, renameSync } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { baseEnv } from './bootenv.mjs';
@@ -87,7 +88,7 @@ export class Spares {
 		this.usageFn = usage; this.envFor = envFor; this.pendingAlerts = []; this.alertFn = alert || ((...a) => { if (this.pendingAlerts.length < 20) this.pendingAlerts.push(a); }); this.probeFn = probe; this.fetchFn = fetchImpl; this.alerted = new Map();
 		// a limited own login, and an API key at its spend cap, are rechecked every 10 minutes even with no chat sending (an idle chat, the page closed)
 		if (LIVE && usage) setInterval(() => this.sweep().catch((e) => console.error('spares sweep', e)), 10 * 60_000).unref();
-		try { this.d = JSON.parse(readFileSync(this.file, 'utf8')); } catch { this.d = {}; }
+		const r = loadStateSync(this.file, () => ({})); this.d = r.data; this.readOnly = !r.writable; // unreadable (its tokens!): left as it is, never saved over this run
 		this.d.on ??= true; this.d.spares ||= []; this.d.limits ||= {}; this.d.seen ||= {}; this.d.policy ||= {}; this.d.pushed ||= {};
 		// a model's own cap kept as a whole-login limit before 2026-12-10 (work, Fable, until Dec 13): moved to the model's key
 		for (const [k, l] of Object.entries(this.d.limits)) {
@@ -96,7 +97,7 @@ export class Spares {
 		}
 		this.flows = new Map(); // name -> SpareLogin in progress
 	}
-	save() { const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify(this.d), { mode: 0o600 }); renameSync(tmp, this.file); }
+	save() { if (this.readOnly) return; const tmp = this.file + '.tmp'; writeFileSync(tmp, JSON.stringify(this.d), { mode: 0o600 }); renameSync(tmp, this.file); }
 
 	get on() { return this.d.on !== false; }
 	setOn(on) { this.d.on = Boolean(on); this.save(); }

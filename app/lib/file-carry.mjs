@@ -3,7 +3,10 @@
 // out in full: `docs/audit.md` becomes /srv/app/docs/audit.md for a chat on the same computer, and <machine id>:/Users/me/app/docs/audit.md
 // (`local:` for this server) for one elsewhere, the form the viewer opens from any chat. The receiving Claude passes it on as it stands and
 // can tell the file is not on its own computer. (2026-12-21: a link the concierge repeated from a chat on a laptop opened nothing.)
-// What does not exist, cannot be reached in time or is no path stays as it was written.
+// What does not exist where the sender wrote it, cannot be reached in time or is no path stays as it was written: only a file in the
+// sender's folder (or an absolute path) counts, never a guess at a file of that name elsewhere (2026-12-23). A relative name that also
+// names a file in the receiver's folder, on the same computer, stays as written too: it means something there, and the sender may have
+// meant that one (the concierge asking a project chat to update `README.md`).
 import { splitLine } from './files.mjs';
 
 const MAX = 40, WAIT_MS = 4000;
@@ -44,7 +47,11 @@ export class FileCarry {
 			const work = (async () => {
 				const src = await this.view(from), dst = to ? await this.view(to) : null; if (!src) return;
 				const here = src.machine || 'local', far = here !== (dst?.machine || 'local');
-				await Promise.all(want.map(async (p) => { const sp = splitLine(p), abs = await Promise.resolve(this.ref(sp.p, src)).catch(() => null); if (abs) refs.set(p, `${far ? `${here}:` : ''}${abs}${p.slice(sp.p.length)}`); }));
+				const look = (p, v) => Promise.resolve(this.ref(p, v)).catch(() => null);
+				await Promise.all(want.map(async (p) => {
+					const sp = splitLine(p), theirs = !far && dst?.cwd && !ABS.test(sp.p), [abs, own] = await Promise.all([look(sp.p, src), theirs ? look(sp.p, dst) : null]);
+					if (abs && !own) refs.set(p, `${far ? `${here}:` : ''}${abs}${p.slice(sp.p.length)}`);
+				}));
 				as.far = far;
 			})();
 			await Promise.race([work, new Promise((r) => { timer = setTimeout(r, this.waitMs); timer.unref?.(); })]); // a slow machine must not hold a message up

@@ -107,7 +107,7 @@ static class Watchdog
 			if (File.Exists(RestartMark) && DateTime.UtcNow - File.GetLastWriteTimeUtc(RestartMark) < TimeSpan.FromMinutes(10)) { Log.Write($"ui stuck {stuck / 1000} s: restarted less than 10 minutes ago, leaving it"); return; }
 			File.WriteAllText(RestartMark, DateTime.UtcNow.ToString("o"));
 			Log.Write($"ui stuck {stuck / 1000} s: restarting");
-			Process.Start(new ProcessStartInfo(Paths.Exe, $"--updated --wait-pid {Environment.ProcessId}") { UseShellExecute = false });
+			Process.Start(new ProcessStartInfo(Paths.Exe, $"--updated {AppMain.WaitArg}") { UseShellExecute = false });
 			Process.GetCurrentProcess().Kill(); // the UI thread is stuck: no orderly quit is possible
 		}
 		catch (Exception e) { Log.Write($"restart after hang: {e.Message}"); }

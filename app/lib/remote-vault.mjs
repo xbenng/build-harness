@@ -10,7 +10,11 @@
 // approves is the run that happens (stage 2 binds argv); one attempt per host at a time (Remotes.busy) keeps it free.
 // Trust is the vault's stage 1: a process running as Ben could still open the FIFO first; what this removes is the plain file any chat reads.
 import { promises as fs } from 'node:fs';
-import { vaultList, vaultPut, vaultDelete, vaultUse, vaultRevoke, vaultGrants, VaultError } from './vault.mjs';
+import { vaultList, vaultCall, vaultUse, vaultRevoke, vaultGrants, VaultError } from './vault.mjs';
+// put and delete wait up to a minute: with the Bitwarden backend a save took longer than vaultCall's 5 s, so build gave up on a put the vault
+// then made (2026-12-23, the first real move)
+const SLOW = { timeoutMs: 60_000 };
+const slowPut = (p) => vaultCall({ op: 'put', ...p }, SLOW), slowDelete = (name) => vaultCall({ op: 'delete', name }, SLOW);
 
 export const loginName = (host) => `remote/${host}`;
 // Ben's taps in the sheet act for this pseudo chat (the vault wants a chat id for every use; its grants show under this title)
@@ -24,7 +28,7 @@ export const testRun = (bin, args, { opensslConf = '', env = {} } = {}) => ({ ar
 const how = (ctx) => (ctx?.assertion ? { assertion: ctx.assertion } : ctx?.approved ? { approved: true } : {});
 
 // The adapter Remotes uses (tests pass a fake with the same shape). `list` is cached 2 s: one sheet refresh asks once, not per host.
-export function vaultLogins({ list = vaultList, put = vaultPut, del = vaultDelete, use = vaultUse, revoke = vaultRevoke, grants = vaultGrants } = {}) {
+export function vaultLogins({ list = vaultList, put = slowPut, del = slowDelete, use = vaultUse, revoke = vaultRevoke, grants = vaultGrants } = {}) {
 	let cache = null;
 	const all = () => {
 		if (cache && Date.now() - cache.at < 2000) return cache.p;

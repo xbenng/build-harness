@@ -19,8 +19,8 @@ const TXT = Buffer.from('plain words');
 
 const B = (o) => JSON.stringify(o);
 const EXPECT = {
-	plain: ['POST /api/sessions/A/messages {"text":"hello world","images":[],"files":[],"when":"now"}', 'PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}'],
-	attach: ['POST /api/sessions/A/messages {"text":"look","images":[{"mediaType":"image/png","data":"PNG"}],"files":[{"name":"a.pdf","mediaType":"application/pdf","data":"PDF"},{"name":"n.txt","mediaType":"text/plain","data":"TXT"}],"when":"now"}', 'PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}'],
+	plain: ['POST /api/sessions/A/messages {"text":"hello world","images":[],"files":[],"when":"now","cid":"CID"}', 'PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}'],
+	attach: ['POST /api/sessions/A/messages {"text":"look","images":[{"mediaType":"image/png","data":"PNG"}],"files":[{"name":"a.pdf","mediaType":"application/pdf","data":"PDF"},{"name":"n.txt","mediaType":"text/plain","data":"TXT"}],"when":"now","cid":"CID"}', 'PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}'],
 	draftTyped: ['PUT /api/prefs {"draft":{"id":"A","text":"half a thought"},"tab":"TAB"}'],
 	slashPinned: ['PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}', 'POST /api/sessions/A/compact {"note":false}'], // /compact goes through build, after the turn (lib/compaction.mjs, 2026-12-13)
 	rename: ['PUT /api/prefs {"draft":{"id":"A","text":""},"tab":"TAB"}', 'PATCH /api/sessions/A {"title":"new name"}'],
@@ -30,7 +30,7 @@ const EXPECT = {
 	fork: ['POST /api/sessions/A/fork {"userUuid":"u2"}'],
 	firstMsg: ['POST /api/sessions/A/rewind {"userUuid":"u1","branch":false}'],
 };
-const clean = (s) => s.replace(/"tab":"[a-z0-9]+"/, '"tab":"TAB"').replaceAll(A, 'A').replaceAll(PNG.toString('base64'), 'PNG').replaceAll(PDF.toString('base64'), 'PDF').replaceAll(TXT.toString('base64'), 'TXT');
+const clean = (s) => s.replace(/"tab":"[a-z0-9]+"/, '"tab":"TAB"').replace(/"cid":"[A-Za-z0-9_-]{8,64}"/, '"cid":"CID"') /* each send's message id (#114) */.replaceAll(A, 'A').replaceAll(PNG.toString('base64'), 'PNG').replaceAll(PDF.toString('base64'), 'PDF').replaceAll(TXT.toString('base64'), 'TXT');
 
 const browser = await launch();
 try {
@@ -226,7 +226,7 @@ try {
 				},
 				streams: { '/api/feed': [{ t: 'version', version: 'test' }], [EVENTS]: [HELLO, ...history, { t: 'caughtup' }] },
 			});
-			const sent = (from) => stub.calls.slice(from).filter((c) => c.method !== 'GET' && !/\/seen$/.test(c.path)).map((c) => `${c.method} ${c.path.replaceAll(A, 'A')} ${(c.body || '').replace(/"tab":"[a-z0-9]+"/, '"tab":"TAB"').replaceAll(A, 'A')}`.trim());
+			const sent = (from) => stub.calls.slice(from).filter((c) => c.method !== 'GET' && !/\/seen$/.test(c.path)).map((c) => `${c.method} ${c.path.replaceAll(A, 'A')} ${(c.body || '').replace(/"tab":"[a-z0-9]+"/, '"tab":"TAB"').replace(/"cid":"[A-Za-z0-9_-]{8,64}"/, '"cid":"CID"').replaceAll(A, 'A')}`.trim());
 			await page.goto(stub.url(`#/s/${A}`));
 			await waitFor(() => page.locator('#log .user').count().then((n) => n >= 24));
 			await page.waitForSelector('#input:not([disabled])'); await sleep(800);
@@ -242,7 +242,7 @@ try {
 			check('precondition: reading up shows the jump button', up.jump === false && up.gap > 200, JSON.stringify(up));
 			let m = stub.calls.length;
 			await page.focus('#input'); await page.keyboard.type('hi'); await page.keyboard.press('Enter'); await sleep(400);
-			check('the send went out', sent(m)[0] === 'POST /api/sessions/A/messages {"text":"hi","images":[],"files":[],"when":"now"}', JSON.stringify(sent(m)));
+			check('the send went out', sent(m)[0] === 'POST /api/sessions/A/messages {"text":"hi","images":[],"files":[],"when":"now","cid":"CID"}', JSON.stringify(sent(m)));
 			await stub.push(EVENTS, { t: 'assistant', uuid: 'a99', seq: 99, blocks: [{ type: 'text', text: 'a new reply after the send' }] }); await sleep(900);
 			const down = await page.evaluate(() => ({ jump: document.getElementById('jump').hidden, gap: (() => { const l = document.getElementById('log'); return l.scrollHeight - l.scrollTop - l.clientHeight; })() }));
 			check('after his send the next reply pulls the view to the end (st.stuck setter)', down.jump === true && down.gap < 40, JSON.stringify(down));

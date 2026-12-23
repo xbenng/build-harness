@@ -25,6 +25,22 @@ test('adds the trailer after Co-Authored-By', () => {
 	assert.ok(r.out.trimEnd().endsWith(`Co-Authored-By: X <x@y.z>\n${T}`), r.out);
 });
 test('adds it to a bare subject', () => assert.ok(run('Fix\n', E).out.includes(T)));
+test('build.chatTrailer short: the id without the site\'s address, and the release notes still read it', async () => {
+	const d = fs.mkdtempSync(path.join(os.tmpdir(), 'trailer-test-'));
+	const id = '0f8fad5b-d9cb-469f-a165-70867728950e', env = { ...clean, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', CLAUDE_CODE_SESSION_ID: id, PUBLIC_ORIGIN: 'https://chat.example.test/' };
+	spawnSync('git', ['init', '-q', d], { env }); spawnSync('git', ['config', 'build.chatTrailer', 'short'], { cwd: d, env });
+	const f = path.join(d, 'MSG'); fs.writeFileSync(f, 'Fix\n\nRelease-Note: none\n');
+	assert.equal(spawnSync('bash', [HOOK, f, 'message'], { cwd: d, env }).status, 0);
+	const out = fs.readFileSync(f, 'utf8');
+	assert.ok(out.trimEnd().endsWith(`Build-Chat: /#/s/${id}`), out); assert.ok(!out.includes('example.test'), out);
+	// a real commit with that message, read back the way the release notes read the log
+	const { LOG_FORMAT, parseLog } = await import('../lib/release-notes-core.mjs');
+	const me = { GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.test', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.test' };
+	spawnSync('git', ['commit', '-q', '--allow-empty', '-F', f], { cwd: d, env: { ...env, ...me } });
+	const log = spawnSync('git', ['log', `--format=${LOG_FORMAT}`], { cwd: d, env, encoding: 'utf8' }).stdout;
+	fs.rmSync(d, { recursive: true });
+	assert.equal(parseLog(log)[0].chat, id);
+});
 test('nothing outside build', () => {
 	assert.equal(run('Fix\n', {}).out, 'Fix\n');
 	assert.equal(run('Fix\n', { CLAUDE_CODE_SESSION_ID: 'a' }).out, 'Fix\n');

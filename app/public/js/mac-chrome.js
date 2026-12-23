@@ -4,6 +4,7 @@
 // cannot: tells the app the page's background colour (the window paints it, so nothing white shows behind the page) and turns a press
 // on an empty part of a top bar into a window drag (WKWebView has no -webkit-app-region); a press on the file viewer's path drags once
 // it moves (a still click copies the path as before). Does nothing outside the Mac app.
+import { initFrameOpen } from './frame-open.js';
 const BAR = 38; // px: the strip the traffic lights sit in (ChromeWindow.barHeight in apps/macos/Sources/Chrome.swift)
 const TOP = '#top, .bd-top, .view-head'; // the page's top bars (the file viewer's header: the title bar of a file popped out on its own)
 const TITLE = '.view-head .vpath'; // the viewer's path: a button (a click copies it) that fills most of its bar, so a press that moves drags
@@ -11,6 +12,7 @@ const BUSY = 'button, a, input, select, textarea, label, summary, [role="button"
 
 export function initMacChrome() {
 	if (window.buildNative?.platform !== 'mac') return;
+	initFrameOpen(); // the Desktop, terminal, meeting and Agents frames' windows (js/frame-open.js)
 	const post = (o) => { try { window.webkit.messageHandlers.build.postMessage(o); } catch {} };
 	const root = document.documentElement;
 	root.classList.add('mac-app');

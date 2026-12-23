@@ -78,6 +78,13 @@ X25519MLKEM768 in Caddy); it is defence in depth only, since the channel above d
   spare login or API key pays for a remote chat (see "Usage limits and accounts"), build sends that token in the process's environment,
   exactly as for a chat here: the channel is end-to-end encrypted, and the agent keeps it in that process only, never on disk. (A
   build server can already run anything on its machines, so keeping tokens off them would protect nothing.)
+- **What a machine answers is checked before the server uses it** (`app/lib/machine-answers.mjs`). A paired machine can run
+  anything on itself, but it must not reach the server: every transcript path it reports must match the agent's own rule (an
+  optional `@<profile key>/`, one folder name, the session id asked for, `.jsonl`) and stay inside that machine's cache folder;
+  sizes and times must be whole, non-negative and bounded; a copy is never written through a link; a copy fetched whole is at
+  most 1 GiB (and the search copies' own limit holds for what the machine reports when asked, not only for what it listed);
+  answers of the wrong shape are dropped, and a frame the server cannot read ends that one process. A new call that writes what
+  a machine sends onto this disk goes through these checks.
 
 ## Inside the channel: streams
 

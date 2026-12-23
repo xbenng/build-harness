@@ -246,7 +246,7 @@ test('an attachment over a frame\'s 16 MiB reaches the machine in pieces, whole;
 	const w = await world();
 	try {
 		const { PIECE } = await import('../lib/remote-machine.mjs');
-		const calls = []; const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { calls.push(method); return orig(method, p, o); };
+		const calls = []; const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { if (method.startsWith('upload.')) calls.push(method); return orig(method, p, o); }; // only the upload: a health probe ('info') may land mid-upload on a busy box
 		const big = crypto.randomBytes(2 * PIECE + 12345);
 		const where = await w.m.put(SID, 'big video.mp4', big);
 		assert.ok(where.startsWith(path.join(w.root, 'agent')), where); assert.equal(path.basename(where), 'big_video.mp4');
@@ -586,7 +586,7 @@ test('a bare or relative name in a chat on a machine opens the file the chat wor
 		const q = Readable.from([Buffer.from(JSON.stringify({ session: SID, paths: ['wet-area.md', 'roof.md', 'gone.md'] }))]); Object.assign(q, { method: 'POST', headers: { 'content-type': 'application/json' } });
 		const r = res(); await run('/api/files/check')({ req: q, res: r }); const st = JSON.parse(r.body).states;
 		assert.deepEqual([st['wet-area.md'].ok, st['roof.md'].ok, st['gone.md'].ok], [true, false, false], 'the page\'s link check agrees with the viewer');
-		assert.deepEqual([await chat.fileRef('wet-area.md', v), await chat.fileRef('here.md', v), await chat.fileRef('gone.md', v)], [deep, path.join(cwd, 'here.md'), null], 'written out in full for another chat (lib/file-carry.mjs)');
+		assert.deepEqual([await chat.fileRef('wet-area.md', v), await chat.fileRef('here.md', v), await chat.fileRef('gone.md', v)], [null, path.join(cwd, 'here.md'), null], 'written out in full for another chat only where the chat wrote it, never the guess the viewer opens (lib/file-carry.mjs)');
 		const mine = path.join(w.root, 'server.md'); await fsp.writeFile(mine, '# server\n');
 		assert.equal((await open(`local:${mine}`)).text, '# server\n', 'local: is this server, also from a chat on a machine'); assert.equal((await open('local:/etc/hostname')).status, 403);
 	} finally { if (prev === undefined) delete process.env.BUILD_AGENT_ROOTS; else process.env.BUILD_AGENT_ROOTS = prev; await w.done(); }

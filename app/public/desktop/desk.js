@@ -44,6 +44,7 @@ async function api(method, url, body, ms = 15_000) {
 }
 let noteT = null;
 function note(msg, ms = 2600) { const n = $('note'); clearTimeout(noteT); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; if (ms) noteT = setTimeout(() => { n.hidden = true; }, ms); }
+const nativeOpen = (url, name, features) => { try { if (parent !== window && /^(mac|windows)$/.test(parent.buildNative?.platform || '')) { parent.postMessage({ t: 'frame-open', url: String(url), name, features }, location.origin); return true; } } catch {} return window.open(url, name, features); }; // in the Mac/Windows apps a frame may not open windows itself: build's page opens them (js/frame-open.js)
 const toParent = (m) => { if (EMBED && !(DOCK && m.a === 'cur')) parent.postMessage({ t: 'desk', ...m }, location.origin); }; // a dock never moves the app's URL
 const curRec = () => D.list.find((d) => d.id === D.cur) || null;
 const share = initShare({ D, curRec, api, note, onChange: () => paint() }); // share my actions with the chat (share.js)
@@ -487,7 +488,7 @@ $('inchat').addEventListener('click', () => {
 	const d = curRec(); if (!d || !caps(d).link) return;
 	chatPicker({ title: `Open ${d.display} in a chat`, hint: 'It docks beside that chat, and Claude there is told it can use it as the chat\'s desktop.', onPick: async (s) => {
 		await api('POST', `/api/desktop/${encodeURIComponent(d.id)}/chat`, { session: s.id, on: true });
-		if (EMBED) toParent({ a: 'inchat', session: s.id, id: d.id }); else window.open(`/#/s/${s.id}`, '_blank', 'noopener');
+		if (EMBED) toParent({ a: 'inchat', session: s.id, id: d.id }); else nativeOpen(`/#/s/${s.id}`, '_blank', 'noopener');
 	} });
 });
 $('add').addEventListener('click', newSheet);
@@ -517,7 +518,7 @@ $('popout').addEventListener('click', () => {
 	const d = curRec(); if (!d) return;
 	const bar = 46, aw = screen.availWidth || 1440, ah = screen.availHeight || 900;
 	const w = Math.min(aw - 40, Math.max(640, d.width || 1280)), hh = Math.min(ah - 40, Math.max(420, (d.height || 800) + bar));
-	const win = window.open(`/desktop/?pop=1&id=${encodeURIComponent(d.id)}`, `build-desk-${d.id}`, `popup=yes,width=${w},height=${hh},left=${Math.max(0, Math.round((aw - w) / 2))},top=${Math.max(0, Math.round((ah - hh) / 3))}`);
+	const win = nativeOpen(`/desktop/?pop=1&id=${encodeURIComponent(d.id)}`, `build-desk-${d.id}`, `popup=yes,width=${w},height=${hh},left=${Math.max(0, Math.round((aw - w) / 2))},top=${Math.max(0, Math.round((ah - hh) / 3))}`);
 	if (!win) { note('The browser blocked the window: allow pop-ups for this site', 5000); return; }
 	try { win.focus(); } catch {}
 	localStorage.setItem(POPKEY(d.id), String(Date.now())); // at once, before the window's own first beat

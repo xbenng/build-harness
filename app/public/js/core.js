@@ -53,11 +53,17 @@ export function h(tag, attrs, ...kids) {
 }
 // One look for "nothing here" everywhere (Ben 2026-12-02 design review, P2-12): what is empty, then how to start. cls adds to bd-empty.
 export const emptyState = (title, hint, cls = '') => h('div', { class: 'bd-empty ' + cls }, title, hint ? h('span', { class: 'es-hint' }, hint) : null);
-export async function api(method, url, body) {
-	let res;
-	try { res = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined }); }
-	catch { throw new Error('Cannot reach the server right now. Check the connection and try again.'); }
-	const data = await res.json().catch(() => ({}));
+// timeout (ms, optional): give up then; the error has timedOut set, as the request may still have arrived (a message send, #114)
+export async function api(method, url, body, { timeout } = {}) {
+	let res, data;
+	const signal = timeout && AbortSignal.timeout ? AbortSignal.timeout(timeout) : undefined;
+	try {
+		res = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, signal });
+		data = await res.json().catch((e) => { if (signal?.aborted) throw e; return {}; });
+	} catch (e) {
+		if (signal?.aborted) throw Object.assign(new Error('No answer from the server in time. It may still have arrived.'), { timedOut: true });
+		throw new Error('Cannot reach the server right now. Check the connection and try again.');
+	}
 	if (res.status === 401 && data.error === 'locked') { hooks.locked(); throw new Error('Locked'); }
 	if (res.status === 401 && data.pair === '/pair/') { location.assign('/pair/'); throw new Error('Not paired'); } // remote access: this device was removed (lib/remote-access.mjs)
 	if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);

@@ -28,9 +28,10 @@ marked.setOptions({ gfm: true, breaks: true });
 /* Code colours and maths (Ben, 2026-11-16). highlight.js and KaTeX are served from /vendor/ (nothing leaves this box).
    DOMPurify strips classes, so a fenced block carries its language as data-lang and maths as data-tex; both are filled in
    after sanitizing, from text only. Maths: $…$ (opening $ at a word start, no space inside the dollars, closing $ not before
-   a digit, so "$5 and $10" stays money), $$…$$, \(…\) and \[…\]. */
+   a digit, so "$5 and $10" stays money; no " or ` between them, so shell such as "$D_TREE/x"; … "$(dirname …)" stays text: Ben,
+   2026-12-23, it was one formula wider than the chat), $$…$$, \(…\) and \[…\]. */
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TEX_INLINE = /^(?:\$\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$\$|\$(?![\s$])((?:\\.|[^\\\n$])+?)(?<![\s\\])\$(?![\w$])|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\])/;
+const TEX_INLINE = /^(?:\$\$(?!\$)((?:\\[\s\S]|[^\\$])+?)\$\$|\$(?![\s$])((?:\\.|[^\\\n$"`])+?)(?<![\s\\])\$(?![\w$])|\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\])/;
 const TEX_BLOCK = /^(?:\$\$\n?((?:\\[\s\S]|[^\\$])+?)\n?\$\$|\\\[\n?([\s\S]+?)\n?\\\])[ \t]*(?:\n+|$)/;
 const texHtml = (t) => `<span data-tex="${escHtml(t.text)}"${t.display ? ' data-disp="1"' : ''}>${escHtml(t.raw.trim())}</span>`;
 marked.use({

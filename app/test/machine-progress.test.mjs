@@ -51,3 +51,28 @@ test('the bar rules are the server’s own: at most 8 bars, finished ones go aft
 	applyProgress(v, JSON.stringify({ id: 'b0', done: true }), 0);
 	assert.equal(expireBars(v, 7000), true); assert.ok(!v.bars.has('b0'));
 });
+
+test('a machine removed while one of its chats is awake: the poll neither throws nor sticks, and a bad answer is ignored', async () => {
+	const { MissingMachine } = await import('../lib/machine.mjs');
+	const gone = new MissingMachine('m-gone');
+	await assert.rejects(gone.call('progress.read', {}), (e) => e.code === 'EMACHINEGONE');
+	const view = () => ({ id: SID, machine: 'm-gone', live: {}, bars: new Map(), emit: () => {}, status: () => ({}) });
+	// the machine as ChatManager.machineOf gives it once removed, and one without call() at all (an older Missing machine)
+	for (const m of [gone, { id: 'm-gone' }, null]) {
+		const v = view();
+		assert.doesNotThrow(() => pollRemote({ machineOf: () => m }, v, 10_000));
+		await new Promise((r) => setImmediate(r));
+		assert.ok(!v.progAsking, 'not left asking');
+	}
+	// a call() that throws at once, and answers that are not what the agent sends
+	for (const call of [() => { throw new TypeError('boom'); }, async () => null, async () => ({ size: -3, data: 'eyJ9' }), async () => ({ size: 'x' })]) {
+		const v = view();
+		assert.doesNotThrow(() => pollRemote({ machineOf: () => ({ call }) }, v, 10_000));
+		await new Promise((r) => setTimeout(r, 5));
+		assert.ok(!v.progAsking); assert.equal(v.progOff, undefined);
+	}
+	// ChatManager.pollProgress (lib/chat.mjs) runs every 500 ms on a timer: one bad view never throws out of it
+	const { ChatManager } = await import('../lib/chat.mjs');
+	const me = { views: new Map([['a', view()]]), machineOf: () => { throw new Error('no such machine'); }, progressFile: () => '/nonexistent' };
+	assert.doesNotThrow(() => ChatManager.prototype.pollProgress.call(me));
+});

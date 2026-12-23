@@ -93,13 +93,32 @@ function paintComposer() {
 	$input.disabled = !S.current; $('attach').disabled = !S.current; $('mchip').hidden = !S.current;
 	$input.placeholder = busy ? 'Add a message' : '';
 }
-async function sendText(text, when = 'now', attached = []) {
-	if (!S.current) return;
+/* One send (#114): to `chat` (the open one unless said), with an id the server uses to answer a repeat with the first result
+   (lib/send-once.mjs) and a time limit (30 s, plus 1 s per 100 KB of attachments), so a hung request fails instead of holding
+   the box. onFail(e) instead of the plain toast. */
+const SEND_MS = 30_000;
+const newCid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
+async function sendText(text, when = 'now', attached = [], { chat = S.current, cid = newCid(), onFail = fail } = {}) {
+	if (!chat) return;
 	const images = attached.filter((a) => a.kind !== 'pdf').map((i) => ({ mediaType: i.mediaType, data: i.data }));
 	const files = attached.filter((a) => a.kind === 'pdf').map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.data }));
+	const size = [...images, ...files].reduce((n, a) => n + a.data.length, 0);
 	S.sending = (S.sending || 0) + 1;
-	try { await api('POST', `/api/sessions/${S.current}/messages`, { text, images, files, when }); } catch (e) { fail(e); return false; } finally { S.sending--; }
+	try { await api('POST', `/api/sessions/${chat}/messages`, { text, images, files, when, cid }, { timeout: SEND_MS + Math.round(size / 100) }); } catch (e) { onFail(e); return false; } finally { S.sending--; }
 	return true;
+}
+// a message that did not go out goes back to the chat it was written in (#114): into the box if that chat is still open (ahead of
+// anything typed since), otherwise into that chat's draft and attachments, with a toast that opens it
+function putBack(at, held, e) {
+	const join = (a, b) => (b.trim() ? `${a}\n\n${b}` : a);
+	if (S.current === at) { const same = !$input.value.trim(); $input.value = join(held.text, $input.value); S.files = [...held.images, ...S.files]; paintThumbs(); grow(); return fail(e.timedOut ? new Error(`${e.message} The text is back in the box${same ? ': sending it again as it is will not send it twice' : ''}.`) : e); }
+	const text = join(held.text, lsGet(`draft:${at}`) || '');
+	lsSet(`draft:${at}`, text); clearTimeout(draftPush.get(at)); draftPush.delete(at);
+	prefPut({ draft: { id: at, text } }).then((r) => { if (r?.at && (lsGet(`draft:${at}`) || '') === text) lsSet(`draftAt:${at}`, String(r.at)); });
+	if (held.images.length) S.filesBy.set(at, [...held.images, ...(S.filesBy.get(at) || [])]);
+	const name = S.sessions.find((x) => x.id === at)?.title;
+	const why = e.timedOut ? 'No answer in time (it may still have arrived).' : `Not sent: ${e.message || e}`;
+	toast(`${why} The message is back in the draft of ${name ? `"${trunc(name, 40)}"` : 'the chat it was written in'}.`, { label: 'Open', run: () => go(`#/s/${at}`) });
 }
 async function submit(when) {
 	const text = $input.value.trim();
@@ -118,11 +137,15 @@ async function submit(when) {
 	const bw = /^\/btw(?:\s+([\s\S]*))?$/.exec(text);
 	if (bw) { if (!bw[1]?.trim()) { toast('Type a question after /btw: Claude answers it beside the chat, without stopping its work.'); return; } const at = S.current; if (!(await btwAsk(bw[1].trim(), at)) || S.current !== at) return; /* one still out, the module did not load, or he moved to another chat while it loaded: the box is left alone */ $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return; }
 	$send.disabled = true;
-	const held = { text: $input.value, images: S.files };
-	$input.value = ''; S.files = []; S.filesBy.delete(S.current); paintThumbs(); hideSlash(); paintComposer(); grow(); // buttons first, then the height
+	const at = S.current, held = { text: $input.value, images: S.files };
+	// one id per composed message, kept with it until it is answered: sending the same text again after a failure reuses it (#114)
+	// (for 9 minutes, inside the server's 10: the same short text sent on purpose later is a new message, never taken for a repeat)
+	let cid = null; try { const k = JSON.parse(lsGet(`sendId:${at}`) || 'null'); if (k?.text === text && typeof k.id === 'string' && Date.now() - k.at < 9 * 60_000) cid = k.id; } catch {}
+	cid ||= newCid(); lsSet(`sendId:${at}`, JSON.stringify({ id: cid, text, at: Date.now() }));
+	$input.value = ''; S.files = []; S.filesBy.delete(at); paintThumbs(); hideSlash(); paintComposer(); grow(); // buttons first, then the height
 	app.stuck = true;
-	if (!(await sendText(text, when, held.images))) { $input.value = held.text; S.files = held.images; paintThumbs(); grow(); } else noteSent?.(); // gesture hints count sends
-	saveDraft(); // sent: the draft is gone here and in every other browser (a failed send keeps the text)
+	if (await sendText(text, when, held.images, { chat: at, cid, onFail: (e) => putBack(at, held, e) })) { lsSet(`sendId:${at}`, null); noteSent?.(); } // gesture hints count sends
+	saveDraft(); // sent: the draft is gone here and in every other browser (a failed send keeps the text; reloaded mid-send, the kept id stops a second copy)
 	paintComposer(); grow();
 	checkVersion();
 }

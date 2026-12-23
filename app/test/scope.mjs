@@ -30,8 +30,9 @@ const HOT = [/^app\/server\.mjs$/, /^app\/lib\/(chat|feed[\w-]*|session-index|tr
 const SMOKE_MAP = [
 	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-stub', 'e2e-sections', 'e2e-group-more', 'e2e-shortcuts']],
 	[/^app\/(public\/js\/whats-new\.js|test\/e2e-whats-new\.mjs|lib\/release-notes(-core)?\.mjs|routes\/release-notes\.mjs)$/, ['e2e-whats-new', 'shell-*', 'sheets-more-stub']], // What's new: the page, the toast, the Settings rows (the check starts its own instance)
-	[/^app\/public\/js\/win-chrome\.js$/, []], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
-	[/^app\/public\/js\/mac-chrome\.js$/, ['e2e-mac-popout-bar']], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
+	[/^app\/public\/js\/win-chrome\.js$/, ['e2e-frame-open']], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
+	[/^app\/public\/js\/mac-chrome\.js$/, ['e2e-mac-popout-bar', 'e2e-frame-open']], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
+	[/^app\/public\/js\/frame-open\.js$/, ['e2e-frame-open']], // opens the framed pages' windows: started only by mac-chrome/win-chrome (inside the apps), nothing in a browser; unit test frame-open.test.mjs
 	[/^app\/(public\/js\/qt-panel\.js|test\/e2e-qt-panel\.mjs)$/, ['e2e-qt-panel', 'sheets-stub']], // the Mac app's Quick thought panel page (?panel=thought)
 	[/^app\/(public\/js\/speech-vol\.js|public\/voice\/(voice\.js|index\.html)|test\/e2e-speech-vol\.mjs)$/, ['e2e-speech-vol']], // Claude's voice volume and mute (Settings, keys, Read aloud, the voice page)
 	[/^app\/public\/js\/updates\.js$/, ['updates-voice-stub']], // Settings → Updates (opened from Address and version)
@@ -92,8 +93,10 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/(share-sheet|item-links|reply-text)\.js$/, ['sheets-stub', 'sheets-more-stub']], // public links: the chat sheet's rows, links to one item, one reply or file (loaded on first use); by hand with an instance that has SHARE_PORT: e2e-share-links.mjs, e2e-share-items.mjs
 	[/^app\/public\/js\/vault-page\.js$/, ['vault-page-stub', 'sheets-more-stub']], // the Vault page (opened from App Settings)
 	[/^app\/test\/lib\/(fake-vault|authenticator)\.mjs$/, []], // the fake vault daemon (vault.test.mjs, e2e-vault.mjs) and the test passkey: no smoke check loads them
-	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub']],
+	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub', 'ipad-stub']],
+	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub']], // the iPad layout: the files pane's swipe and its header under the status bar (2026-12-22)
 	// pages of their own, outside the main page: no smoke check loads them (they have their own e2e scripts)
+	[/^app\/public\/(terminal\/term|viz\/viz)\.js$/, ['e2e-frame-open']], // their nativeOpen(): windows through build's page in the apps
 	[/^app\/public\/(voice|desktop|terminal|viz|concepts|share|fonts)\//, []],
 	[/^app\/public\/[^/]+\.(png|ico|svg|gif|webmanifest)$/, []],
 	// server code that a smoke check runs for real (e2e-meetings-ui starts its own instance)

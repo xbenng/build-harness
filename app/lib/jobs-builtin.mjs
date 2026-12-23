@@ -27,8 +27,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { parse as parseSchedule, next as nextFire, upcoming as calUpcoming } from './calendar.mjs';
 import { NAS_PROBE, JOBS_READ_TIMEOUT_MS, JOBS_RELOAD_MS, JOBS_RUNNER_DEFAULT } from './config.mjs';
-import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastOk, pushArgs, bounded, checkFields, jobWarnings, needsPrint, runClaudeJob, UNTRUSTED_MODES } from './job-exec.mjs';
+import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastRun, markPushed, pushArgs, bounded, checkFields, jobWarnings, needsPrint, runClaudeJob, UNTRUSTED_MODES, maxTurnsOf } from './job-exec.mjs';
+import { markRunChat } from './job-chats.mjs';
 import { folderThere } from './machine-projects.mjs';
+const WATCH_RETRY_MS = 60_000, WATCH_SLOW_MS = 1000, SHARE_ERRS = new Set(['ENODEV', 'ETIMEDOUT', 'EIO', 'ESTALE', 'ENOTCONN', 'EHOSTDOWN']); // syncWatchers: after a share-level failure or a slow watch() call, wait WATCH_RETRY_MS
 export { parseDuration };
 
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
@@ -135,11 +137,11 @@ export class BuiltinJobs {
 	   form; link(id): a chat's link; accounts: profile names; home/projects: where "~" and relative cwds point; dir/state:
 	   JOBS_DIR / JOBS_STATE; now/tick: injectable for tests; autostart: false = no timer (tests drive tick() themselves). */
 	constructor({ dir, state, chat = null, push = () => {}, link = (id) => `/#/s/${id}`, accounts = [], accountDirs = {}, home = os.homedir(), projects = null,
-		onChange = () => {}, now = () => Date.now(), autostart = true, tickMs = TICK_MS, units = null, nasProbe = NAS_PROBE, readTimeoutMs = JOBS_READ_TIMEOUT_MS, reloadMs = JOBS_RELOAD_MS, makeDir = true, reader = {}, claude = null } = {}) {
+		onChange = () => {}, now = () => Date.now(), autostart = true, tickMs = TICK_MS, units = null, nasProbe = NAS_PROBE, readTimeoutMs = JOBS_READ_TIMEOUT_MS, reloadMs = JOBS_RELOAD_MS, makeDir = true, reader = {}, claude = null, dataDir = null, find = null } = {}) { // dataDir: build's state, which a guarded job may never write (lib/job-exec.mjs guardDenies); find: a transcript lookup for markJobChat (tests)
 		this.claudeFn = claude; // a stand-in for runner.mjs claudeRun (tests): the `claude -p` runs of guarded jobs
 		this.gen = 0; this.jw = new Map(); // gen: bumped by a Save and by an abandoned read; a reload from an older generation applies nothing
-		Object.assign(this, { makeDir, dir, state, chat, push, link, accounts, accountDirs, home, projects, onChange, now, tickMs, units, nasProbe, readTimeoutMs, reloadMs });
-		this.rd = { readdir: reader.readdir || fs.readdir, stat: reader.stat || fs.stat }; // injectable so a test can stall the share
+		Object.assign(this, { makeDir, dir, state, dataDir, findTranscript: find, chat, push, link, accounts, accountDirs, home, projects, onChange, now, tickMs, units, nasProbe, readTimeoutMs, reloadMs });
+		this.rd = { readdir: reader.readdir || fs.readdir, stat: reader.stat || fs.stat, watch: reader.watch || watch }; // injectable so a test can stall the share
 		this.backend = 'builtin'; this.bootAt = now();
 		this.jobs = new Map(); // name -> { job, error, toml, mtime }
 		this.running = new Map(); // name -> { id, start, kill(), log }
@@ -171,14 +173,20 @@ export class BuiltinJobs {
 	/* Watching: NOT fs.watch's recursive mode, which walks the whole tree synchronously inside the call (measured 35 ms for 35 jobs on a healthy share;
 	   on a stalled one it would block the event loop). One non-recursive watcher on the jobs folder plus one per job folder, each a single inotify call,
 	   and only installed while the share has just answered (syncWatchers runs after a good read). On NFS inotify sees only THIS client's edits: an edit made
-	   from another machine is picked up by the clock's fallback re-read (JOBS_RELOAD_MS). */
+	   from another machine is picked up by the clock's fallback re-read (JOBS_RELOAD_MS). Each call is still synchronous, and on an autofs share that
+	   is not mounted it waits out the mount timeout (often 10 s) before ENODEV: the first failure or slow call ends the round until WATCH_RETRY_MS
+	   (2026-12-23: a cold boot with the NAS down tried all 51 folders, 10 s each; /healthz went silent and build-selfheal restarted build 3 times). */
 	watch() { this.watching = true; this.syncWatchers(); }
 	syncWatchers() {
-		if (!this.watching || this.stopped || this.stalled || this.dirError) return;
+		if (!this.watching || this.stopped || this.stalled || this.dirError || this.now() < (this.watchRetryAt || 0)) return;
 		if (!this.poke) { let t = 0; this.poke = () => { clearTimeout(t); t = setTimeout(() => this.load().then(() => { this.onChange(); return this.syncUnits(); }).catch(() => {}), 500); }; }
-		const add = (key, p) => { if (this.jw.has(key)) return; try { const w = watch(p, this.poke); w.on('error', () => {}); this.jw.set(key, w); } catch (e) { if (e.code !== 'ENOENT') console.error('[jobs] watch', e.message); } };
-		add('', this.dir);
-		for (const n of this.jobs.keys()) add(n, path.join(this.dir, n));
+		const later = (why) => { if (why) console.error(`[jobs] watch ${why}; not watching the other job folders for now (the clock's re-read still sees edits)`); this.watchRetryAt = this.now() + WATCH_RETRY_MS; return false; };
+		const add = (key, p) => { if (this.jw.has(key)) return true;
+			const t0 = performance.now(); let err = null; try { const w = this.rd.watch(p, this.poke); w.on('error', () => {}); this.jw.set(key, w); } catch (e) { err = e; }
+			if (err && err.code !== 'ENOENT') { if (SHARE_ERRS.has(err.code)) return later(err.message); console.error('[jobs] watch', err.message); } // one folder's own trouble (EACCES, the inotify limit): carry on
+			return performance.now() - t0 <= WATCH_SLOW_MS || later(''); // a slow share (also a slow ENOENT): do the rest later
+		};
+		if (!add('', this.dir) || [...this.jobs.keys()].some((n) => !add(n, path.join(this.dir, n)))) return;
 		for (const [k, w] of this.jw) if (k && !this.jobs.has(k)) { w.close(); this.jw.delete(k); }
 	}
 
@@ -210,7 +218,8 @@ export class BuiltinJobs {
 		const gen = this.gen, cur = () => gen === this.gen;
 		let ents; try { ents = await this.rd.readdir(this.dir, { withFileTypes: true }); if (cur()) this.dirError = null; }
 		catch (e) {
-			if (!cur()) return false;
+			// a failed read is a fact about the folder even from a stale (abandoned) read: record it, so syncWatchers does not block on the share
+			if (!cur()) { this.dirError = e.code || 'error'; return false; }
 			if (this.dirError !== e.code) console.error(`[jobs] cannot read ${this.dir} (${e.code || e.message}); keeping the jobs already known`);
 			this.dirError = e.code || 'error';
 			if (!this.jobs.size) await this.loadCache();
@@ -398,15 +407,16 @@ export class BuiltinJobs {
 			const gone = !run.chat && trigger !== 'manual' && this.away(job); // its machine left between the check and the start: nothing ran, so it waits
 			if (gone) { log.end(); await fs.rm(logPath, { force: true }); this.running.delete(name); return this.hold(name, job, gone); }
 			log.write(`\n[build] ${e.message}\n`); rec = { ok: false, rc: -1, summary: e.message }; }
-		const prevOk = await lastOk(dir);
+		const prev = await lastRun(dir), prevOk = prev.ok == null ? null : prev.ok || prev.owed; // an owed failure push (build-job's or ours) counts as "was ok", as in build-job
 		const out = await finishRun({ dir, id, logPath, log, trigger, start, end: this.now(), rec });
 		this.running.delete(name);
-		this.notifyRun(name, job, out, prevOk);
+		if (needsPrint(job)) await markRunChat(this, name, out, start); this.notifyRun(name, job, out, prevOk, { dir, id }); // a claude -p run's chat is marked before the push links it (lib/job-chats.mjs)
 		this.onChange();
 		return out;
 	}
 
 	nasOk() { return nasOk(this.nasProbe, this.home); }
+	guardDirs(job = null) { let cfg = null; if (job) try { const a = this.accountOf(job); cfg = (a != null && this.accountDirs?.[a]) || path.join(this.home, '.claude'); } catch {} return [this.dir, this.state, this.dataDir, cfg].filter(Boolean); } // the folders a guarded job never writes (lib/job-exec.mjs guardDenies): the jobs folder, build's state and, for the page's warning, the job's profile's Claude folder
 
 	// the command itself is lib/job-exec.mjs's, shared with `build-job exec`
 	runCmd(name, job, run, log) {
@@ -427,7 +437,7 @@ export class BuiltinJobs {
 			const dirs = this.accountDirs || {};
 			if (account != null && !(account in dirs)) throw new Error(`account "${account}" has no config folder known to the server clock (restart build after adding a profile)`);
 			log.write('[build] runs as claude -p (untrusted_input and input_command are enforced there, not in a chat)\n');
-			return runClaudeJob({ name, job, cwd, log, run, account, cfgDir: account == null ? undefined : dirs[account], ...(this.claudeFn ? { claude: this.claudeFn } : {}) });
+			return runClaudeJob({ name, job, cwd, log, run, account, cfgDir: account == null ? undefined : dirs[account], protect: this.guardDirs(), home: this.home, beforeAct: (sid) => markRunChat(this, name, { session_id: sid, account, cwd, guarded: true }, run.start, { pending: true }), ...(this.claudeFn ? { claude: this.claudeFn } : {}) });
 		}
 		const at = this.machineOf(job), m = at && this.chat.paired?.get(at.id);
 		if (at && !m) throw new Error(`${at.name} cannot be reached`);
@@ -437,9 +447,7 @@ export class BuiltinJobs {
 		const when = new Date(run.start).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 		this.chat.store.upsertSession(v.id, { title: clip(`${job.description || name} · ${when}`, 80), titleByUser: true, origin: 'job', job: name, mode: job.permission_mode, ...(job.model ? { model: job.model } : {}), ...(job.effort ? { effort: job.effort } : {}) });
 		log.write(`[build] chat ${v.id} (${this.link(v.id)}), account ${account}${job.model ? `, model ${job.model}` : ''}, ${job.permission_mode}, in ${cwd}${at ? ` on ${at.name}` : ''}\n`);
-		const unapplied = [job.max_turns != null && `max_turns = ${job.max_turns}`, job.max_cost_usd != null && `max_cost_usd = ${job.max_cost_usd}`, job.allowed_tools.length && `allowed_tools (${job.allowed_tools.length})`].filter(Boolean);
-		if (unapplied.length) log.write(`[build] not applied to a chat run yet: ${unapplied.join(', ')}\n`);
-		for (const w of jobWarnings(job)) log.write(`[build] warning: ${w}\n`);
+		for (const w of jobWarnings(job, { chat: true })) log.write(`[build] warning: ${w}\n`); // a chat run applies none of allowed_tools, max_turns, max_cost_usd: the warning says so
 		log.write('\n');
 		const seq0 = v.seq || 0;
 		await this.chat.message(v, { src: 'job', text: `(Scheduled job "${name}" from build's Jobs panel; nobody is watching this chat live. Do the task, then end with a one-line summary of the outcome.)\n\n${job.prompt}` });
@@ -464,11 +472,11 @@ export class BuiltinJobs {
 	}
 
 	// the same push rules as `build-job exec` (job-exec.mjs pushArgs: a failure on the ok -> failed transition only, one "recovered", always = successes)
-	notifyRun(name, job, r, prevOk) {
+	notifyRun(name, job, r, prevOk, { dir, id } = {}) { // a failure push records whether it reached anything (pushed / push_args, lib/job-exec.mjs markPushed), as build-job's do
 		if (r.skipped) return;
 		const args = pushArgs(name, job, r, prevOk); if (!args) return;
 		const body = args.pop(); args.push('--click', r.session_id ? this.link(r.session_id) : this.link(null), clip(body, 300));
-		try { this.push(args, { failed: !r.ok }); } catch (e) { console.error('[jobs] push', e.message); }
+		let p; try { p = this.push(args, { failed: !r.ok }); } catch (e) { console.error('[jobs] push', e.message); p = Promise.resolve(0); } if (!r.ok && dir && id) Promise.resolve(p).then((n) => n !== 0, () => false).then((sent) => markPushed(dir, id, sent, args));
 	}
 
 	prune(dir) { return pruneRuns(dir); }
@@ -494,7 +502,7 @@ export class BuiltinJobs {
 			type: job?.type || '?', description: job?.description || '', schedule: scheds, manual: Boolean(job) && !scheds.length,
 			model: job?.type === 'claude' ? job.model || null : null, cwd: job?.cwd || null, notify: job?.notify || null, timeout: job?.timeout || null,
 			account: job?.type === 'claude' ? (() => { try { return this.accountOf(job); } catch { return null; } })() : null,
-			warnings: jobWarnings(job), guard: job?.type === 'claude' ? { untrusted: Boolean(job.untrusted_input), twoPass: Boolean(job.input_command), maxTurns: job.max_turns || null, maxCost: job.max_cost_usd ?? null } : null,
+			warnings: jobWarnings(job, { chat: !this.units, cwd: job ? this.cwdOf(job) : null, home: this.home, protect: this.guardDirs(job) }), guard: job?.type === 'claude' ? ((print) => ({ untrusted: Boolean(job.untrusted_input), twoPass: Boolean(job.input_command), maxTurns: print ? maxTurnsOf(job) : null, maxCost: print ? job.max_cost_usd ?? null : null }))(Boolean(this.units) || needsPrint(job)) : null, // Guard: only the limits this clock applies (a chat run applies none; the warning says so, DJOB-3)
 			...(job && !isHere(job.machine) ? { machine: (() => { try { const m = this.machineOf(job); return { id: m.id, name: m.name, online: m.online }; } catch { return { name: job.machine, missing: true }; } })(), waiting: this.waiting.get(name) || null } : {}),
 			next: job && job.enabled && !paused && scheds.length ? (() => { const t = this.nextOf(job); return t ? Math.round(t / 1000) : null; })() : null,
 			last, fails, history: runs.map((r) => ({ ok: r.ok, rc: r.rc, at: r.start, dur: r.duration, cost: r.cost })).reverse(),

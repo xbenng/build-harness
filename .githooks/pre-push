@@ -4,6 +4,25 @@
 # Active since 2026-11-26 (Ben: "turn it on"; `git config core.hooksPath .githooks`). Skip once with `git push --no-verify`.
 # git exports GIT_DIR and friends to hooks: drop them, or a test that runs git in a temp folder would act on this repo.
 unset $(git rev-parse --local-env-vars)
+refs="$(cat)"
+# First, every push to a remote that is not this machine: the commits the remote lacks are read for private values (messages, added
+# lines, paths) by push-guard.mjs beside this hook, and the push is refused on a hit. What is pushed to a public repo cannot be withdrawn.
+guard="$(dirname "$0")/push-guard.mjs"
+if [[ -f "$guard" ]]; then
+	node "$guard" "${1:-}" "${2:-}" <<<"$refs"; grc=$?
+	if (( grc == 3 )); then exit 1; fi   # refused: it said why
+	if (( grc != 0 )); then
+		# the guard could not run (no node on PATH, a fault in it): a push that stays on this machine or goes to an exempt remote is not
+		# held up by that; anything else is not pushed unread
+		# (the exempt expression is read by bash here and by JavaScript in the guard: keep it to syntax both know; one bash cannot read exempts nothing)
+		url="${2:-}"; ex="$(git config --get build.pushGuardExempt 2>/dev/null)"
+		if [[ -z "$url" || "$url" == . || "$url" == /* || "$url" == ./* || "$url" == ../* || "$url" == file://* || -d "$url" ]] || [[ -n "$ex" && "$url" =~ $ex ]]; then
+			echo "pre-push: the push guard could not run (exit $grc); this push does not leave for a public remote, so it goes on" >&2
+		else
+			echo "pre-push: the push guard could not run (exit $grc), so the commits going to $url were not read; not pushed" >&2; exit 1
+		fi
+	fi
+fi
 while read -r _lref lsha rref _rsha; do
 	if [[ ( $rref == refs/heads/master || $rref == refs/heads/main ) && ! $lsha =~ ^0+$ ]]; then
 		root="$(git rev-parse --show-toplevel)"
@@ -14,5 +33,5 @@ while read -r _lref lsha rref _rsha; do
 			echo "pre-push: this tree already passed scripts/check.sh; not run again" >&2; continue; fi
 		"$root/scripts/check.sh" || { echo "pre-push: scripts/check.sh failed; master not updated (git push --no-verify skips)" >&2; exit 1; }
 	fi
-done
+done <<<"$refs"
 exit 0

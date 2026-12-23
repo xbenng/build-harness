@@ -3,7 +3,8 @@ import Foundation
 /// (Copied from workspace/ios-voice Sources/LinkPolicy.swift: keep them in step.)
 /// Which navigations in the app's web view are build's sign-in gate (WebShell's decidePolicyFor), and which links may leave the
 /// app (opensOutside; the Windows copy is apps/windows/src/Core/LinkPolicy.cs). Foundation only, so
-/// Tests/LinkPolicyCheck can run the rules on the Mac without a phone.
+/// Tests/LinkPolicyCheck can run the rules on the Mac without a phone; its cases are apps/shared/link-policy-cases.json, which the
+/// Windows tests read too.
 ///
 /// The gate is what Caddy on the Pi does when build.example.net gets a page load without a good cookie: it redirects the page
 /// to the login portal, https://artifacts.example.net/auth/…, and from there to Google. The app never shows that in the web

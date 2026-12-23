@@ -32,7 +32,7 @@ const servers = [];
 async function boot(extra) {
 	const D = mkdtempSync((process.env.TMPDIR || '/tmp') + '/build-test-gate-'); for (const d of ['data', 'scratch', 'claude', 'jobs']) mkdirSync(`${D}/${d}`);
 	const PORT = await freePort();
-	const env = { ...process.env }; for (const k of ['HOST', 'TRUSTED_PROXY', 'ALLOW_IPS', 'ORIGINS', 'PUSH_SUBJECT', 'BUILD_PROGRESS', 'BUILD_LIVE', 'PROXY_GATE_SECRET']) delete env[k];
+	const env = { ...process.env }; for (const k of ['HOST', 'TRUSTED_PROXY', 'ALLOW_IPS', 'ORIGINS', 'PUSH_SUBJECT', 'BUILD_PROGRESS', 'BUILD_LIVE', 'PROXY_GATE_SECRET', 'OWNER_EMAILS']) delete env[k];
 	const srv = spawn('node', [path.join(here, '../server.mjs')], { env: { ...env, ...extra, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: `${D}/data`, SCRATCH_DIR: `${D}/scratch`, PROJECTS_DIR: `${D}/scratch`, RESTRICT_CWD: D, BUILD_CTL_SOCKET: `${D}/ctl.sock`, ACCOUNTS: `personal:${D}/claude`, ALLOW_IPS: '203.0.113.0/24', CJOB_JOBS: `${D}/jobs`, JOBS_DRYRUN: '1', TERM_SOCKET: `build-gt-${PORT}`, VOICE_NOTIFY: '0', BOARD_NOTIFY: '0', SHARE_NOTIFY: '0', RECAP_NOTIFY: '0', SEARCH_WARM: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 	servers.push({ srv, D });
 	let log = ''; const seen = () => /build on /.test(log);

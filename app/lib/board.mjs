@@ -30,7 +30,7 @@ import { ProjectsFile } from './projects-file.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './config.mjs';
 import { accountHint, USER_S, cap } from './site.mjs';
 import fs from 'node:fs/promises';
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs'; import { loadState } from './store.mjs'; // loadState: board.json is never saved over when it cannot be read
 import path from 'node:path'; import { cardAnswer } from './concierge.mjs'; import { TITLE_RULES } from './autoname.mjs'; import { shortOf, shortFromText } from './shorttitle.mjs';
 import { projectFor, folderName } from './default-folder.mjs';
 import { searchFor, mergeFound, guessPrior, handOff } from './board-route.mjs'; import { machineCatalog, machinesLine, askedMachine, pickedMachine, settleMachine, checkOnMachine } from './board-machines.mjs'; // the router's search stage (Ben, 2026-12-11)
@@ -323,7 +323,7 @@ export class Board {
 	}
 	async load() {
 		if (this.data) return this.data;
-		try { this.data = JSON.parse(await fs.readFile(this.file, 'utf8')); } catch { this.data = {}; }
+		const r = await loadState(this.file, () => ({})); this.data = r.data; this.readOnly = !r.writable; // unreadable: left as it is, nothing saved over it this run (lib/store.mjs)
 		this.data.cards ||= []; delete this.data.mode; // Ask / Auto is gone (2026-11-17): always Auto
 		// a restart: nothing is counting down any more (sync() starts such a card again); a card that was mid-sort stays "sorting"
 		// and resume() sorts it again by itself
@@ -377,7 +377,7 @@ export class Board {
 	}
 	save() {
 		const D = this.data; if (D.cards.length > MAX_CARDS) { const old = D.cards.filter((c) => c.col === 'done').sort((a, b) => a.updated - b.updated).slice(0, D.cards.length - MAX_CARDS); D.cards = D.cards.filter((c) => !old.includes(c)); }
-		this.writing = this.writing.then(async () => { const tmp = this.file + '.tmp'; await fs.writeFile(tmp, JSON.stringify(D), { mode: 0o600 }); await fs.rename(tmp, this.file); }).catch((e) => console.error('[board] write failed:', e.message));
+		if (!this.readOnly) this.writing = this.writing.then(async () => { const tmp = this.file + '.tmp'; await fs.writeFile(tmp, JSON.stringify(D), { mode: 0o600 }); await fs.rename(tmp, this.file); }).catch((e) => console.error('[board] write failed:', e.message));
 		this.onChange();
 	}
 	async view() { const D = await this.load(); return { accounts: ACCOUNTS.map((a) => a.name), cards: D.cards.map((c) => this.out(c)), now: Date.now() }; }

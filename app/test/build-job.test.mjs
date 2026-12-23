@@ -62,6 +62,27 @@ test('a failing job exits with its rc; the push rules are cjob\'s (ok to failed 
 	} finally { t.done(); }
 });
 
+test('a failure push that did not arrive is recorded and sent again by the next run; once it arrives, still failing is quiet', async () => {
+	const t = setup({ f: 'command = "echo broke; exit 3"' });
+	let arrive = false; const opts = { ...t.opts, push: async (a) => { t.pushes.push(a); return arrive; } };
+	try {
+		assert.equal(await execJob('f', opts), 3); assert.equal(t.pushes.length, 1);
+		let [r] = t.runs('f'); assert.equal(r.pushed, false); assert.deepEqual(r.push_args, t.pushes[0]);
+		await nextSecond(); arrive = true; assert.equal(await execJob('f', opts), 3); assert.equal(t.pushes.length, 2, 'pushed again: the first never arrived');
+		r = t.runs('f')[1]; assert.equal(r.pushed, true); assert.equal(r.push_args, undefined);
+		await nextSecond(); assert.equal(await execJob('f', opts), 3); assert.equal(t.pushes.length, 2, 'now still failing: quiet');
+	} finally { t.done(); }
+});
+
+test('an ok run after an unarrived failure push is not "recovered" (that failure was never told)', async () => {
+	const t = setup({ g: 'command = "exit 1"' });
+	const opts = { ...t.opts, push: async (a) => { t.pushes.push(a); return false; } };
+	try {
+		assert.equal(await execJob('g', opts), 1); t.put('g', 'command = "echo ok"'); await nextSecond();
+		assert.equal(await execJob('g', opts), 0); assert.equal(t.pushes.length, 1);
+	} finally { t.done(); }
+});
+
 test('recovered, notify = always and never', async () => {
 	const t = setup({ r: 'command = "[ -e $BUILD_FLAG ] && echo fine || exit 1"\nenv = { BUILD_FLAG = "/nonexistent" }', al: 'command = "echo yes"\nnotify = "always"', nv: 'command = "exit 1"\nnotify = "never"' });
 	try {
@@ -216,5 +237,27 @@ test('a SIGTERM before the command starts still ends in a record', async () => {
 		const p = execJob('s', t.opts); process.emit('SIGTERM'); // the handler is installed synchronously, before any read
 		assert.equal(await p, 143);
 		const [r] = t.runs('s'); assert.equal(r.ok, false); assert.equal(r.summary, 'stopped'); assert.match(readFileSync(r.log, 'utf8'), /stopped before it started/);
+	} finally { t.done(); }
+});
+
+// the server's start: failure pushes build-job could not hand over are sent late, once; old ones and arrived ones are left alone
+test('catchUpPushes: an owed failure push from the last day is sent late and marked; old, arrived and reached-nothing cases', async () => {
+	const { catchUpPushes } = await import('../lib/job-exec.mjs');
+	const t = setup(), now = Date.UTC(2026, 11, 23, 12), rec = (name, id, r) => { const d = path.join(t.stateDir, name, 'runs'); mkdirSync(d, { recursive: true }); writeFileSync(path.join(d, `${id}.json`), JSON.stringify(r)); };
+	const args = ['-t', 'job ✗ x', '-p', '4', '--tags', 'x', 'exit 1 after 2s\nboom'];
+	try {
+		rec('owed', '20261223-110000', { ok: false, start: now / 1000 - 3600, pushed: false, push_args: args });
+		rec('old', '20261221-110000', { ok: false, start: now / 1000 - 3 * 86400, pushed: false, push_args: args });
+		rec('told', '20261223-110000', { ok: false, start: now / 1000 - 3600, pushed: true });
+		rec('later', '20261223-100000', { ok: false, start: now / 1000 - 7200, pushed: false, push_args: args }); rec('later', '20261223-110000', { ok: true, start: now / 1000 - 3600 }); // fixed since
+		const sent = [];
+		assert.equal(await catchUpPushes({ stateDir: t.stateDir, now, push: async (a) => { sent.push(a); return 1; } }), 1);
+		assert.equal(sent.length, 1); assert.equal(sent[0][1], 'job ✗ x'); assert.match(sent[0].at(-1), /boom\n\(sent late: build could not be reached when it failed\)$/);
+		const owed = JSON.parse(readFileSync(path.join(t.stateDir, 'owed/runs/20261223-110000.json'), 'utf8')); assert.equal(owed.pushed, true); assert.equal(owed.push_args, undefined);
+		assert.equal(await catchUpPushes({ stateDir: t.stateDir, now, push: async (a) => { sent.push(a); return 1; } }), 0, 'never twice');
+		rec('quiet', '20261223-110000', { ok: false, start: now / 1000 - 60, pushed: false, push_args: args });
+		assert.equal(await catchUpPushes({ stateDir: t.stateDir, now, push: async () => 0 }), 0);
+		assert.equal(JSON.parse(readFileSync(path.join(t.stateDir, 'quiet/runs/20261223-110000.json'), 'utf8')).pushed, false, 'reached nothing: still owed');
+		assert.equal(await catchUpPushes({ stateDir: path.join(t.root, 'nope'), now, push: async () => 1 }), 0);
 	} finally { t.done(); }
 });

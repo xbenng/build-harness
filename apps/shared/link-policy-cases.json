@@ -1,0 +1,104 @@
+{
+  "about": "The one case table for the desktop apps' LinkPolicy (apps/macos Sources/LinkPolicy.swift, apps/windows src/Core/LinkPolicy.cs). Read by apps/macos Tests/LinkPolicyCheck and apps/windows tests/Checks.cs: change a rule, change it here, and both apps are held to it. 'from' names a frame; each test maps the name to its own model (the Mac gets an origin and a path from WebKit, Windows only the frame's address). A row with 'only' runs on that platform alone (a scheme only that system has). 'server': false = no server address set yet.",
+  "frames": {
+    "page": "build's own page, the top frame of a window (https://build.example.net/#/s/abc)",
+    "preview": "the HTML file preview inside build's page (sandboxed: an opaque origin on the Mac; its address /api/file?…&render=1 on Windows)",
+    "previewTop": "the preview's address shown as a window's top document (/api/file?…)",
+    "publicTop": "a public view link as a window's top document (/s/tok123)",
+    "popup": "a window the preview opened (an opaque origin on the Mac; about:blank on Windows)",
+    "other": "another site's page (https://evil.example/)",
+    "desktopFrame": "one of build's own sub-pages in a frame inside build's page (the Desktop view /desktop/?embed=1; the terminal, meeting and Agents views are the same): it is never asked as build's page, so those pages ask build's page to open their windows (js/frame-open.js)",
+    "appUi": "the Windows app's own screens (https://app.build.example/settings.html)",
+    "none": "no source frame known"
+  },
+  "gate": [
+    { "what": "Gmail link from the board", "url": "https://mail.google.com/mail/?authuser=someone@example.com#all/1a1cbdca1d33d88a", "main": false, "tapped": true, "want": false },
+    { "what": "Gmail link, same window", "url": "https://mail.google.com/mail/u/0/#inbox", "main": true, "tapped": true, "want": false },
+    { "what": "Google Doc", "url": "https://docs.google.com/document/d/abc/edit", "main": false, "tapped": true, "want": false },
+    { "what": "Drive", "url": "https://drive.google.com/drive/my-drive", "main": false, "tapped": true, "want": false },
+    { "what": "Calendar", "url": "https://calendar.google.com/calendar/r", "main": false, "tapped": true, "want": false },
+    { "what": "google.com search", "url": "https://www.google.com/search?q=x", "main": false, "tapped": true, "want": false },
+    { "what": "Google account page, tapped", "url": "https://accounts.google.com/SignOutOptions", "main": true, "tapped": true, "want": false },
+    { "what": "Google account page, new tab", "url": "https://accounts.google.com/", "main": false, "tapped": true, "want": false },
+    { "what": "an artifacts page", "url": "https://artifacts.example.net/calcutta/", "main": false, "tapped": true, "want": false },
+    { "what": "portal opened in a new tab", "url": "https://artifacts.example.net/auth/", "main": false, "tapped": true, "want": false },
+    { "what": "another site's /auth", "url": "https://example.com/auth/login", "main": true, "tapped": true, "want": false },
+    { "what": "GitHub OAuth redirect", "url": "https://github.com/login/oauth/authorize?client_id=x", "main": true, "tapped": false, "want": false },
+    { "what": "look-alike host", "url": "https://evilexample.net/auth/", "main": true, "tapped": false, "want": false },
+    { "what": "look-alike Google", "url": "https://accounts.google.com.evil.example/", "main": true, "tapped": false, "want": false },
+    { "what": "/authority is not /auth", "url": "https://artifacts.example.net/authority", "main": true, "tapped": false, "want": false },
+    { "what": "portal redirect", "url": "https://artifacts.example.net/auth/?redirect_url=https%3A%2F%2Fbuild.example.net%2F", "main": true, "tapped": false, "want": true },
+    { "what": "portal login step", "url": "https://artifacts.example.net/auth/login", "main": true, "tapped": false, "want": true },
+    { "what": "portal Google callback", "url": "https://artifacts.example.net/auth/oauth2/google/authorization-code-callback", "main": true, "tapped": false, "want": true },
+    { "what": "portal /oauth2", "url": "https://artifacts.example.net/oauth2/google", "main": true, "tapped": false, "want": true },
+    { "what": "bare /auth", "url": "https://artifacts.example.net/auth", "main": true, "tapped": false, "want": true },
+    { "what": "Google sign-in after a redirect", "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=x", "main": true, "tapped": false, "want": true },
+    { "what": "portal link tapped in the page", "url": "https://artifacts.example.net/auth/", "main": true, "tapped": true, "want": true }
+  ],
+  "site": [
+    ["build.example.net", "example.net"], ["example.net", "example.net"], ["localhost", "localhost"],
+    ["192.168.1.142", "192.168.1.142"], ["a.b.example.net", "b.example.net"]
+  ],
+  "outside": [
+    { "what": "chat link", "url": "https://example.com/a", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "link opened after an await", "url": "https://example.com/a", "from": "page", "main": true, "gesture": false, "want": true },
+    { "what": "mailto", "url": "mailto:someone@example.com", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "VS Code after a fetch", "url": "vscode://vscode-remote/tunnel+vm/home/x.txt:1", "from": "page", "main": true, "gesture": false, "want": true },
+    { "what": "buildapp", "url": "buildapp://s/abc", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "http", "url": "http://192.168.1.5:8080/", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "scheme in capitals", "url": "HTTPS://example.com/", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "tel link in a chat", "url": "tel:+15555550100", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "sms link in a chat", "url": "sms:+15555550100", "from": "page", "main": true, "gesture": true, "want": true },
+    { "what": "preview tel clicked", "url": "tel:+15555550100", "from": "preview", "main": false, "gesture": true, "want": false },
+
+    { "what": "preview as a top window, vscode", "url": "vscode://vscode.git/clone?url=x", "from": "previewTop", "main": true, "gesture": false, "want": false },
+    { "what": "preview as a top window, mailto clicked", "url": "mailto:a@example.com", "from": "previewTop", "main": true, "gesture": true, "want": false },
+    { "what": "preview as a top window, web clicked", "url": "https://example.com/", "from": "previewTop", "main": true, "gesture": true, "want": true },
+    { "what": "preview as a top window, web not clicked", "url": "https://example.com/", "from": "previewTop", "main": true, "gesture": false, "want": false },
+    { "what": "public view link as a top window, buildapp", "url": "buildapp://s/x", "from": "publicTop", "main": true, "gesture": false, "want": false },
+
+    { "what": "preview link clicked", "url": "https://example.com/", "from": "preview", "main": false, "gesture": true, "want": true },
+    { "what": "preview window.open, no click", "url": "https://example.com/", "from": "preview", "main": false, "gesture": false, "want": false },
+    { "what": "preview mailto clicked", "url": "mailto:a@example.com", "from": "preview", "main": false, "gesture": true, "want": false },
+    { "what": "preview vscode clicked", "url": "vscode://file/etc/passwd", "from": "preview", "main": false, "gesture": true, "want": false },
+    { "what": "preview buildapp", "url": "buildapp://s/abc", "from": "preview", "main": false, "gesture": true, "want": false },
+
+    { "what": "pop-up of the preview, vscode", "url": "vscode://x", "from": "popup", "main": true, "gesture": true, "want": false },
+    { "what": "pop-up of the preview, web clicked", "url": "https://example.com/", "from": "popup", "main": true, "gesture": true, "want": true },
+    { "what": "another site's top frame, mailto", "url": "mailto:a@example.com", "from": "other", "main": true, "gesture": true, "want": false },
+    { "what": "server's origin but a subframe", "url": "vscode://x", "from": "page", "main": false, "gesture": true, "want": false },
+    { "what": "no source frame", "url": "vscode://x", "from": "none", "main": false, "gesture": false, "want": false },
+    { "what": "no server set", "url": "vscode://x", "from": "page", "main": true, "gesture": true, "want": false, "server": false },
+    { "what": "no server set, web clicked", "url": "https://example.com/", "from": "page", "main": true, "gesture": true, "want": true, "server": false },
+
+    { "what": "Desktop view frame's own window.open (terminal link, pop-out): refused, so the frame asks build's page", "url": "https://example.com/", "from": "desktopFrame", "main": false, "gesture": false, "want": false },
+    { "what": "Desktop view frame, a web link clicked", "url": "https://example.com/", "from": "desktopFrame", "main": false, "gesture": true, "want": true },
+    { "what": "Desktop view frame, vscode", "url": "vscode://x", "from": "desktopFrame", "main": false, "gesture": true, "want": false },
+    { "what": "build's page opening a frame's link after its message (no click)", "url": "https://example.com/from-terminal", "from": "page", "main": true, "gesture": false, "want": true },
+
+    { "what": "the app's own screens", "url": "https://example.com/help", "from": "appUi", "main": true, "gesture": false, "want": true, "only": "windows" }
+  ],
+  "refused": [
+    { "url": "file:///etc/passwd" }, { "url": "smb://host/share" }, { "url": "afp://host/x" }, { "url": "ftp://host/x" }, { "url": "callto:x" },
+    { "url": "ssh://host" }, { "url": "someapp://do?x=1" }, { "url": "vnc://host" }, { "url": "javascript:alert(1)" }, { "url": "data:text/html,x" },
+    { "url": "about:blank" },
+    { "url": "x-apple.systempreferences:com.apple.preference.security", "only": "mac" },
+    { "url": "itms-services://?action=download-manifest&url=https://x", "only": "mac" },
+    { "url": "ms-settings:privacy", "only": "windows" }, { "url": "search-ms:query=x", "only": "windows" },
+    { "url": "ms-msdt:/id x", "only": "windows" }, { "url": "\\\\host\\share\\x.exe", "only": "windows" }
+  ],
+  "handoff": {
+    "about": "Windows only (LinkPolicy.HandOff): the string handed to the system for an address the rule allowed. Always the parsed, escaped form, never the raw text a page wrote, so a quote or space cannot reach a handler's command line; buildapp: stays inside the app as written. want null = refused.",
+    "rows": [
+      { "what": "tel with quotes and spaces", "url": "tel:1\" /x \"", "want": "tel:1%22%20/x%20%22" },
+      { "what": "sms with quotes", "url": "sms:1\" --y \"z", "want": "sms:1%22%20--y%20%22z" },
+      { "what": "vscode with quotes", "url": "vscode:x\" --y \"", "want": "vscode:x%22%20--y%20%22" },
+      { "what": "mailto with a quote and a space", "url": "mailto:a\" b@x.com", "want": "mailto:a%22%20b@x.com" },
+      { "what": "plain tel", "url": "tel:+15555550100", "want": "tel:+15555550100" },
+      { "what": "VS Code link", "url": "vscode://vscode-remote/tunnel+vm/home/x.txt:1", "want": "vscode://vscode-remote/tunnel+vm/home/x.txt:1" },
+      { "what": "web link with a space", "url": "https://example.com/a b?q=\"x\"#/s/abc", "want": "https://example.com/a%20b?q=%22x%22#/s/abc" },
+      { "what": "mailto subject with a space", "url": "mailto:someone@example.com?subject=hi there", "want": "mailto:someone@example.com?subject=hi%20there" },
+      { "what": "buildapp stays as written", "url": "buildapp://s/abc", "want": "buildapp://s/abc" }
+    ]
+  }
+}

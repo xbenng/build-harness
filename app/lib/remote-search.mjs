@@ -37,7 +37,7 @@ export class SearchCopies {
 				total += f.size;
 				const have = await fsp.stat(this.cache.local(f.rel)).then((st) => st.size, () => -1);
 				if (have === f.size) continue;
-				try { await this.cache.pull(f.id); } catch { break; } // the machine went away: try again next time
+				try { await this.cache.pull(f.id, { max: this.fileMax }); } catch (e) { if (e?.code === 'ETOOBIG' || e?.code === 'EMACHINEANSWER') continue; break; } // bigger than listed, or a bad answer: skip it; the machine went away: try again next time
 				this.map = null;
 			}
 		})().finally(() => { this.warming = null; });

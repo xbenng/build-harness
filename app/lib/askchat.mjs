@@ -26,6 +26,7 @@ import { ramRoot } from './secrets.mjs';
 import { isRemote } from './machine.mjs';
 import { transcriptFileOf } from './transcript-file.mjs';
 import { readTurns, digest, askModel } from './autoname.mjs';
+import { refuseGuarded } from './guarded-chat.mjs';
 
 export const ASK_MAX = 4000; // characters in a question
 export const ASK_MAX_TOKENS = 180_000; // the target's context, as build last measured it, above which a small-window model is refused
@@ -106,7 +107,7 @@ export async function askChat(mgr, v, { question, model, from = '', signal } = {
 	question = String(question || '').trim();
 	if (!question) throw fail(400, 'question is empty');
 	if (question.length > ASK_MAX) throw fail(413, `A question is at most ${ASK_MAX} characters.`);
-	mgr.guard(v);
+	mgr.guard(v); refuseGuarded(mgr.store, v.id); // a guarded job's run: its answer would carry the outside text to the asking chat
 	const meta = mgr.store.session(v.id) || {};
 	if (meta.sideOf) throw fail(400, 'That is a side chat (/btw); ask the chat it belongs to.');
 	if (v.moving || v.switching || meta.pendingMove) throw fail(409, 'That chat is moving or switching logins. Ask again in a moment.');
