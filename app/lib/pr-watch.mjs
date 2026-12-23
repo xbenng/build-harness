@@ -1,6 +1,6 @@
 // A GitHub pull request linked to a chat (lib/turntools.mjs watch_pr; borrowed from the Claude desktop app's PR linking, Thomas
 // 2026-12-19): the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build
-// sends a push and Claude hears it (ChatManager.noteFollow: into the running turn, else with the next message). Polled through the
+// sends a push and Claude hears it (ChatManager.noteFollow into the running turn; an idle chat gets a new turn). Polled through the
 // GitHub REST API every few minutes with ETags (an unchanged answer costs no rate limit), until merged or closed; kept in the chat's
 // store entry (meta.pr), so it carries on after a restart. A private repository needs a token: GITHUB_TOKEN_FILE (a file holding it,
 // read at use, never in the environment).
@@ -74,7 +74,9 @@ export class PrWatch {
 			const line = `Pull request ${pr.owner}/${pr.repo}#${pr.number} ("${next.title}") ${what}: ${pr.url}`;
 			await this.chat.notifyNow?.(sid, { title: `PR #${pr.number} ${what}`, body: next.title }).catch(() => {});
 			const v = await this.chat.view(sid).catch(() => null);
-			if (v) await this.chat.noteFollow(v, null, { text: `[From build, watching this chat's pull request] ${line}` }).catch(() => {});
+			// into the running turn; an idle chat gets a turn of its own, like a wake_me (Thomas, 2026-12-23: a chat can act on green by itself)
+			const note = `[From build, watching this chat's pull request] ${line}`;
+			if (v) await (v.live?.working || v.starting ? this.chat.noteFollow(v, null, { text: note }) : this.chat.message(v, { text: note, when: 'after', system: true, src: 'follow' })).catch(() => {});
 		}
 		return next;
 	}

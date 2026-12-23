@@ -2,7 +2,7 @@
 //   wrap_up       the turn's recap as a card of its own, apart from the working text, with an optional question and reply buttons
 //   hand_off      a new chat that carries on this one's work from a written summary (lib/handoff.mjs)
 //   suggest_task  a separate piece of work Claude noticed, as a card with Start and Dismiss (lib/sidetasks.mjs); dismiss_task withdraws it
-//   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note here when its state or checks
+//   watch_pr      link a GitHub pull request to this chat: a chip on the chat, and a push and a note (a new turn when idle) when its state or checks
 //                 change, until it is merged or closed (lib/pr-watch.mjs)
 // Borrowed from the Claude desktop app's wrap_up / PR linking (Thomas, 2026-12-19). Its update_plan checklist was here too until issue
 // #99 (Thomas 2026-12-22): the card now comes from Claude Code's own TodoWrite / task tools, which chats use by habit (js/turn-cards.js). Always allowed (TURN_TOOLS): they
@@ -45,7 +45,7 @@ export function turnTools(live) {
 		tool('dismiss_task', 'Withdraw a side task you suggested with suggest_task that no longer applies (you found it already fixed, or it turned out to be part of this task). Only one the user has not started or dismissed.', {
 			id: z.string().describe('The id suggest_task returned')
 		}, async ({ id }) => { try { return text(`Withdrew "${close(live.mgr, v, String(id || ''), 'withdrawn').title}".`); } catch (e) { return text(String(e.message || e), true); } }, { alwaysLoad: true }),
-		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and puts a note in this chat. One pull request per chat; stop: true unlinks it.`, {
+		tool('watch_pr', `Link a GitHub pull request to this chat and watch it: the chat shows a chip with its state and checks, and when it is merged or closed or its checks pass or fail, build sends the user a push and tells this chat: into the running turn, or as a new turn when the chat is idle, so you can end your turn and act when CI finishes (deploy on green, fix on red). One pull request per chat; stop: true unlinks it.`, {
 			url: z.string().optional().describe('The pull request URL, e.g. https://github.com/owner/repo/pull/12'),
 			stop: z.boolean().optional().describe('Stop watching and remove the chip')
 		}, async ({ url, stop }) => {
