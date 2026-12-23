@@ -1,7 +1,9 @@
 #!/bin/sh
 # Starts an RDP or VNC client for lib/remoteconnect.mjs, in its own unit (or a detached process in tests), with the login read
-# from the host's mode-600 file HERE, so the password is never on a command line (ps), in a unit's properties or in a log:
+# HERE, so the password is never on a command line (ps), in a unit's properties or in a log:
 #   remote-run.sh rdp|vnc CREDFILE LINE -- CLIENT ARGS...
+# CREDFILE is the host's mode-600 login file, or (a login in the vault, lib/remote-vault.mjs) a FIFO the vault writes the password
+# into once: the read below waits for it.
 # LINE is the line holding the password (2 when line 1 is the user name). RDP: that line goes to the client's stdin
 # (xfreerdp3 /from-stdin:force). VNC: TigerVNC reads VNC_PASSWORD (and VNC_USERNAME, for macOS's login) from its environment,
 # which only this user can read (/proc/<pid>/environ is 0400). With RC_VIA_ID set, `tunnel forward` runs first in this same
@@ -11,7 +13,7 @@ proto=$1 cred=$2 line=$3
 shift 3
 [ "${1:-}" = -- ] && shift
 case $line in 1|2) ;; *) echo "remote-run: bad line $line" >&2; exit 2 ;; esac
-[ -f "$cred" ] || { echo "remote-run: the login file is missing" >&2; exit 2; }
+[ -f "$cred" ] || [ -p "$cred" ] || { echo "remote-run: the login file is missing" >&2; exit 2; }
 
 fwd=
 if [ -n "${RC_VIA_ID:-}" ]; then

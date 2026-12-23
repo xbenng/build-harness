@@ -222,6 +222,12 @@ function setStatus(st) {
 	if (fresh) { S.statusAt = performance.now(); if (app.R && !app.R.catching) qReconcile(st); }
 	if (app.R) { app.R.activity = st.activity || null; app.R.turnSince = st.since || null; } // the server's word on the phase and the turn's start
 	const row = S.sessions.find((s) => s.id === st.id);
+	/* a new name shows at once (Ben, 2026-12-21: "can you make the chat title more responsive?"): a rename (his, /rename, or the automatic
+	   topic title) reaches this page first in the chat's status, while the list row kept the old name until the feed's list reload came in
+	   (250 ms debounce plus the list's rebuild). A title that changed between two statuses of this chat wins over the row and is written
+	   into the row, so the sidebar shows it too. The first status after opening still defers to the row (the transcript's own name). */
+	const prevT = S.stTitle?.id === st.id ? S.stTitle.t : undefined; S.stTitle = { id: st.id, t: st.title };
+	if (row && st.title && prevT !== undefined && prevT !== st.title && (row.title === prevT || (prevT == null && !row.job))) { row.title = st.title; paintSessions(); } // a row that showed the old status name, or a chat's first name (no title before; a job's row has its own form of the name)
 	$('title').textContent = row?.title || st.title || 'New chat'; syncTabTitle(); // the list's title is the transcript's own first, so a /rename in Claude Code shows here too
 	// no status word in the header (Ben, 2026-12-01: "remove all the status words in header"); the spinner, dot and cards say it. #sub[data-state] keeps the state for tests.
 	if (fresh && st.state === 'idle' && S.prevRunning === st.id) document.dispatchEvent(new CustomEvent('focus-return', { detail: { take: false } })); // a turn ended: the cursor back in the box if it was lost (js/focus.js)
@@ -344,7 +350,7 @@ function openSession(id) {
 	cardReset(); S.es?.close(); S.es = null; S.current = id; S.epoch = ''; S.seq = 0; S.status = null; paintDeskPill(null); headWake($('twake'), null); S.projectName = ''; /* the new chat's hello names its project */ document.documentElement.classList.remove('chatbusy'); S.commands = []; S.files = (id && S.filesBy.get(id)) || []; paintThumbs();
 	if (vfFrom !== id) viewerFollow?.(vfFrom, id);
 	syncConvo(null); syncMeeting(null); hideSlash(); btwFollow?.(); app.stuck = true; $('jump').hidden = true; $('jump').classList.remove('glow'); $('meta').textContent = ''; $('mchip').textContent = ''; $('bgbar').hidden = true; $('queue').replaceChildren(); paintSuggests([]);
-	resetRender(); $('title').textContent = ''; $('sub').textContent = ''; headIdent(id); headFolder(id ? folderColor(S.sessions.find((s) => s.id === id)?.project || 'Home') : null); syncPopwin();
+	resetRender(); $('title').textContent = (id && S.sessions.find((s) => s.id === id)?.title) || ''; S.stTitle = null; $('sub').textContent = ''; headIdent(id); headFolder(id ? folderColor(S.sessions.find((s) => s.id === id)?.project || 'Home') : null); syncPopwin(); // the row's name at once, not a blank until the stream's hello
 	// opening a chat jumps to its end (Ben, 2026-11-17: "selecting new chat still scrolls through whole transcript on mobile. it should just
 	// jump to bottom"): on a phone the history arrives in pieces over a second or so and the view followed each piece down, so the
 	// transcript scrolled past. The pane stays hidden until the history is in and pinned (`caughtup`, at most 3 s), then shows at the end.

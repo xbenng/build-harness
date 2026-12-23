@@ -25,7 +25,7 @@ export const SECTION_ICONS = ['pin', 'clock', 'code', 'chart', 'bubble', 'globe'
 export const hueOf = (sec) => (Number.isInteger(sec?.hue) ? sec.hue : identHash('section:' + (sec?.name || '')) % IDENT_HUES.length);
 export const sectColor = (sec) => hslHex(IDENT_HUES[hueOf(sec)], .7, .6);
 export function initSections({ S, $, fine, keyList, openSheet, closeSheet, paintSessions, loadSessions, rowFor, cachedEl, isAttn, isActive, calmSort, armFold, moveProject }) {
-const GM = () => initGroupMore({ S, cachedEl, armFold, paintSessions }); // Show more / Show less, one per page (S.GM), shared with the pinned projects and the Pinned chats
+const GM = () => initGroupMore({ S, cachedEl, armFold, paintSessions, keyList, closeSheet }); // Show more / Show less, one per page (S.GM), shared with the pinned projects and the Pinned chats
 const HEL = new Map(); // section id -> its header element (kept: counts and time are patched in place, so focus and FLIP survive)
 try { S.sectFold = JSON.parse(localStorage.getItem('sectFold') || '{}') || {}; } catch { S.sectFold = {}; }
 S.sections ||= []; S.sectLayout ||= [];
@@ -78,7 +78,7 @@ function groups(pool, used, force) {
 		kids.push(head(sec, list, open, attn, active, list.some((s) => s.id === S.current)));
 		const row = (s) => { rows.push(s); const el = rowFor({ ...s, inSect: sec.id }, used, force, 'sectrun'); el.classList.remove('pin'); el.dataset.section = sec.id; return el; }; // inSect is in the row's signature: a row drawn in a section is never reused outside it
 		if (open) {
-			GM().draw('s:' + sec.id, list, row, kids, null, { class: 'projmore sectmore', 'data-section': sec.id }); // the first GROUP_MAX, Show more / Show less (js/group-more.js); row() pushes to rows itself
+			GM().draw('s:' + sec.id, list, row, kids, null, { class: 'projmore sectmore', 'data-section': sec.id, 'aria-label': sec.name }, () => (setFold(sec.id, false), HEL.get(sec.id)?._sx.btn)); // the first GROUP_MAX, Show more / Show less (js/group-more.js); row() pushes to rows itself
 			if (!list.length) kids.push(cachedEl('scempty:' + sec.id, String(fine), () => h('div', { class: 'sect-empty', 'data-section': sec.id }, fine ? 'Empty. Drag a chat here, or right-click a chat: Move to section.' : 'Empty. Hold a chat, then Move to section.')));
 		} // shut: none of its chats, the open one included (Ben, 2026-12-14: ← on a child must collapse the section; the header's .current mark says the open chat is in it)
 	}
@@ -211,6 +211,7 @@ function sectMenu(id) {
 	keyList({ title: trunc(sec.name, 60), cls: 'rowmenu', items: [
 		{ name: isOpen(id) ? 'Collapse' : 'Expand', desc: fine ? '→ toggles, ← folds' : null, run: () => setFold(id, !isOpen(id)) },
 		{ name: 'Edit section', desc: 'Name, colour, icon', run: () => editSheet(sec) },
+		GM().limitItem('s:' + id, trunc(sec.name, 40)), // how many of its chats show before Show more (js/group-more.js)
 		...groupMoves('s:' + id), // among the pinned projects' groups and the other sections (2026-12-11)
 		{ name: 'New section…', run: () => editSheet() },
 		{ name: 'Manage sections…', run: () => manageSheet() },
@@ -289,6 +290,6 @@ function pinKey(el, e) {
 // ⌃↓ / ⌃↑ from an open chat that a shut section hides (it is not in S.visible): the drawn chat just after (or before) that section's header
 function near(d) { const sid = secOf(S.sessions.find((x) => x.id === S.current))?.id, wrap = sid && HEL.get(sid); if (!wrap?.isConnected || isOpen(sid)) return null; const rows = [...wrap.parentNode.querySelectorAll('.srow:not(.fold-leaving *)')]; const r = d > 0 ? rows.find((x) => wrap.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) : rows.findLast((x) => wrap.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING); return r?.closest('[data-id]')?.dataset.id || null; }
 // the Pinned chats' Show more / Show less (js/group-more.js, key 'pin'): pinCut(list) = the ones to draw, pinFoot(list, shown) = [footer] or []
-const pinCut = (list) => GM().cut('pin', list), pinFoot = (list, shown) => { const f = GM().foot('pin', list, shown.length, { class: 'pinmore' }); return f ? [f] : []; };
+const pinCut = (list) => GM().cut('pin', list), pinFoot = (list, shown) => { const f = GM().foot('pin', list, shown.length, { class: 'pinmore', 'aria-label': 'Pinned' }, () => (setPinFold(false), PIN?.btn)); return f ? [f] : []; };
 return { pinCut, pinFoot, pinHead, pinKey, setPinFold, near, members, groups, interleave, layout, moveGroup, groupMoves, orderChats, assign, create, moveSection, remove, setFold, sectMenu, moveSheet, editSheet, manageSheet, rowItems, headKey, rowKey, secOf, HEL };
 }

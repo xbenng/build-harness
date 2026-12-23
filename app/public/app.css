@@ -1498,8 +1498,12 @@ html[data-theme="obsidian"] .pg-st .active i { --wk: var(--working); }
 .srow-wrap.projrun { margin-left: 0; } /* the header is a label now (2026-12-08): its chats sit flush, like Pinned's */
 .jobmore.projmore { margin-left: 24px; }
 /* a group's Show more / Show less (js/group-more.js; Pinned, pinned projects, sections): one line, the two links side by side */
-.grpmore { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin: 0 0 4px 24px; }
+.grpmore { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 4px 24px; }
 .grpmore > .jobmore { margin: 0; max-width: none; }
+/* the group's collapse button at its foot (2026-12-22): an up chevron, quiet like the links beside it */
+.grpmore > .gm-fold { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-8); background: none; color: var(--muted); cursor: pointer; }
+.grpmore > .gm-fold:hover, .grpmore > .gm-fold:focus-visible { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--fg); }
+.grpmore > .gm-fold svg { display: block; }
 .srow-wrap.archrun { margin-left: 24px; }
 .srow-wrap.archrun .archtag { display: none; } /* inside the Archived fold the tag says nothing new */
 /* the folder colour (2026-11-30): first a corner badge, then (Ben: "too much and look too much like unread dots") a glow plus an
@@ -3166,7 +3170,7 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 	.send::after, .jump::after, .sunread::after, .thumb button::after, .ftile .fhide::after, .ftile .fpin::after, .qdot::after, .mhue::after, .mchip::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--tap)) / 2)); }
 	.thumb { overflow: visible; } .thumb img { border-radius: inherit; }
 	.titlebox, .qmark, .optc, .bd-tabs button, .setsheet .chip-f, .sheet .chip-f, .fopen { min-height: var(--tap); }
-	.grpmore { gap: 8px; } .grpmore > .jobmore { min-height: var(--tap); } /* Show more / Show less: whole tap targets, apart (js/group-more.js) */
+	.grpmore { gap: 8px; } .grpmore > .jobmore { min-height: var(--tap); } .grpmore > .gm-fold { width: var(--tap); height: var(--tap); } /* Show more / Show less: whole tap targets, apart (js/group-more.js) */
 	.fopen { display: inline-flex; align-items: center; }
 	.linkish, .optc .kfill { position: relative; }
 	.prose .copy { position: absolute; }

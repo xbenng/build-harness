@@ -1,4 +1,5 @@
 // Stubbed-page check of the open chat's session code, no server: node test/session-<kind>-stub.mjs [--record] (the two entry files set the viewport; this is their shared body)
+// 2026-12-21: golden re-recorded: "status: queue, asks and a secret" renames A ('A chat' -> 'A renamed') and the header now shows the new name at once (js/session.js setStatus adopts a status title that changed); the old recording had the header keep the list's old name until a list reload. Nothing else changed.
 // Covers what moves out of app.js into public/js/history.js, scroll-memory.js and session.js (app.js split, wave 3): opening a chat (hello with
 // reset, then caughtup), status frames (the header chips, the model through shortModel, the mode, busy, the tab title, the queue and the
 // waiting-asks chips), scrolling to the top (the older stretches, one request each), find (loadAllOlder), a stream that errors and comes back

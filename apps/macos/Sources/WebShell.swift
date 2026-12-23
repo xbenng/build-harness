@@ -4,7 +4,9 @@ import WebKit
 /// What every build window shares: one web view configuration (cookies, the page process), the page bridge, and the navigation and UI
 /// rules (docs/features/macos-app.md):
 /// - build's own pages stay in the app; other sites, mailto: and vscode: go to their app; the sign-in gate shows the app's sign-in;
-/// - window.open (the viewer's pop-out, ⌘-click on a file, the chat's ↗, ⌃⇧N's new window) opens a plain window with no tabs;
+///   what may leave the app is LinkPolicy.opensOutside (a short list of schemes; a frame inside the page only a web link that was clicked);
+/// - window.open from build's own page (the viewer's pop-out, ⌘-click on a file, the chat's ↗, ⌃⇧N's new window) opens a plain window
+///   with no tabs; from anything else it opens no window;
 /// - downloads go to ~/Downloads; alert/confirm/prompt are sheets; the microphone is allowed for build's own pages only.
 /// Back/forward swipe gestures stay off (the macOS default): Safari keeps a full-window snapshot per history entry for them, which
 /// was 3.5 GB of the 5.66 GB tab measured on 2026-12-14.
@@ -23,7 +25,7 @@ final class WebShell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 		c.websiteDataStore = .default()
 		c.userContentController.addUserScript(WKUserScript(source: Self.boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 		c.userContentController.add(WeakBridge(), name: "build")
-		c.preferences.javaScriptCanOpenWindowsAutomatically = true // a pop-out opened after an await is not a "user gesture" any more
+		c.preferences.javaScriptCanOpenWindowsAutomatically = true // a pop-out opened after an await is not a "user gesture" any more (createWebViewWith checks who asked)
 		c.preferences.isElementFullscreenEnabled = true
 		c.mediaTypesRequiringUserActionForPlayback = [] // the conversation and activity sounds
 		c.applicationNameForUserAgent = "BuildMac/\((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0") Version/26.0 Safari/605.1.15"
@@ -48,6 +50,25 @@ final class WebShell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 		guard let u, let base = Prefs.serverURL else { return false }
 		return u.scheme == base.scheme && u.host?.lowercased() == base.host?.lowercased() && (u.port ?? -1) == (base.port ?? -1)
 	}
+	private func origin(_ f: WKFrameInfo?) -> LinkPolicy.Origin? {
+		guard let o = f?.securityOrigin else { return nil }
+		return LinkPolicy.Origin(scheme: o.protocol, host: o.host, port: o.port, path: f?.request.url?.path ?? "/")
+	}
+	/// A real click: a link activation WebKit counts as user-initiated. navigationType alone is .linkActivated for a script's own
+	/// a.click() too. _isUserInitiated is WebKit SPI (there since macOS 10.13); without it nothing counts as a click.
+	private static let userInitiated = NSSelectorFromString("_isUserInitiated")
+	private func clicked(_ action: WKNavigationAction) -> Bool {
+		guard action.navigationType == .linkActivated, action.responds(to: Self.userInitiated) else { return false }
+		return (action.value(forKey: "_isUserInitiated") as? Bool) ?? false
+	}
+	/// Hand a link to the system if LinkPolicy allows it; otherwise log it and do nothing.
+	@discardableResult private func openOutside(_ url: URL, _ action: WKNavigationAction) -> Bool {
+		let src = action.sourceFrame as WKFrameInfo? // nil for a load the app started itself
+		let gesture = clicked(action)
+		let ok = LinkPolicy.opensOutside(url, from: origin(src), mainFrame: src?.isMainFrame ?? false, server: Prefs.serverURL, gesture: gesture)
+		if ok { NSWorkspace.shared.open(url) } else { NSLog("%@", "build: refused to open \(url.scheme ?? "?"): from \(src.map { $0.isMainFrame ? "a top frame" : "a frame" } ?? "nowhere"), clicked \(gesture) (\(url.absoluteString.prefix(200)))") }
+		return ok
+	}
 	// by the web view, not its window: the main window shows its own screen (not the web view) until the page has loaded
 	private func windowFor(_ w: WKWebView) -> WebWindow? { WebWindow.owners.object(forKey: w) }
 
@@ -65,7 +86,7 @@ final class WebShell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 		if ours(url) { return action.shouldPerformDownload ? .download : .allow }
 		// frames inside build's page (the sandboxed HTML preview, a video embed) load where they are
 		if !main, action.targetFrame != nil, scheme == "http" || scheme == "https" { return .allow }
-		NSWorkspace.shared.open(url) // another site, mailto:, vscode:, buildapp: …
+		openOutside(url, action) // another site, mailto:, vscode:, buildapp: … if LinkPolicy allows it
 		return .cancel
 	}
 
@@ -91,7 +112,15 @@ final class WebShell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 
 	func webView(_ webView: WKWebView, createWebViewWith cfg: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
 		let url = action.request.url
-		if let url, !url.absoluteString.isEmpty, url.scheme != "about", !ours(url) { NSWorkspace.shared.open(url); return nil }
+		let src = action.sourceFrame as WKFrameInfo?
+		// a window in the app only for build's own page; anything else asking (a frame inside it, a window it opened) gets no window,
+		// and at most a web link the user clicked, in the browser
+		guard let src, src.isMainFrame, LinkPolicy.isServer(origin(src), Prefs.serverURL) else {
+			if let url, !url.absoluteString.isEmpty, url.scheme != "about" { openOutside(url, action) }
+			else { NSLog("%@", "build: refused a new window from a frame that is not build's page") }
+			return nil
+		}
+		if let url, !url.absoluteString.isEmpty, url.scheme != "about", !ours(url) { openOutside(url, action); return nil }
 		let size = NSSize(width: f.width?.doubleValue ?? 1180, height: f.height?.doubleValue ?? 860)
 		// from the Quick thought panel (⌘↩ on a chat: its own window): the panel goes, the app comes forward (the panel's app is not active)
 		let fromPanel = windowFor(webView) is QuickThought

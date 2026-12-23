@@ -1,0 +1,53 @@
+# Release signing: the edge release key is an AWS KMS key that only this workflow can use, so it is not on the maintainer's machine.
+# The maintainer's pipeline (after the release-build run) pushes a commit that adds sign-request/ (the index, the checksums) as a tag
+# sign/<version> (or sign/<version>-stable-<stamp> for a promotion), waits for this run, downloads the signatures and checks every one
+# against release-keys/ before anything is published. Nothing signed here is published by this workflow.
+# Who can start it: only the maintainer's deploy key can push sign/* tags (a tag ruleset), and the "release-sign" environment takes
+# only sign/* tags. AWS trusts the GitHub OIDC token of that environment only (trust policy: sub repo:<this repo>:environment:release-sign,
+# aud sts.amazonaws.com), and the role it gets may only call kms:Sign and kms:GetPublicKey on that one key.
+# Setup (docs/features/packaging.md "Edge signed in CI"): environment variables RELEASE_SIGN_ROLE_ARN, RELEASE_SIGN_KEY_ARN,
+# RELEASE_SIGN_REGION. No secret is stored on GitHub. No third-party action is used here.
+name: release-sign
+on:
+  push:
+    tags: ['sign/*']
+permissions:
+  contents: read
+concurrency:
+  group: release-sign-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release-sign
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the request is one this key may sign
+        run: bash scripts/ci-sign.sh check "$GITHUB_REF_NAME" sign-request
+      - name: sign with the KMS key (a 15-minute role session of this run only)
+        env:
+          ROLE: ${{ vars.RELEASE_SIGN_ROLE_ARN }}
+          RELEASE_SIGN_KEY: ${{ vars.RELEASE_SIGN_KEY_ARN }}
+          AWS_REGION: ${{ vars.RELEASE_SIGN_REGION }}
+        run: |
+          set -euo pipefail
+          for k in ROLE RELEASE_SIGN_KEY AWS_REGION; do [[ -n ${!k} ]] || { echo "the release-sign environment has no variable for $k (RELEASE_SIGN_ROLE_ARN, RELEASE_SIGN_KEY_ARN, RELEASE_SIGN_REGION)"; exit 1; }; done
+          tok=$RUNNER_TEMP/oidc; (umask 077; curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value >"$tok")
+          creds=$(aws sts assume-role-with-web-identity --role-arn "$ROLE" --role-session-name "release-sign-$GITHUB_RUN_ID" \
+            --web-identity-token "file://$tok" --duration-seconds 900 --query Credentials --output json); rm -f "$tok"
+          AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$creds"); AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$creds"); AWS_SESSION_TOKEN=$(jq -r .SessionToken <<<"$creds")
+          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"; echo "::add-mask::$AWS_SESSION_TOKEN"
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; unset creds
+          bash scripts/ci-sign.sh sign sign-request signatures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signatures
+          path: signatures/
+          if-no-files-found: error
+          retention-days: 7

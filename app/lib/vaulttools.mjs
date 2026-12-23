@@ -132,7 +132,7 @@ function askReason(live, meta, input, p, check) {
 	if (check?.policy === 'ask-once-per-chat') lines.push(`Approving lets this chat use this secret again without asking for ${meta?.grant_hours || 8} h, for any command (revoke it in the chat's Secrets sheet).`);
 	return lines.join('\n');
 }
-const out = (permissionDecision, permissionDecisionReason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
+export const out = (permissionDecision, permissionDecisionReason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
 
 // PreToolUse for the three use tools (Live.dangerHook): the hook output, or null to let the call through
 export async function vaultHook(live, input) {
@@ -160,29 +160,38 @@ export async function vaultHook(live, input) {
 	if (check.decision !== 'ask') return null;
 	let meta = null;
 	if (mode !== 'generate') try { meta = (await vaultList()).find((s) => s.name === name) || null; } catch {}
+	return askCard(live, input, { name, mode, req: p.req, check, reason: askReason(live, meta, ti, p, check), high: meta?.sensitivity === 'high' });
+}
+
+// A vault card for this tool call (also remote_connect's, lib/remotetools.mjs): remembered per tool_use_id so the handler knows Ben approved
+// it (takeApproval). Stage 2: the vault gave a challenge bound to these exact fields. The challenge itself is not kept: it lives two minutes,
+// so the card asks for a fresh one when Ben taps Approve (routes/vault.mjs), with the request remembered here
+export function askCard(live, input, { name, mode, req, check, reason, high = false }) {
 	const asked = (live.vaultAsked ||= new Set());
 	if (input.tool_use_id) { asked.add(input.tool_use_id); if (asked.size > ASKED_KEPT) asked.delete(asked.values().next().value); }
-	const reason = askReason(live, meta, ti, p, check);
-	// stage 2: the vault gave a challenge bound to these exact fields. The challenge itself is not kept: it lives two minutes, so the card
-	// asks for a fresh one when Ben taps Approve (routes/vault.mjs), with the request remembered here
-	const stage2 = Boolean(check.stage2 === true && check.challenge);
-	if (input.tool_use_id && stage2) { const reqs = (live.vaultReqs ||= new Map()); reqs.set(input.tool_use_id, { name, mode, req: p.req }); if (reqs.size > ASKED_KEPT) reqs.delete(reqs.keys().next().value); }
-	if (input.tool_use_id) live.dangerReasons?.set(input.tool_use_id, { reason, vault: true, high: meta?.sensitivity === 'high', ...(stage2 ? { stage2: true } : {}) });
+	const stage2 = Boolean(check?.stage2 === true && check.challenge);
+	if (input.tool_use_id && stage2) { const reqs = (live.vaultReqs ||= new Map()); reqs.set(input.tool_use_id, { name, mode, req }); if (reqs.size > ASKED_KEPT) reqs.delete(reqs.keys().next().value); }
+	if (input.tool_use_id) live.dangerReasons?.set(input.tool_use_id, { reason, vault: true, high, ...(stage2 ? { stage2: true } : {}) });
 	return out('ask', reason);
+}
+// In a tool handler: what the vault's use gets for this call. The hook asked and Ben approved (a denied call never gets here): approved,
+// or with stage 2 his Face ID assertion; nothing when no card was shown (a live grant, or the vault decides)
+export function takeApproval(live, extra) {
+	const id = String(extra?._meta?.['claudecode/toolUseId'] || '');
+	const approved = Boolean(id && live.vaultAsked?.delete(id));
+	const stage2 = Boolean(id && live.vaultReqs?.delete(id)); // the vault wants a signature, not our word
+	const assertion = id ? live.vaultAssertions?.get(id) : undefined; live.vaultAssertions?.delete(id);
+	return assertion ? { assertion } : approved && !stage2 ? { approved: true } : {};
 }
 
 const fail = (e) => text(e instanceof VaultError ? (e.code === 'needs_approval' ? `${cap(USER_NAME)} has not approved this use (the vault asked and no approval came with the call). Ask them in a line, then call again.${/Face ID/.test(e.message) ? ` (The vault said: ${clip(e.message, 200)})` : ''}` : e.code === 'denied' ? (/^not typed:/.test(e.message) ? `The vault did not type it: ${e.message.slice(11)}. Bring that site's page to the front (or fix the field position) and try again.` : `The vault denied this use: ${e.message}. Do not retry.`) : `Vault: ${e.message}`) : `Vault: ${e?.message || e}`, true);
 
 // one use of a secret; `args` are the tool's own arguments
 async function use(live, name, args, extra) {
-	const id = String(extra?._meta?.['claudecode/toolUseId'] || '');
-	const approved = Boolean(id && live.vaultAsked?.delete(id)); // the hook asked and Ben approved (a denied call never gets here)
-	const stage2 = Boolean(id && live.vaultReqs?.delete(id)); // the vault wants a signature, not our word
-	const assertion = id ? live.vaultAssertions?.get(id) : undefined; live.vaultAssertions?.delete(id);
+	const how = takeApproval(live, extra);
 	if (name === 'mcp__build__vault_generate') { try { args = { ...args, name: genName(args) }; } catch (e) { return text(e.message, true); } }
 	if (!validName(args.name)) return text('name: the vault secret name is required (see vault_list)', true);
 	let p; try { p = plan(live, name, args); } catch (e) { return text(e.message, true); }
-	const how = assertion ? { assertion } : approved && !stage2 ? { approved: true } : {};
 	const why = args.reason ? { reason: clip(oneLine(args.reason), 300) } : {};
 	if (p.mode === 'generate') {
 		let g;

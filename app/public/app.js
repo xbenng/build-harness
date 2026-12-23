@@ -18,7 +18,7 @@ import { initConvo } from '/js/convo.js';
 import { initSignin } from '/js/signin.js';
 import { initComposer } from '/js/composer.js';
 import { initSidebar } from '/js/sidebar.js';
-import { identicon, noteMark, identColor } from '/js/marks.js';
+import { identicon, noteMark, identColor, setMarkSource, marksReady } from '/js/marks.js';
 import { initTranscript } from '/js/transcript.js';
 import { initScrollMemory } from '/js/scroll-memory.js';
 import { initHistory } from '/js/history.js';
@@ -116,9 +116,9 @@ async function loadSessions() {
 	if (!S.accounts.length) try { const a = await api('GET', '/api/accounts'); S.accounts = a.accounts; S.defaultAccount = a.default; } catch {}
 	if (!S.models.length) try { S.models = (await api('GET', '/api/models')).models || []; } catch {} // the picker's rows before any session is open
 	try { const r = await api('GET', '/api/sessions?scope=main&limit=400&jobs=300'); S.sessions = r.sessions; S.archivedN = r.archived || 0; S.api = r.api || null; if (Array.isArray(r.sections)) S.sections = r.sections; if (Array.isArray(r.sectionLayout)) S.sectLayout = r.sectionLayout; } catch { return; } // sections: his own sidebar sections (js/sections.js), synced with the list
-	for (const r of S.sessions) if ('mark' in r && noteMark(r.id, r.mark)) markChanged(r.id); // another page changed a chat's mark
+	for (const r of S.sessions) if ('mark' in r && noteMark(r.id, r.mark)) markChanged(r.id); marksReady(); // another page changed a chat's mark; then ask for the marks the list does not name (js/marks.js)
 	paintSessions(); if (!S.current) paintHome(); paintFailover(S); NT?.badge(); // the sidebar foot: failover, "Using API" (js/apicost.js)
-	if (S.status) setStatus(S.status); else syncTabTitle(); // a chat still loading is named from its row
+	if (S.status) setStatus(S.status); else { syncTabTitle(); if (S.current && !$('title').textContent) $('title').textContent = S.sessions.find((s) => s.id === S.current)?.title || ''; } // a chat still loading is named from its row, header too
 	meetSweep();
 }
 /* the sidebar (rows, gestures, search, chips, list focus, Brody's pocket, the living marks, the Mark box) lives in js/sidebar.js, the chat marks
@@ -127,7 +127,7 @@ async function loadSessions() {
 const { moveToSection, manageSections, LM, RG, moveChat, cancelMove, archive, unarchive, archiveCurrent, brody, focusList, focusSearch, lmSet, markBox, markChanged, openById, paintSessions, setSearchAll, stepSession, togglePin, togglePinProject, toggleSidebar, toggleLive, cycleAccount } = initSidebar({
 	app: { get BD() { return BD; }, get CTRL() { return CTRL; }, get TAB() { return TAB; }, set ACCENT_OVER(v) { ACCENT_OVER = v; } },
 	S, $app, $input, POPOUT, wide, fine, acctStyle, acctTag, chatAccent, closeSheet, keyList, go, openViewer, loadSessions, pfObserver, pfTop, popOut, popTarget, prefetch, syncDrawer, setShowJobs, setPinnedProjects, openSheet,
-	convoOn: (...a) => convoOn(...a), convoMark: (...a) => convoMark(...a), renameSheet: (...a) => renameSheet(...a), renameChat: (...a) => renameChat(...a), bdFocusBack: (...a) => bdFocusBack(...a), setStatus });
+	convoOn: (...a) => convoOn(...a), convoMark: (...a) => convoMark(...a), renameSheet: (...a) => renameSheet(...a), renameChat: (...a) => renameChat(...a), bdFocusBack: (...a) => bdFocusBack(...a), setStatus }); setMarkSource((ids) => api('GET', `/api/marks?ids=${ids.join(',')}`).then((r) => r.marks), markChanged); // marks the list has not named yet (js/marks.js)
 /* conversation mode, meeting mode and the iPhone bridge live in js/convo.js; the message box's functions go in as wrappers, since
    initComposer runs further down (a plain value here would be read before it exists and stop the page at load) */
 const { convoOn, convoMark, syncConvo, syncMeeting, meetSweep, meetDrop, meetBusy, toggleConvo, toggleMeeting, NATIVE, NV, MIC_SENS, nativePost } = initConvo({ app: { set stuck(v) { stuck = v; } }, S, $input, go, loadSessions, openById, paintSessions, readStop,

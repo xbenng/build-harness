@@ -92,9 +92,19 @@ export const KINDS = ['api-key', 'token', 'password', 'private-key', 'card', 'ba
 
 // Was this HTTP request physically made on this machine? The socket's peer address, whatever X-Forwarded-For or Origin say
 // (a chat's curl can set those). Used to refuse approving a vault card or granting a secret from here (review 2026-12-06).
-export function fromThisMachine(req) {
-	const a = String(req?.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+export function fromThisMachine(req) { return ownAddress(req?.socket?.remoteAddress); }
+// Is this address one of this machine's own (loopback or an interface's)? Also for X-Forwarded-For: a chat that curls build's public name
+// comes back through the Pi with this machine's LAN address as the forwarded one (private issue #41 review)
+export function ownAddress(ip) {
+	const a = String(ip || '').replace(/^::ffff:/, '');
 	if (!a) return false;
 	if (a === '::1' || a.startsWith('127.')) return true;
 	return Object.values(os.networkInterfaces()).flat().some((n) => n && n.address === a);
 }
+
+// A request made on this machine, however it came: a process on the box (`who.local`), a socket peer that is one of this machine's own
+// addresses, or back through the front proxy with one of them as the forwarded address (`who.ip`, the last X-Forwarded-For hop the proxy
+// set: a chat that curls build's public name with a sign-in cookie arrives with this machine's LAN address, which ALLOW_IPS lets in;
+// private issue #41). Every refusal of "a request made on this machine" asks this one: vault card and sudo approvals, grants, replacing
+// vault forms, the Vault page.
+export const madeOnThisMachine = (req, who) => Boolean(who?.local || fromThisMachine(req) || ownAddress(who?.ip));

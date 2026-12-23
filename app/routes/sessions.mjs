@@ -5,9 +5,10 @@ import { start as startTask, close as closeTask, told } from '../lib/sidetasks.m
 import { gzipSync } from 'node:zlib';
 import { promises as fs } from 'node:fs';
 import { MIME, HttpError, json, body, sse } from '../lib/http.mjs';
+import { whoTag } from '../lib/gate.mjs';
 import { wakesRoute } from './wakes.mjs';
 import { vaultRoute, vaultApproval, vaultReplaceRefusal } from './vault.mjs';
-import { projectName, DEFAULT_ACCOUNT, ACCOUNTS, cleanMark } from '../lib/chat.mjs';
+import { projectName, DEFAULT_ACCOUNT, ACCOUNTS, cleanMark, markOf } from '../lib/chat.mjs';
 import { CHAT_MAX as PROMPT_CHAT_MAX } from '../lib/prompts.mjs';
 import { cleanPinOp, applyPin, cleanHideOp, applyHide } from '../lib/pins.mjs';
 import { ASK_ID, newAskId, askText, askState, JOB_NAME } from '../lib/askreply.mjs';
@@ -45,6 +46,14 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 		return fn({ ...ctx, b });
 	});
 	return [
+		// the marks of chats the page draws before its list knows them (Ben, 2026-12-21: "why does it sometimes show up as wrong color"): a chat
+		// just started, an archived one, a chip naming another chat. Since 2026-12-05 a new chat's colour is drawn from a bag on the server
+		// (lib/marks.mjs autoHue), so the page cannot work it out from the id. From build's own records only (no transcript is read).
+		['GET', '/api/marks', async ({ res, url }) => {
+			const ids = String(url.searchParams.get('ids') || '').split(',').filter((x) => /^[0-9a-f][0-9a-f-]{7,39}$/i.test(x)).slice(0, 60), marks = {};
+			for (const id of ids) marks[id] = markOf(chat.store.session(id));
+			return json(res, 200, { marks });
+		}],
 		['GET', '/api/sessions', async ({ req, res, url }) => {
 			{ const sessions = await chat.list({ scope: url.searchParams.get('scope') || 'main', q: url.searchParams.get('q') || '', project: url.searchParams.get('project') || '', account: url.searchParams.get('account') || '', limit: Math.min(Number(url.searchParams.get('limit')) || 200, 2000), jobs: Math.min(Math.max(0, Number(url.searchParams.get('jobs')) || 0), 2000) }); return json(res, 200, (url.searchParams.get('scope') || 'main') === 'main' ? { sessions, archived: chat.archivedCount ?? 0, api: chat.spares.apiInfo(ACCOUNTS.map((a) => a.name)), ...(sections ? { sections: sections.list(), sectionLayout: sections.layout() } : {}) } : { sessions }); } // sections: the sidebar's own categories ride on the list, so the feed's "changed" ping syncs them to every page (lib/sections.mjs)
 		}],
@@ -93,10 +102,12 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// a question card that does not hold the chat (lib/chat.mjs openAsk): answered or dismissed whether or not Claude is running
 			if (chat.asksOf(v.id)[String(b.reqId)]) {
 				if (!(await chat.answerAsk(v, String(b.reqId), b.dismiss ? { dismiss: true } : b.decline ? { decline: true, note: typeof b.note === 'string' ? b.note : '' } : { answers: answers || {}, notes: b.notes && typeof b.notes === 'object' ? b.notes : {}, note: typeof b.note === 'string' ? b.note : '' }))) throw new HttpError(410, 'That question was already answered.');
+				console.log(`[respond] ${v.id.slice(0, 8)} card ${String(b.reqId).slice(0, 12)} ${b.dismiss ? 'dismissed' : b.decline ? 'declined' : 'answered'} by ${whoTag(who)}`); // who answered (audit #40): the address and the signed-in email
 				return json(res, 200, { ok: true });
 			}
 			const ok = v.live?.respond(String(b.reqId), b.decline ? { decline: true, note: typeof b.note === 'string' ? b.note : '' } : answers ? { answers, notes: b.notes && typeof b.notes === 'object' ? b.notes : {}, note: typeof b.note === 'string' ? b.note : '' } : { decision: b.decision === 'allow' ? 'allow' : 'deny', always: Boolean(b.always), feedback: String(b.feedback || '').slice(0, 4000) });
 			if (!ok) throw new HttpError(410, 'That request is no longer waiting.');
+			console.log(`[respond] ${v.id.slice(0, 8)} ${String(b.reqId).slice(0, 12)} ${b.decline ? 'declined' : answers ? 'answered' : b.decision === 'allow' ? (b.always ? 'allowed always' : 'allowed') : 'denied'} by ${whoTag(who)}`);
 			return json(res, 200, { ok: true });
 		}), { where, ctl: 'never' }],
 		// a suggested side task's card (lib/sidetasks.mjs): { id, action: 'start' | 'dismiss' }. The user's page only: a chat never starts its own
@@ -335,10 +346,10 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 				if (typeof b.desk === 'boolean') shares.setDesk(v.id, b.desk);
 				if (typeof b.paused === 'boolean') shares.setPaused(v.id, b.paused);
 				if (typeof b.deskOk === 'string') { if (typeof b.on !== 'boolean' || !shares.okDesk(v.id, b.deskOk, b.on)) throw new HttpError(400, 'deskOk needs on: true or false'); }
-				console.log(`[share] ${v.id} desktops ${JSON.stringify({ desk: b.desk, paused: b.paused, deskOk: b.deskOk, on: b.on })} (${who.ip})`);
-			} else if (typeof b.suggest === 'boolean') { if (who.ctl && b.suggest) throw new HttpError(403, `Only ${USER_NAME} can allow suggestions, from their page.`); if (!shares.setSuggest(v.id, b.suggest)) throw new HttpError(409, 'Make a public link first.'); console.log(`[share] ${v.id} suggestions ${b.suggest ? 'on' : 'off'} (${who.ip})`); }
-			else if (b.on === false) { shares.unshare(v.id); console.log(`[share] ${v.id} unshared (${who.ip})`); }
-			else { if (who.ctl) throw new HttpError(403, `Only ${USER_NAME} can make a public link, from their page.`); /* a chat may stop sharing, never start (2026-12-10) */ shares.share(v.id, { fresh: Boolean(b.fresh) }); console.log(`[share] ${v.id} shared${b.fresh ? ' (new link)' : ''} (${who.ip})`); }
+				console.log(`[share] ${v.id} desktops ${JSON.stringify({ desk: b.desk, paused: b.paused, deskOk: b.deskOk, on: b.on })} (${whoTag(who)})`);
+			} else if (typeof b.suggest === 'boolean') { if (who.ctl && b.suggest) throw new HttpError(403, `Only ${USER_NAME} can allow suggestions, from their page.`); if (!shares.setSuggest(v.id, b.suggest)) throw new HttpError(409, 'Make a public link first.'); console.log(`[share] ${v.id} suggestions ${b.suggest ? 'on' : 'off'} (${whoTag(who)})`); }
+			else if (b.on === false) { shares.unshare(v.id); console.log(`[share] ${v.id} unshared (${whoTag(who)})`); }
+			else { if (who.ctl) throw new HttpError(403, `Only ${USER_NAME} can make a public link, from their page.`); /* a chat may stop sharing, never start (2026-12-10) */ shares.share(v.id, { fresh: Boolean(b.fresh) }); console.log(`[share] ${v.id} shared${b.fresh ? ' (new link)' : ''} (${whoTag(who)})`); }
 			return json(res, 200, shareOf(v.id));
 		}), { where }],
 		// suggestions sent from this chat's public link: {id, action: send|dismiss, text?}; send = his own message, as he left it
@@ -353,7 +364,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 				suggestions.claim(v.id, x.id);
 				let r; try { r = await chat.message(v, { text, via: 'typed' }); } catch (e) { suggestions.release(v.id, x.id); throw e; }
 				suggestions.settle(v.id, x.id, 'sent', text);
-				console.log(`[share] ${v.id} suggestion ${x.id.slice(0, 6)} sent (${who.ip})`);
+				console.log(`[share] ${v.id} suggestion ${x.id.slice(0, 6)} sent (${whoTag(who)})`);
 				suggestPing(v);
 				return json(res, 200, { ok: true, ...r });
 			}

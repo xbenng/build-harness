@@ -19,7 +19,7 @@ const chatOf = (it, sessions) => it.chat || (it.title && sessions.find((x) => x.
 function item(it, o, line) {
 	const id = chatOf(it, o.sessions), title = (id && o.sessions.find((x) => x.id === id)?.title) || it.title || 'A chat';
 	const name = id
-		? h('a', { class: 'smchat', href: '/#/s/' + id, 'data-route': '#/s/' + id, title: 'Open ' + title, 'aria-label': 'Open ' + title, style: `--pc:${o.identColor(id)}` }, o.identicon(id), h('span', null, trunc(title, 60)))
+		? h('a', { class: 'smchat', href: '/#/s/' + id, 'data-route': '#/s/' + id, title: 'Open ' + title, 'aria-label': 'Open ' + title, 'data-mark-c': id, style: `--pc:${o.identColor(id)}` }, o.identicon(id), h('span', null, trunc(title, 60)))
 		: h('span', { class: 'smchat' }, h('span', null, trunc(title, 60)));
 	const st = it.state ? h('span', { class: 'smst ' + (ST_CLASS[it.state] || '') }, it.state) : null;
 	if (line) return [name, st];
@@ -95,7 +95,7 @@ export function compactRow(c, ev) {
    qt: the message's record; o: { sessions, identicon, identColor } as for sysRowEl. */
 export function qtLine(qt, o) {
 	const title = (c) => o.sessions.find((x) => x.id === c.id)?.title || c.title || 'A chat';
-	const chat = (c) => h('a', { class: 'smchat', href: '/#/s/' + c.id, 'data-route': '#/s/' + c.id, title: 'Open ' + title(c), 'aria-label': 'Open ' + title(c), style: `--pc:${o.identColor(c.id)}` }, o.identicon(c.id), h('span', null, trunc(title(c), 60)));
+	const chat = (c) => h('a', { class: 'smchat', href: '/#/s/' + c.id, 'data-route': '#/s/' + c.id, title: 'Open ' + title(c), 'aria-label': 'Open ' + title(c), 'data-mark-c': c.id, style: `--pc:${o.identColor(c.id)}` }, o.identicon(c.id), h('span', null, trunc(title(c), 60)));
 	const g = qt.guess, label = hintLabel(qt) && (g?.kind === 'continue' ? `Suggested: ${trunc(title(g.chat), 48)}` : hintLabel(qt));
 	const body = g?.kind === 'continue' ? [h('div', null, 'The Quick thought box guessed this continues ', chat(g.chat))]
 		: g?.kind === 'new' ? [h('div', null, `The Quick thought box guessed a new chat in ${g.project || 'Home'}.`), ...(g.ruledOut || []).map((r) => h('div', { class: 'qtout' }, 'Ruled out: ', chat(r), h('small', null, r.why)))]

@@ -15,6 +15,7 @@
 // (2026-12-10: two #sessions listeners, touchstart capture and contextmenu, for the custom sections' header menu, js/sections.js; re-recorded, additions only.)
 // (2026-12-13: one window message listener for the conversation bar's playing sentence, js/spoken-view.js; re-recorded, additions only.)
 // (2026-12-14: one capture keydown listener on window that stops keys an IME is composing, js/keys.js initImeGuard(), first thing after app.js's imports; and the ⌃E, ⌃B, viewer Esc and rewind-picker listeners' text in place (letter(), composing(), key repeat); re-recorded.)
+// (2026-12-22, public sync: #24's window resize listener text in place plus a ResizeObserver on #input (the later ResizeObservers' numbers moved up by one), and #55's window build-shortcuts listener; re-recorded, additions only.)
 // (2026-12-14: keyboard everywhere: #sheet keydown (Tab wraps, js/sheets.js), #bd-tabs keydown (js/tabkeys.js), a window keydown and a capture #input keydown (js/shortcuts.js); re-recorded, additions only.)
 // (2026-12-19: the floating desktop's More controls: #piptools click and #pipmove keydown listeners, js/desk-pip.js; re-recorded, additions only.)
 // (2026-12-11: the /api/me fetch's key text gained paintNotFrom(), build rows' "not from Ben" name, js/sysmsg.js; re-recorded, same order and count.)

@@ -9,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeGate } from '../lib/gate.mjs';
+import { makeGate, takeUser, signedIn, emailList, whoTag, ownerNote, notOwnerMsg } from '../lib/gate.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SECRET = 'gate-test-'.padEnd(48, 'x');
 
@@ -83,4 +83,65 @@ test('config drops the secret from the env', async () => {
 	let o = ''; child.stdout.on('data', (c) => (o += c));
 	await new Promise((r) => child.once('exit', r));
 	assert.deepEqual(JSON.parse(o), { left: null });
+});
+
+// who signed in (audit #40): X-Build-User counts only together with the gate pass; OWNER_EMAILS refuses another signed-in email
+test('takeUser, signedIn, emailList, whoTag', () => {
+	const req = (v) => ({ headers: v === undefined ? {} : { 'x-build-user': v } });
+	const r = req('Ben@Example.com'); const of = takeUser(r);
+	assert.equal('x-build-user' in r.headers, false); // dropped at once, before anything else reads the request
+	assert.equal(of(true), 'ben@example.com');
+	assert.equal(of(false), null); // no pass: a client's claim
+	assert.equal(of('yes'), null);
+	for (const bad of ['', 'nobody', 'a@b@c', 'x y@example.com', 'a@ex ample.com', 'a\n[denied]@x.com', 'a\u0085b@x.com', 'a@x.com, b@y.com', ['a@x.com']]) assert.equal(takeUser(req(bad))(true), false, String(bad)); // passed, but no usable email
+	assert.equal(takeUser(req(undefined))(true), false);
+	assert.equal(takeUser(req(undefined))(false), null);
+	assert.equal(takeUser(req("o'neil@x.com"))(true), "o'neil@x.com");
+	assert.deepEqual(emailList(' A@x.com, b@y.org;c@z.net\n'), ['a@x.com', 'b@y.org', 'c@z.net']);
+	assert.deepEqual(emailList(''), []);
+	const base = { ip: '1.2.3.4', ok: true, local: false };
+	assert.equal(signedIn(base, null, ['a@x.com']), base);
+	assert.deepEqual(signedIn(base, 'a@x.com', ['a@x.com']), { ...base, user: 'a@x.com' });
+	assert.deepEqual(signedIn(base, 'b@x.com', []), { ...base, user: 'b@x.com' }); // no owner list: carried, not judged
+	assert.deepEqual(signedIn(base, 'b@x.com', ['a@x.com']), { ...base, user: 'b@x.com', ok: false, notOwner: true });
+	assert.equal(signedIn({ ...base, ok: false }, 'b@x.com', ['a@x.com']).notOwner, undefined); // refused already for its address
+	assert.deepEqual(signedIn(base, false, ['a@x.com']), { ...base, ok: false, notOwner: true }); // signed in, but naming nobody
+	assert.deepEqual(signedIn(base, false, []), base);
+	assert.match(notOwnerMsg({ user: 'b@x.com' }), /b@x\.com.*not this build's owner/);
+	assert.match(notOwnerMsg({}), /did not say who you are/);
+	assert.equal(ownerNote([], true), '');
+	assert.match(ownerNote(['a@x.com'], true), /owner only: 1 email/);
+	assert.match(ownerNote(['a@x.com'], false), /does nothing/);
+	assert.equal(makeGate(SECRET).on, true); assert.equal(makeGate('').on, false);
+	assert.equal(whoTag({ ip: '1.2.3.4', user: 'a@x.com' }), '1.2.3.4 a@x.com');
+	assert.equal(whoTag({ ip: '1.2.3.4', device: { id: 'd', name: 'Phone' } }), '1.2.3.4 device Phone');
+	assert.equal(whoTag({ ip: 'local' }), 'local');
+	assert.equal(whoTag(null), '');
+});
+
+test('with OWNER_EMAILS: the owner is in, another signed-in email (or none) is refused, a forged identity is ignored', async () => {
+	const { PORT } = await boot({ PROXY_GATE_SECRET: SECRET, OWNER_EMAILS: 'Owner@Example.com' });
+	const gate = { 'x-forwarded-for': '198.51.100.7', 'x-build-gate': SECRET }, lan = { 'x-forwarded-for': '203.0.113.9' };
+	const me = async (h) => { const r = await get(PORT, '/api/me', h); return { status: r.status, user: r.status === 200 ? JSON.parse(r.body).user : r.body }; };
+	assert.deepEqual(await me({ ...gate, 'x-build-user': 'owner@example.com' }), { status: 200, user: 'owner@example.com' });
+	assert.deepEqual(await me({ ...gate, 'x-build-user': 'OWNER@example.com' }), { status: 200, user: 'owner@example.com' });
+	const other = await me({ ...gate, 'x-build-user': 'guest@example.com' });
+	assert.equal(other.status, 403); assert.match(other.user, /guest@example\.com.*not this build's owner/);
+	assert.equal(await ws(PORT, { ...gate, 'X-Build-User': 'guest@example.com' }), 403);
+	assert.equal(await ws(PORT, { ...gate, 'X-Build-User': 'owner@example.com' }), 404); // past the gate: "no desktop"
+	// without the pass the header is a client's claim: ignored both ways
+	assert.deepEqual(await me({ ...lan, 'x-build-user': 'guest@example.com' }), { status: 200, user: null });
+	assert.deepEqual(await me({ ...lan, 'x-build-user': 'owner@example.com' }), { status: 200, user: null });
+	assert.deepEqual(await me({ 'x-build-user': 'guest@example.com' }), { status: 200, user: null }); // a process on this box
+	assert.equal((await me({ 'x-forwarded-for': '198.51.100.7', 'x-build-user': 'owner@example.com' })).status, 403); // an email never opens the door alone
+	assert.equal((await me({ ...gate, 'x-build-gate': 'wrong', 'x-build-user': 'owner@example.com' })).status, 403);
+	const none = await me(gate); assert.equal(none.status, 403); assert.match(none.user, /did not say who you are/); // signed in, naming nobody
+	assert.equal((await me({ ...gate, 'x-build-user': 'not an email' })).status, 403);
+	assert.equal((await me({ ...gate, 'x-build-user': ['owner@example.com', 'guest@example.com'] })).status, 403); // two copies: joined, refused
+});
+
+test('without OWNER_EMAILS: the signed-in email is carried, nobody is refused for it', async () => {
+	const { PORT } = await boot({ PROXY_GATE_SECRET: SECRET });
+	const r = await get(PORT, '/api/me', { 'x-forwarded-for': '198.51.100.7', 'x-build-gate': SECRET, 'x-build-user': 'guest@example.com' });
+	assert.equal(r.status, 200); assert.equal(JSON.parse(r.body).user, 'guest@example.com');
 });

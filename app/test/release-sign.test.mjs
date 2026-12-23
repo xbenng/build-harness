@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { keyIdOf, loadKeys, verifySig, requireSigned } from '../lib/release-sign.mjs';
+import { keyIdOf, loadKeys, loadTrust, trustFrom, keysFor, withRevoked, revokedFrom, parseStatement, resolveChannel, verifySig, requireSigned } from '../lib/release-sign.mjs';
 import { checkCompose, allowedRoots, imageRepo, allowedRepos } from '../lib/compose-check.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -49,6 +49,22 @@ test('node verifies what openssl signs (DER, SHA-256), and refuses wrong data, a
 // ---- the same keys everywhere ----
 const pemsIn = (text) => [...text.matchAll(/-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+?)-----END PUBLIC KEY-----/g)].map((m) => m[1].replace(/\s+/g, ''));
 const repoKeys = () => readdirSync(KEYS).filter((n) => n.endsWith('.pem')).map((n) => pemsIn(readFileSync(path.join(KEYS, n), 'utf8'))[0]).sort();
+// keys.json lists every shipped PEM, with the roles the installers give it (they carry no revoked or expired key)
+const manifest = () => JSON.parse(readFileSync(path.join(KEYS, 'keys.json'), 'utf8'));
+const rolesByKey = () => Object.fromEntries(manifest().keys.filter((e) => !(manifest().revoked || []).includes(e.id)).map((e) => [pemsIn(readFileSync(path.join(KEYS, e.file), 'utf8'))[0], [...e.roles].sort().join(' ')]));
+test('release-keys/keys.json names every PEM in release-keys/ with its right id, and the shipped trust loads without an error', async () => {
+	const t = await loadTrust(KEYS); assert.equal(t.error, null); assert.ok(t.manifest);
+	assert.deepEqual(manifest().keys.map((e) => e.file).sort(), readdirSync(KEYS).filter((n) => n.endsWith('.pem')).sort());
+	assert.ok(keysFor(t, 'edge').length >= 1 && keysFor(t, 'stable').length >= 1, 'some key may sign each channel');
+});
+test('install.sh and install.ps1 give each key the roles keys.json gives it', () => {
+	const sh = readFileSync(path.join(ROOT, 'install.sh'), 'utf8'), want = rolesByKey();
+	const shGot = Object.fromEntries([...sh.matchAll(/cat >"\$t\/key-\d+\.([a-z.]+)\.pem" <<'PEM'\n[^\n]*\n-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+?)-----END PUBLIC KEY-----/g)].map((m) => [m[2].replace(/\s+/g, ''), m[1].split('.').sort().join(' ')]));
+	assert.deepEqual(shGot, want);
+	const ps = readFileSync(path.join(ROOT, 'install.ps1'), 'utf8');
+	const psGot = Object.fromEntries([...ps.matchAll(/@\{ k = "([A-Za-z0-9+/=]{60,})"; roles = "([a-z ]+)" \}/g)].map((m) => [m[1], m[2].split(' ').sort().join(' ')]));
+	assert.deepEqual(psGot, want);
+});
 test('install.sh embeds exactly the keys in release-keys/ and openssl reads them as embedded', () => {
 	const sh = readFileSync(path.join(ROOT, 'install.sh'), 'utf8');
 	assert.deepEqual(pemsIn(sh).sort(), repoKeys());
@@ -111,7 +127,7 @@ test('install.ps1 has the functions the logic above mirrors, stays ASCII with CR
 	assert.ok(!/[^\x00-\x7f]/.test(raw)); assert.ok(!/(^|[^\r])\n/.test(raw));
 	for (const f of ['Convert-DerSignature', 'Import-P256Key', 'Test-ReleaseSignature', 'Get-Signed']) assert.match(ps, new RegExp(`function ${f}\\b`));
 	for (const w of ['EccPublicBlob', 'ECDsaCng', '0x45,0x43,0x53,0x31,0x20,0x00,0x00,0x00', 'InsecureNoVerify', 'BUILD_RELEASE_PUBKEY', '"$url/$n.sha256"', '"$raw/releases.json"', '"$raw/releases.json"']) assert.ok(ps.includes(w), w);
-	assert.match(ps, /\$trustedKeys = @\(\s*"MFkw/); assert.match(ps, /\$env:BUILD_RELEASE_PUBKEY -and \(\$env:BUILD_RELEASE_BASE -or \$env:BUILD_RELEASE_RAW\)/);
+	assert.match(ps, /\$trustedKeys = @\(\s*@\{ k = "MFkw/); assert.match(ps, /\$env:BUILD_RELEASE_PUBKEY -and \(\$env:BUILD_RELEASE_BASE -or \$env:BUILD_RELEASE_RAW\)/);
 	// the index and the checksum are read only through Get-Signed (no unsigned DownloadString left in the bootstrap)
 	assert.doesNotMatch(ps, /DownloadString\("\$(base|raw|url)/);
 	const pwsh = spawnSync('bash', ['-c', 'command -v pwsh'], { encoding: 'utf8' }).stdout.trim();
@@ -225,4 +241,97 @@ test('host mode: the updater\'s clean environment (HOME=/tmp, no XDG_RUNTIME_DIR
 	r = run({ ...base, BUILD_RUNTIME_DIR: '/run/user/1000' });
 	assert.notEqual(r.status, 0); assert.match(r.stderr, /BUILD_HOME/);
 	r = run(base); assert.notEqual(r.status, 0, 'neither set');
+});
+
+// ---- keys by role (audit 2026-12-19, #36) ----
+const pem = (k) => k.publicKey.export({ type: 'spki', format: 'pem' });
+async function trustOf(entries, revoked = []) { // entries: [[name, keypair, roles, notAfter?]]
+	const d = tmp();
+	try {
+		for (const [n, k] of entries) writeFileSync(path.join(d, n), pem(k));
+		const pems = await loadKeys(d);
+		return trustFrom(pems, { keys: entries.map(([n, k, roles, notAfter]) => ({ file: n, id: keyIdOf(k.publicKey), roles, notAfter: notAfter ?? null })), revoked });
+	} finally { rmSync(d, { recursive: true, force: true }); }
+}
+const EDGE = gen(), STAB = gen(), sig = (k, d) => crypto.sign('sha256', Buffer.from(d), k.privateKey);
+const IDX = Buffer.from(JSON.stringify({ channels: { edge: '2026.12.22-3', stable: '2026.12.20-1' }, releases: [{ version: '2026.12.22-3' }, { version: '2026.12.20-1' }] }, null, 2));
+const ST = (o = {}) => Buffer.from(JSON.stringify({ channel: 'stable', version: '2026.12.21-2', bundle: 'build-2026.12.21-2.tar.gz', sha256: 'a'.repeat(64), issued: '2026-12-22T00:00:00Z', expires: '2027-06-20T00:00:00Z', ...o }, null, 2));
+const NOW = Date.parse('2026-12-22T12:00:00Z');
+test('no keys.json: every PEM may sign both channels (an image from before the split)', async () => {
+	const d = tmp();
+	try { writeFileSync(path.join(d, 'a.pem'), pem(EDGE)); const t = await loadTrust(d); assert.equal(t.manifest, false); assert.deepEqual(keysFor(t, 'stable').map((k) => k.id), [keyIdOf(EDGE.publicKey)]);
+		const r = resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), now: NOW }); assert.equal(r.version, '2026.12.20-1'); assert.equal(r.via, 'index');
+	} finally { rmSync(d, { recursive: true, force: true }); }
+});
+test('keys.json: a broken manifest trusts nothing; notAfter and revoked take a key out', async () => {
+	const d = tmp();
+	try {
+		writeFileSync(path.join(d, 'a.pem'), pem(EDGE)); writeFileSync(path.join(d, 'keys.json'), '{ nope');
+		let t = await loadTrust(d); assert.match(t.error, /keys\.json/); assert.deepEqual(t.keys, []);
+		assert.throws(() => resolveChannel({ trust: t, channel: 'edge', index: IDX, indexSig: sig(EDGE, IDX) }), /keys\.json/);
+		writeFileSync(path.join(d, 'keys.json'), JSON.stringify({ keys: [{ file: 'a.pem', id: keyIdOf(EDGE.publicKey), roles: ['edge'] }], revoked: ['nothex'] }));
+		t = await loadTrust(d); assert.match(t.error, /revoked entry/);
+	} finally { rmSync(d, { recursive: true, force: true }); }
+	const t = await trustOf([['e.pem', EDGE, ['edge'], '2026-12-21'], ['s.pem', STAB, ['stable']]]);
+	assert.deepEqual(keysFor(t, 'edge', NOW), [], 'past its last day'); assert.equal(keysFor(t, 'edge', Date.parse('2026-12-21T23:00:00Z')).length, 1, 'its last day counts');
+	assert.deepEqual(keysFor(withRevoked(t, [keyIdOf(STAB.publicKey)]), 'stable', NOW), []);
+	assert.equal(keysFor(t, 'any', NOW).length, 1);
+});
+test('resolveChannel: edge from the index under any trusted key; stable only from what a stable key signed', async () => {
+	const t = await trustOf([['e.pem', EDGE, ['edge']], ['s.pem', STAB, ['stable']]]);
+	const base = { trust: t, index: IDX, indexSig: sig(EDGE, IDX), now: NOW };
+	assert.equal(resolveChannel({ ...base, channel: 'edge' }).version, '2026.12.22-3');
+	assert.throws(() => resolveChannel({ ...base, channel: 'stable' }), /not signed by a stable release key/);
+	assert.throws(() => resolveChannel({ ...base, channel: 'stable', stable: ST(), stableSig: sig(EDGE, ST()) }), /not signed by a stable release key/);
+	const r = resolveChannel({ ...base, channel: 'stable', stable: ST(), stableSig: sig(STAB, ST()) });
+	assert.deepEqual([r.version, r.sha256, r.via], ['2026.12.21-2', 'a'.repeat(64), 'stable.json']);
+	assert.throws(() => resolveChannel({ ...base, channel: 'stable', stable: ST({ expires: '2026-12-01T00:00:00Z' }), stableSig: sig(STAB, ST({ expires: '2026-12-01T00:00:00Z' })) }), /expired/);
+	assert.throws(() => resolveChannel({ ...base, channel: 'stable', stable: ST({ bundle: 'x' }), stableSig: sig(STAB, ST({ bundle: 'x' })) }), /signed but not readable/);
+	// the index signed by the stable key (one key for both, in role terms): stable from channels.stable, the checksum by a stable key
+	const r2 = resolveChannel({ ...base, indexSig: sig(STAB, IDX), channel: 'stable' }); assert.deepEqual([r2.version, r2.sha256, r2.via], ['2026.12.20-1', null, 'index']);
+	assert.deepEqual(r2.checksumKeys.map((k) => k.id), [keyIdOf(STAB.publicKey)]);
+	// an index with "expires" in the past is refused
+	const old = Buffer.from(JSON.stringify({ channels: { edge: '2026.12.22-3' }, releases: [], expires: '2026-12-01T00:00:00Z' }));
+	assert.throws(() => resolveChannel({ ...base, index: old, indexSig: sig(EDGE, old), channel: 'edge' }), /release list expired/);
+	assert.equal(parseStatement(Buffer.from('{}')), null);
+});
+test('revoked.json: only a stable key may revoke; a revoked edge key signs nothing', async () => {
+	const t = await trustOf([['e.pem', EDGE, ['edge']], ['s.pem', STAB, ['stable']]]);
+	const rv = Buffer.from(JSON.stringify({ revoked: [keyIdOf(EDGE.publicKey)] })), rv2 = Buffer.from(JSON.stringify({ revoked: [keyIdOf(STAB.publicKey)] }));
+	assert.deepEqual(revokedFrom(t, rv, sig(STAB, rv)), [keyIdOf(EDGE.publicKey)]);
+	assert.deepEqual(revokedFrom(t, rv2, sig(EDGE, rv2)), [], 'the edge key cannot revoke');
+	assert.throws(() => resolveChannel({ trust: t, channel: 'edge', index: IDX, indexSig: sig(EDGE, IDX), revoked: rv, revokedSig: sig(STAB, rv), now: NOW }), /not from a trusted release key/);
+	assert.equal(resolveChannel({ trust: t, channel: 'edge', index: IDX, indexSig: sig(EDGE, IDX), revoked: rv2, revokedSig: sig(EDGE, rv2), now: NOW }).version, '2026.12.22-3');
+});
+
+test('review fixes: stable.json alone carries stable (revoked or unsigned index = no notes); replay, a retiring key revoking, odd days and times', async () => {
+	const t = await trustOf([['e.pem', EDGE, ['edge']], ['s.pem', STAB, ['stable']]]);
+	// the edge key revoked by the stable key: stable still moves on the stable statement, with no notes from the edge-signed list
+	const rv = Buffer.from(JSON.stringify({ revoked: [keyIdOf(EDGE.publicKey)] }));
+	let r = resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), stable: ST(), stableSig: sig(STAB, ST()), revoked: rv, revokedSig: sig(STAB, rv), now: NOW });
+	assert.deepEqual([r.version, r.index.releases.length], ['2026.12.21-2', 0]);
+	r = resolveChannel({ trust: t, channel: 'stable', index: null, indexSig: null, stable: ST(), stableSig: sig(STAB, ST()), now: NOW }); assert.equal(r.version, '2026.12.21-2');
+	r = resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), stable: ST(), stableSig: sig(STAB, ST()), now: NOW }); assert.equal(r.index.releases.length, 2, 'notes when the list verifies');
+	// an older statement than one already taken is a replay
+	assert.throws(() => resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), stable: ST(), stableSig: sig(STAB, ST()), now: NOW, minIssued: '2026-12-22T06:00:00.000Z' }), /before one this install already took/);
+	assert.equal(resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), stable: ST(), stableSig: sig(STAB, ST()), now: NOW, minIssued: '2026-12-22T00:00:00Z' }).version, '2026.12.21-2', 'the same one again is fine');
+	assert.throws(() => resolveChannel({ trust: t, channel: 'stable', index: IDX, indexSig: sig(EDGE, IDX), stable: ST({ issued: '2026-12-30T00:00:00Z' }), stableSig: sig(STAB, ST({ issued: '2026-12-30T00:00:00Z' })), now: NOW }), /in the future/);
+	// times other than ISO-with-Z are not a statement (install.sh compares them as text)
+	for (const o of [{ expires: '2099' }, { expires: '1/2/2099' }, { issued: 'yesterday' }]) assert.equal(parseStatement(ST(o)), null, JSON.stringify(o));
+	// a key with a last day (one being retired) cannot revoke; a list that would leave no stable key is ignored
+	const t2 = await trustOf([['o.pem', EDGE, ['edge', 'stable'], '2027-01-31'], ['s.pem', STAB, ['stable']]]);
+	const rv2 = Buffer.from(JSON.stringify({ revoked: [keyIdOf(STAB.publicKey)] }));
+	assert.deepEqual(revokedFrom(t2, rv2, sig(EDGE, rv2), NOW), [], 'the retiring key revokes nothing');
+	assert.deepEqual(revokedFrom(t2, rv2, sig(STAB, rv2), NOW), [], 'the last stable key cannot revoke itself');
+	const rv3 = Buffer.from(JSON.stringify({ revoked: [keyIdOf(EDGE.publicKey)] }));
+	assert.deepEqual(revokedFrom(t2, rv3, sig(STAB, rv3), NOW), [keyIdOf(EDGE.publicKey)], 'the new stable key retires the old one');
+	// keys.json that is null, and a day that does not exist, trust nothing
+	const d = tmp();
+	try {
+		writeFileSync(path.join(d, 'a.pem'), pem(EDGE));
+		for (const body of ['null', JSON.stringify({ keys: [{ file: 'a.pem', id: keyIdOf(EDGE.publicKey), roles: ['edge'], notAfter: '2026-13-45' }] })]) {
+			writeFileSync(path.join(d, 'keys.json'), body); const x = await loadTrust(d); assert.ok(x.error, body); assert.deepEqual(x.keys, [], body);
+		}
+	} finally { rmSync(d, { recursive: true, force: true }); }
+	assert.equal(withRevoked(t, { not: 'a list' }).revoked.size, 0, 'a hand-edited revoked-keys.json that is not a list is ignored');
 });

@@ -90,6 +90,65 @@ foreach (var (h, want) in new[] { ("build.example.net", "example.net"), ("exampl
 	Check(LinkPolicy.Site(h) == want, $"site({h}) = {LinkPolicy.Site(h)}, want {want}");
 Check(LinkPolicy.Site(null) == null, "site(null)");
 
+// ---- LinkPolicy.OpensOutside (LinkPolicyCheck's opensOutside table)
+var server = new Uri("https://build.example.net");
+var ui = new Uri("https://app.build.example");
+var page = new Uri("https://build.example.net/#/s/abc");               // build's own page
+var preview = new Uri("https://build.example.net/api/file?path=/tmp/x.html&render=1"); // the HTML preview frame (an iframe)
+var blank = new Uri("about:blank");                                     // a pop-up the preview opened
+var otherSite = new Uri("https://evil.example/");
+void Out(string what, string url, Uri? frame, bool main, bool gesture, bool want, Uri? srv = null, bool noServer = false) =>
+	Check(LinkPolicy.OpensOutside(new Uri(url), frame, main, gesture, noServer ? null : srv ?? server, ui) == want, $"outside {what}: {url} main={main} gesture={gesture} want {want}");
+// build's own page: links, its VS Code button and pop-outs (after an await: no gesture)
+Out("chat link", "https://example.com/a", page, true, true, true);
+Out("link opened after an await", "https://example.com/a", page, true, false, true);
+Out("mailto", "mailto:someone@example.com", page, true, true, true);
+Out("VS Code after a fetch", "vscode://vscode-remote/tunnel+vm/home/x.txt:1", page, true, false, true);
+Out("buildapp", "buildapp://s/abc", page, true, true, true);
+Out("http", "http://192.168.1.5:8080/", page, true, true, true);
+Out("scheme in capitals", "HTTPS://example.com/", page, true, true, true);
+Out("tel link in a chat", "tel:+15555550100", page, true, true, true);
+Out("sms link in a chat", "sms:+15555550100", page, true, true, true);
+Out("preview tel clicked", "tel:+15555550100", preview, false, true, false);
+// the preview or a public view link shown as a window's top document: its address is the server's, but it is never build's page
+Out("preview as a top window, vscode", "vscode://vscode.git/clone?url=x", preview, true, false, false);
+Out("preview as a top window, mailto clicked", "mailto:a@example.com", preview, true, true, false);
+Out("preview as a top window, web clicked", "https://example.com/", preview, true, true, true);
+Out("preview as a top window, web not clicked", "https://example.com/", preview, true, false, false);
+Out("public view link as a top window, buildapp", "buildapp://s/x", new Uri("https://build.example.net/s/tok123"), true, false, false);
+Check(LinkPolicy.IsApp(page, true, server, ui) && !LinkPolicy.IsApp(preview, true, server, ui) && !LinkPolicy.IsApp(page, false, server, ui)
+	&& !LinkPolicy.IsApp(new Uri("https://BUILD.example.net/API/file?x"), true, server) && LinkPolicy.IsApp(new Uri("https://build.example.net/?win=1#/s/x"), true, server)
+	&& !LinkPolicy.IsApp(null, true, server) && !LinkPolicy.IsApp(page, true), "IsApp: build's page yes; /api/, a subframe, nothing, no server no");
+Out("the app's own screens", "https://example.com/help", new Uri("https://app.build.example/settings.html"), true, false, true);
+// never, from anywhere
+foreach (var u in new[] { "file:///etc/passwd", "smb://host/share", "afp://host/x", "ftp://host/x", "callto:x", "ssh://host", "ms-settings:privacy",
+	"search-ms:query=x", "ms-msdt:/id x", "someapp://do?x=1", "vnc://host", "javascript:alert(1)", "data:text/html,x", "about:blank", "\\\\host\\share\\x.exe" })
+{
+	Out("refused scheme", u, page, true, true, false);
+	Out("refused scheme from the preview", u, preview, false, true, false);
+}
+// a frame inside the page (the HTML preview): only a web link the user clicked. Its address is the server's, but it is not the top frame.
+Out("preview link clicked", "https://example.com/", preview, false, true, true);
+Out("preview window.open, no click", "https://example.com/", preview, false, false, false);
+Out("preview mailto clicked", "mailto:a@example.com", preview, false, true, false);
+Out("preview vscode clicked", "vscode://file/etc/passwd", preview, false, true, false);
+Out("preview buildapp", "buildapp://s/abc", preview, false, true, false);
+// a window the preview opened, another site, nothing known
+Out("pop-up of the preview, vscode", "vscode://x", blank, true, true, false);
+Out("pop-up of the preview, web clicked", "https://example.com/", blank, true, true, true);
+Out("another site's top frame, mailto", "mailto:a@example.com", otherSite, true, true, false);
+Out("server's origin but a subframe", "vscode://x", page, false, true, false);
+Out("no source frame", "vscode://x", null, false, false, false);
+Out("no server set", "vscode://x", page, true, true, false, noServer: true);
+Out("no server set, web clicked", "https://example.com/", page, true, true, true, noServer: true);
+// SameOrigin: scheme, host and port must all match (Uri fills in the default port)
+foreach (var (a, b, want) in new (string, string, bool)[] {
+	("https://build.example.net/x", "https://build.example.net", true), ("https://BUILD.example.net:443/", "https://build.example.net", true),
+	("http://build.example.net/", "https://build.example.net", false), ("https://build.example.net:8443/", "https://build.example.net", false),
+	("http://192.168.1.142:3009/#/", "http://192.168.1.142:3009", true), ("http://192.168.1.142/", "http://192.168.1.142:3009", false),
+	("https://build.example.net.evil.example/", "https://build.example.net", false), ("about:blank", "https://build.example.net", false) })
+	Check(LinkPolicy.SameOrigin(new Uri(a), new Uri(b)) == want, $"same origin {a} {b} want {want}");
+
 // ---- HotKeySpec
 void Key(string s, string? want) { var k = HotKeySpec.Parse(s); Check((k?.ToString()) == want, $"hot key {s} -> {k?.ToString() ?? "null"}, want {want ?? "null"}"); }
 Key("Win+Space", "Win+Space");

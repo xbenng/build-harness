@@ -75,7 +75,7 @@ import { Board } from './lib/board.mjs';
 import { Search, tokens } from './lib/search.mjs';
 import { findConcierge, updateNote, finalAnswer, sendThought } from './lib/concierge.mjs'; import { makeFind } from './lib/find.mjs'; import { semanticFor, semRow } from './lib/semantic.mjs'; import { ConciergeNotes, followRow } from './lib/concierge-notes.mjs'; import { FileCarry } from './lib/file-carry.mjs';
 import { appLinkInit, sawApp, chatLink, appInUse } from './lib/applink.mjs'; import { openDoor } from './lib/ctl-tokens.mjs';
-import { prWatchConfig, ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
+import { prWatchConfig, ctlTcp, MINUTES_MODELS, isLive, tunnelConfig, desktopConfig, remoteConfig, DIRECT_ALLOW as DIRECT, OWNER_EMAILS, PUBLIC_ORIGIN, PUSH_SUBJECT, SHARE_ORIGIN, PROXY_GATE, REMOTE_PORT, REMOTE_PUBLISHED_PORT, REMOTE_URLS, REMOTE_ALLOW, REMOTE_TRUSTED_PROXY, REMOTE_BIND, LAN_HOST, LOCAL_CA_ORIGIN, COMPOSE_PROFILES, CLOUDFLARE_PROXY, CF_ACCESS, ALLOWED_HOSTS, IN_DOCKER, directAllowWarning, VAULT_SUDO_POLL_MS, widgetConfig, unifiedpushConfig, appFeedDirs, THOUGHT_CONCIERGE, BUILD_VERSION, UPDATE_CHANNEL } from './lib/config.mjs';
 import { hostStats } from './lib/hoststats.mjs'; import { startWallPower, powerRatePut } from './lib/wallpower.mjs'; // wall power from Home Assistant beside the meters (off unless WALL_POWER_* are set)
 import { vizSnapshot, NetLedger } from './lib/viz.mjs';
 import { History } from './lib/vizhist.mjs';
@@ -84,8 +84,8 @@ import { BgReplies } from './lib/bgreply.mjs';
 import { Follows } from './lib/follows.mjs';
 import { makeJobs, NAME_RE as JOB_NAME } from './lib/jobs-backend.mjs';
 import { Terminals, NAME_RE as TERM_NAME } from './lib/term.mjs';
-import { Desktops, ID_RE as DESK_ID } from './lib/desktop.mjs'; import { TunnelDesk } from './lib/tunnel-desk.mjs'; import { Remotes } from './lib/remoteconnect.mjs';
-import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
+import { Desktops, ID_RE as DESK_ID } from './lib/desktop.mjs'; import { TunnelDesk } from './lib/tunnel-desk.mjs'; import { Remotes } from './lib/remoteconnect.mjs'; import { vaultLogins } from './lib/remote-vault.mjs';
+import { bridge as wsBridge, refuse as wsRefuse, refuse as refuseWs } from './lib/wsbridge.mjs'; import { allowed as ipAllowed, isLoopback } from './lib/ipallow.mjs'; import { takeUser, signedIn, whoTag, notOwnerMsg, ownerNote } from './lib/gate.mjs'; import { makeHostCheck, localOnlyRefused, hostGuard } from './lib/host-check.mjs'; import { Devices } from './lib/devices.mjs'; import { remoteAccess, listenRemote, pairUrls, pairReach, pairBlocker, trustedProxyWarnings } from './lib/remote-access.mjs'; import { localCa } from './lib/local-ca.mjs'; import { cfGate } from './lib/cf-access.mjs'; import { devicesRoutes } from './routes/devices.mjs'; // remote access (docs/features/remote-access.md)
 import { Shares, Suggestions, shareHandler, shareFiles } from './lib/share.mjs'; import { ShareItems, Audit } from './lib/share-items.mjs'; import { shareItemRoutes } from './routes/share-items.mjs'; // links to one reply or one file (Ben, 2026-12-10)
 import { ShareDesks } from './lib/share-desk.mjs';
 import { Tools, makeProbe } from './lib/tools.mjs'; import { pluginCost } from './lib/plugin-cost.mjs'; import { Plugins, profilePlugins } from './lib/plugins.mjs'; import { claudeRun } from './lib/runner.mjs'; import { askCommands } from './lib/commands.mjs';
@@ -189,7 +189,7 @@ const VENDOR = { 'marked.js': 'marked/lib/marked.umd.js', 'purify.js': 'dompurif
 const auth = new Auth({ file: path.join(DATA, 'auth.json') });
 const devices = new Devices({ file: path.join(DATA, 'devices.json'), log: (m) => console.log(m) }); // paired devices for the remote listener (lib/devices.mjs)
 const RA = remoteAccess({ devices, trusted: REMOTE_TRUSTED_PROXY, allow: REMOTE_ALLOW }), cfa = cfGate({ peer: CLOUDFLARE_PROXY, trusted: REMOTE_TRUSTED_PROXY, ...CF_ACCESS }); // the remote listener's admission (lib/remote-access.mjs); the Cloudflare Tunnel option: Access must have signed what comes from cloudflared (Ben, 2026-12-18; lib/cf-access.mjs)
-if (directAllowWarning()) console.warn(directAllowWarning()); trustedProxyWarnings({ trusted: REMOTE_TRUSTED_PROXY, direct: DIRECT, inDocker: IN_DOCKER }).then((ws) => ws.forEach((w) => console.warn(w)));
+if (directAllowWarning()) console.warn(directAllowWarning()); if (ownerNote(OWNER_EMAILS, PROXY_GATE.on)) console.log(ownerNote(OWNER_EMAILS, PROXY_GATE.on)); trustedProxyWarnings({ trusted: REMOTE_TRUSTED_PROXY, direct: DIRECT, inDocker: IN_DOCKER }).then((ws) => ws.forEach((w) => console.warn(w)));
 // PUSH_STUB_FILE (tests only): write notifications to a file instead of calling Apple/Google.
 const pushStub = process.env.PUSH_STUB_FILE ? async (sub, payload) => fs.appendFile(process.env.PUSH_STUB_FILE, JSON.stringify({ endpoint: sub.endpoint, payload: JSON.parse(payload) }) + '\n') : undefined;
 // APNs for the native iPhone app (lib/apns.mjs; Ben, 2026-11-30): the live service with a key in ~/.config/apns sends to Apple;
@@ -289,7 +289,7 @@ const desktops = chat.desktops = new Desktops({
 	onChange: (d) => { for (const s of new Set([d?.session, ...(d?.chats || [])])) if (s) chat.views.get(s)?.pushStatus(); }, // the desk page polls; the owning (or docking) chats' header pills follow
 	isWorking: (sid) => Boolean(chat.views.get(sid)?.live?.working), tunnel: new TunnelDesk(tunnelConfig()) // Ben's tunnel machines (t-<name>)
 });
-await desktops.init().catch((e) => console.error('[desktop] init', e.message)); const remotes = chat.remotes = new Remotes({ ...remoteConfig(undefined, HOME, DATA), desktops, tunnel: desktops.tunnel, dataDir: DATA }); // RDP/VNC on desktops (lib/remoteconnect.mjs)
+await desktops.init().catch((e) => console.error('[desktop] init', e.message)); const rcfg = remoteConfig(undefined, HOME, DATA), remotes = chat.remotes = new Remotes({ ...rcfg, desktops, tunnel: desktops.tunnel, dataDir: DATA, vault: rcfg.logins === 'vault' ? vaultLogins() : null }); // RDP/VNC on desktops (lib/remoteconnect.mjs)
 // scheduled jobs (lib/jobs-backend.mjs: cjob or build's own runner, per JOBS_BACKEND); jobsBusy: the page's restart bar lists running jobs (deploy.sh waits for them)
 const { jobs, jobTimes } = makeJobs({ chat, notifier: () => notifier, link: (id) => id ? chatLink(PUSH_ORIGIN, id) : `${PUSH_ORIGIN}/#/jobs`, dataDir: DATA, home: HOME, projects: PROJECTS, accounts: ACCOUNTS.map((a) => a.name), accountDirs: Object.fromEntries(ACCOUNTS.map((a) => [a.name, a.dir])), accountSpec: ACCOUNTS.map((a) => `${a.name}:${a.dir || ''}`).join(','), titleOf: (id) => store.session(id)?.title || chat.views.get(id)?.sdkTitle || null }); chat.jobsBusy = () => jobs.busyCached?.() || [];
 /* Native notifications (lib/notify.mjs; Ben, 2026-11-29): every "needs you / finished / failed" from a chat, and the board's,
@@ -323,13 +323,13 @@ const OPEN_WHILE_LOCKED = /^\/($|healthz$|app\.js$|js\/[\w.-]+\.js$|app\.css$|sw
 // value the client sent, since no trusted_proxies are configured). No header means
 // the caller is a process on this box, which already has a shell as sean.
 function caller(req) {
-	const peer = req.socket.remoteAddress || '';
+	const peer = req.socket.remoteAddress || '', userOf = takeUser(req); // who signed in: dropped from the request on every path, believed only with the gate pass (lib/gate.mjs, audit #40)
 	const viaProxy = TRUSTED_PROXY.includes(peer.replace(/^::ffff:/, ''));
 	if (!isLoopback(peer) && !viaProxy) { const bare = peer.replace(/^::ffff:/, ''); return DIRECT.length && allowed(bare, DIRECT) && req.headers['x-forwarded-for'] === undefined ? { ip: bare, ok: true, local: false, direct: true } : { ip: peer, ok: false, local: false }; } // straight from the LAN: never (unless DIRECT_ALLOW names it)
 	if (req.headers['x-forwarded-for'] === undefined) return viaProxy ? { ip: '(no xff)', ok: false, local: false } : { ip: 'local', ok: true, local: true };
 	const fwd = String(req.headers['x-forwarded-for']).split(',').map((s) => s.trim()).filter(Boolean).pop();
 	if (!fwd) return { ip: '(blank)', ok: false, local: false }; // something forwarded it, but would not say for whom
-	return { ip: fwd, ok: PROXY_GATE(req) || allowed(fwd), local: false }; // off ALLOW_IPS only with the Pi's sign-in pass (lib/gate.mjs); the pass is checked first so its header is always dropped
+	const pass = PROXY_GATE(req); return signedIn({ ip: fwd, ok: pass || allowed(fwd), local: false }, userOf(pass), OWNER_EMAILS); // off ALLOW_IPS only with the Pi's sign-in pass (checked first so its header is always dropped); OWNER_EMAILS set = another signed-in email is refused
 }
 
 // IP allowlisting alone would let any web page open on Sean's phone fire requests at
@@ -636,11 +636,11 @@ const handle = (req, res) => {
 		if (u.startsWith('/api/auth/')) { res.writeHead(403, { 'content-type': MIME.json }); return res.end('{"error":"not available on the control socket"}'); }
 		if (req.headers.origin) { res.writeHead(403, { 'content-type': MIME.json }); return res.end('{"error":"browsers may not use the control socket"}'); }
 	}
-	if (!who.ok) { console.warn(`[denied] ${who.ip} ${req.method} ${req.url}`); return deny(403, `This device (${who.ip}) is not on the list for ${PUBLIC_ORIGIN}.\n`); }
+	if (!who.ok) { console.warn(`[denied] ${whoTag(who)} ${req.method} ${req.url}`); return deny(403, who.notOwner ? `${notOwnerMsg(who)}\n` : `This device (${who.ip}) is not on the list for ${PUBLIC_ORIGIN}.\n`); }
 	if (who.remote && RA.gate(req, res, who, u)) return; // the remote listener with no paired device: the pairing page only (lib/remote-access.mjs)
 	// the Shortcut has no cookie and sends no Origin: its token stands in for both, for the one endpoint it uses
 	const bearerOk = SHORTCUT_PATHS.includes(u) && voice.bearer(req.headers.authorization);
-	if (shortcutGate(u, who, bearerOk)) { console.warn(`[denied shortcut] ${who.ip} ${req.method} ${u}`); return deny(401, 'bearer token required\n'); }
+	if (shortcutGate(u, who, bearerOk)) { console.warn(`[denied shortcut] ${whoTag(who)} ${req.method} ${u}`); return deny(401, 'bearer token required\n'); }
 	const shortcut = bearerOk;
 	if (!shortcut && !(who.remote ? RA.originOk(req, who) : originOk(req, who))) { console.warn(`[denied origin] ${req.headers.origin} ${req.method} ${req.url}`); return deny(403, 'cross-site request refused\n'); }
 	if (!shortcut && !who.ctl && !who.remote && !unlockedBy(req, who) && !OPEN_WHILE_LOCKED.test(u)) { res.writeHead(401, { 'content-type': MIME.json, 'cache-control': 'no-store' }); return res.end('{"error":"locked"}'); }
@@ -669,7 +669,7 @@ const onUpgrade = async (req, socket, head) => {
 		const who = req.socket.server === remoteServer ? RA.caller(req) : caller(req), badHost = hostRefused(req, who);
 		let url; try { url = new URL(req.url, 'http://x'); } catch { return wsRefuse(socket, 400, 'bad URL'); }
 		if (badHost) { console.warn(`[denied host] ${String(req.headers.host).slice(0, 80)} WS ${url.pathname}`); return wsRefuse(socket, 403, badHost); }
-		if (!who.ok) { console.warn(`[denied] ${who.ip} WS ${url.pathname}`); return wsRefuse(socket, 403, `This device (${who.ip}) is not on the list for ${PUBLIC_ORIGIN}.`); }
+		if (!who.ok) { console.warn(`[denied] ${whoTag(who)} WS ${url.pathname}`); return wsRefuse(socket, 403, who.notOwner ? notOwnerMsg(who) : `This device (${who.ip}) is not on the list for ${PUBLIC_ORIGIN}.`); }
 		const m = /^\/api\/desktop\/(\d{1,4}|t-[a-z0-9._-]{1,40}|m-[a-z0-9-]{1,60}(?:\.[0-9]{1,4})?)\/(ws|audio)$/.exec(url.pathname); // the picture (RFB) or the sound (raw PCM); t-<name>: a tunnel machine
 		if (!m) return wsRefuse(socket, 404, 'no such socket');
 		const origin = req.headers.origin;
@@ -677,7 +677,7 @@ const onUpgrade = async (req, socket, head) => {
 		if (!unlockedBy(req, who)) return wsRefuse(socket, 401, 'locked');
 		const id = m[1];
 		if (!desktops.has(id)) return wsRefuse(socket, 404, `no desktop :${id}`);
-		if (!desktops.take(id, url.searchParams.get('t'))) { console.warn(`[desktop] bad ticket for :${id} from ${who.ip}`); return wsRefuse(socket, 403, 'ticket missing, used or expired'); }
+		if (!desktops.take(id, url.searchParams.get('t'))) { console.warn(`[desktop] bad ticket for :${id} from ${whoTag(who)}`); return wsRefuse(socket, 403, 'ticket missing, used or expired'); }
 		if (m[2] === 'audio' && !desktops.caps(id).audio) return wsRefuse(socket, 404, `no sound for :${id} (only build's own desktops have it)`);
 		await desktops.ensure(id);
 		if (gone || socket.destroyed) return;
@@ -687,12 +687,12 @@ const onUpgrade = async (req, socket, head) => {
 			p.on('error', (e) => { console.error(`[desktop] sound for :${id}: ${e.message}`); try { up.destroy(); } catch {} }); // a failed spawn must not take the server down
 			if (!wsBridge(req, socket, head, up, { onClose: () => { try { p.kill(); } catch {} } })) { try { p.kill(); } catch {} return; }
 			p.on('exit', () => { try { up.destroy(); } catch {} });
-			console.log(`[desktop] sound on :${id} for ${who.ip}`);
+			console.log(`[desktop] sound on :${id} for ${whoTag(who)}`);
 			return;
 		}
 		const up = net.connect(desktops.sock(id));
 		const t0 = Date.now();
-		if (wsBridge(req, socket, head, up, { onClose: (why) => { desktops.viewerClose(id); console.log(`[desktop] viewer left :${id} (${who.ip}) after ${Math.round((Date.now() - t0) / 1000)} s: ${why}`); } })) { desktops.viewerOpen(id); console.log(`[desktop] viewer on :${id} from ${who.ip}`); }
+		if (wsBridge(req, socket, head, up, { onClose: (why) => { desktops.viewerClose(id); console.log(`[desktop] viewer left :${id} (${whoTag(who)}) after ${Math.round((Date.now() - t0) / 1000)} s: ${why}`); } })) { desktops.viewerOpen(id); console.log(`[desktop] viewer on :${id} from ${whoTag(who)}`); }
 	} catch (e) { if (!e.status) console.error('[desktop] upgrade', e); wsRefuse(socket, e.status || 500, e.status ? e.message : 'Something broke on the server. It has been logged.'); }
 }; server.on('upgrade', onUpgrade);
 const ctlServer = http.createServer(handle), remoteServer = REMOTE_PORT ? listenRemote(http, { port: REMOTE_PORT, host: HOST, handle, onUpgrade, localPort: PORT }) : null; door.listen(); // remote access: off unless REMOTE_PORT is set (lib/remote-access.mjs)

@@ -11,13 +11,50 @@ import { $, h } from '/js/core.js';
 const IDENT = new Map();
 export const MARKS = new Map(), IDENT_HUES = [4, 28, 46, 78, 140, 168, 190, 212, 238, 268, 300, 334];
 export const identHash = (id) => { let hsh = 2166136261; for (let i = 0; i < id.length; i++) { hsh ^= id.charCodeAt(i); hsh = Math.imul(hsh, 16777619); } return hsh >>> 0; };
-export const markFor = (id, m) => m !== undefined ? m || null : MARKS.get(id) || null;
+/* Marks the page has not been told (Ben, 2026-12-21: "why does it sometimes show up as wrong color sometimes?"). A chat made since
+   2026-12-05 has a hue the server drew from a bag (autoHue), so a mark drawn before the list or the chat's status names it (a chat just
+   started, an archived one, the chip of a chat this one started, a notice) came out in the colour hashed from the id: the wrong one, and
+   it stayed. Now an id drawn while its mark is not KNOWN is remembered (DRAWN) and repainted whenever its mark arrives (the list, a
+   status, or the ask); once the first list is in (marksReady()), the ids it did not name are asked for once, in batches of 60 (GET
+   /api/marks, setMarkSource() hands in the fetch). Repainted in place: `.ident[data-mark=id]` backgrounds, `[data-mark-c=id]` colour variables (the name in
+   data-mark-v), then onMarkPaint(id) (the header and the chat's accent). Nothing runs at load. */
+const KNOWN = new Set(), DRAWN = new Set(), ASK = { src: null, paint: null, ready: false, want: new Set(), timer: 0 };
+export function setMarkSource(fetchMarks, onMarkPaint) { ASK.src = fetchMarks; ASK.paint = onMarkPaint; }
+// the first list is in (app.js loadSessions): only now are the ids still not KNOWN asked for, so a normal page load asks nothing
+export function marksReady() { if (ASK.ready) return; ASK.ready = true; askSoon(); }
+function wantMark(id) {
+	if (!id || KNOWN.has(id)) return;
+	DRAWN.add(id); // drawn in the hashed colour: repainted whenever its mark arrives, from the list, a status or the ask
+	if (ASK.want.has(id)) return; ASK.want.add(id); askSoon();
+}
+function askSoon() {
+	if (!ASK.src || !ASK.ready || !ASK.want.size) return;
+	clearTimeout(ASK.timer);
+	ASK.timer = setTimeout(async () => {
+		const ids = [...ASK.want].filter((x) => !KNOWN.has(x)); ASK.want.clear();
+		for (let i = 0; i < ids.length; i += 60) { // the route takes 60 at a time
+			const part = ids.slice(i, i + 60);
+			for (const x of part) KNOWN.add(x); // asked once: an answer that never comes is not asked again and again
+			let got = {}; try { got = (await ASK.src(part)) || {}; } catch { continue; }
+			for (const x of part) if (x in got) noteMark(x, got[x]);
+		}
+	}, 40);
+}
+export function repaintMark(id) {
+	const q = (a) => document.querySelectorAll(`[${a}="${CSS.escape(id)}"]`);
+	for (const el of q('data-mark')) el.style.backgroundImage = identUrl(id);
+	for (const el of q('data-mark-c')) el.style.setProperty(el.dataset.markV || '--pc', identColor(id));
+	ASK.paint?.(id);
+}
+export const markFor = (id, m) => { if (m !== undefined) return m || null; wantMark(id); return MARKS.get(id) || null; };
 export const sameMark = (a, b) => (a?.seed || '') === (b?.seed || '') && (a?.hue ?? -1) === (b?.hue ?? -1) && !a?.auto === !b?.auto;
 export function noteMark(id, m) { // from a list row or a status; true when it changed
+	KNOWN.add(id);
 	// `auto`: the hue was given when the chat was made (lib/marks.mjs: a shuffled bag, so new chats differ), not picked in its Mark box
 	m = m && (m.seed || Number.isInteger(m.hue)) ? { seed: m.seed || undefined, hue: Number.isInteger(m.hue) ? m.hue : undefined, auto: Number.isInteger(m.hue) && m.auto ? true : undefined } : null;
 	if (sameMark(MARKS.get(id), m)) return false;
 	if (m) MARKS.set(id, m); else MARKS.delete(id);
+	if (DRAWN.has(id)) repaintMark(id); // something was drawn before its mark was known
 	return true;
 }
 export const identHue = (id, m) => { m = markFor(id, m); return Number.isInteger(m?.hue) ? m.hue : IDENT_HUES[identHash(id) % IDENT_HUES.length]; };
@@ -35,7 +72,7 @@ export function hexHue(hex) { // #rrggbb -> hue 0-359 (the colour picker; satura
 	if (!d) return 0; const hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
 	return (Math.round(hh * 60) + 360) % 360;
 }
-export function identicon(id, m) { return h('span', { class: 'ident', 'aria-hidden': 'true', style: 'background-image:' + identUrl(id, m) }); }
+export function identicon(id, m) { return h('span', { class: 'ident', 'aria-hidden': 'true', 'data-mark': m === undefined ? id : null, style: 'background-image:' + identUrl(id, m) }); } // data-mark: follows the chat's mark when it arrives late
 /* the open chat's mark in the header too (Ben, 2026-11-17: "put the identicon in the chat header also"), left of its title */
 export function headIdent(id) { const el = $('tident'); if (!el) return; el.hidden = !id; el.style.backgroundImage = id ? identUrl(id) : ''; }
 // …with its folder's colour as on its sidebar row (Ben, 2026-12-03: "the same subtle project glow and edge outline"; app.css #tident.fc)

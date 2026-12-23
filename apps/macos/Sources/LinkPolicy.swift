@@ -1,7 +1,8 @@
 import Foundation
 
 /// (Copied from workspace/ios-voice Sources/LinkPolicy.swift: keep them in step.)
-/// Which navigations in the app's web view are build's sign-in gate (WebShell's decidePolicyFor). Foundation only, so
+/// Which navigations in the app's web view are build's sign-in gate (WebShell's decidePolicyFor), and which links may leave the
+/// app (opensOutside; the Windows copy is apps/windows/src/Core/LinkPolicy.cs). Foundation only, so
 /// Tests/LinkPolicyCheck can run the rules on the Mac without a phone.
 ///
 /// The gate is what Caddy on the Pi does when build.example.net gets a page load without a good cookie: it redirects the page
@@ -25,6 +26,41 @@ enum LinkPolicy {
 		guard let site = site(of: appHost), h == site || h.hasSuffix("." + site) else { return false }
 		let p = url.path.lowercased()
 		return p == "/auth" || p.hasPrefix("/auth/") || p == "/oauth" || p.hasPrefix("/oauth2") || p.hasPrefix("/oauth/")
+	}
+
+	/// The schemes the app hands to another app (the browser, Mail, VS Code, the app's own buildapp: links, and tel:/sms: links a chat
+	/// shows). Any other scheme is refused.
+	static let outsideSchemes: Set<String> = ["http", "https", "mailto", "vscode", "buildapp", "tel", "sms"]
+
+	/// A frame's origin as the web view reports it (WKSecurityOrigin: protocol, host, port; port 0 = the scheme's default), and the path
+	/// of the frame's address (WKFrameInfo.request).
+	struct Origin: Equatable { var scheme: String; var host: String; var port: Int; var path: String = "/" }
+
+	/// Paths on build's server that show a page in a CSP sandbox (an HTML file previewed: /api/file?…&render=1; a public view link:
+	/// /s/…). WebKit gives such a page an opaque origin anyway; the path is a second check (the Windows app has only the address).
+	static let sandboxedPaths = ["/api/", "/s/"]
+
+	/// Whether a request to leave the app (a link to another site, a new window, mailto:, vscode:) may be handed to the system.
+	/// - from: the origin of the frame that asked; mainFrame: that frame is its window's top frame.
+	/// - gesture: the user really clicked (WebShell: a link activation WebKit counts as user-initiated; a script's own a.click() is not).
+	/// Build's own page (the server's origin, in a top frame) may open any scheme on the list, with or without a click: its pop-outs and
+	/// its VS Code button open after an await. Anything else (a frame inside the page, such as the HTML file preview, or a window it
+	/// opened) may only open a web link the user clicked. Everything else is refused.
+	static func opensOutside(_ url: URL, from: Origin?, mainFrame: Bool, server: URL?, gesture: Bool) -> Bool {
+		let s = url.scheme?.lowercased() ?? ""
+		guard outsideSchemes.contains(s) else { return false }
+		if mainFrame && isServer(from, server) { return true }
+		return gesture && (s == "http" || s == "https")
+	}
+
+	/// The frame is build's own server: same scheme, host and port (0 or none = 443 for https, 80 for http).
+	static func isServer(_ o: Origin?, _ server: URL?) -> Bool {
+		guard let o, let server, let scheme = server.scheme?.lowercased(), let host = server.host?.lowercased(), !host.isEmpty else { return false }
+		func port(_ s: String, _ p: Int?) -> Int { if let p, p != 0 { return p }; return s == "https" ? 443 : s == "http" ? 80 : -1 }
+		func bare(_ h: String) -> String { h.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) } // IPv6: [::1] and ::1
+		let os = o.scheme.lowercased()
+		return os == scheme && !o.host.isEmpty && bare(o.host) == bare(host) && port(os, o.port) == port(scheme, server.port)
+			&& !sandboxedPaths.contains { o.path.lowercased().hasPrefix($0) }
 	}
 
 	/// build.example.net -> example.net. A host with two labels or fewer, or an IP address, is its own site.

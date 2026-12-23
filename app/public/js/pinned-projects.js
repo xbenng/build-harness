@@ -61,7 +61,7 @@ function groupSection(pool, used, force) {
 		const open = projIsOpen(name), blk = { kids: [], rows: [] }; blocks.set(name, blk); kids = blk.kids; rows = blk.rows;
 		kids.push(groupHead(name, list, open, attn, active, S.project === name || list.some((s) => s.id === S.current)));
 		if (open) {
-			GM().draw('p:' + name, list, (s) => rowFor(s, used, force, 'projrun'), kids, rows, { class: 'projmore', 'data-project': name }); // the first GROUP_MAX, Show more / Show less (js/group-more.js)
+			GM().draw('p:' + name, list, (s) => rowFor(s, used, force, 'projrun'), kids, rows, { class: 'projmore', 'data-project': name, 'aria-label': name }, () => (setProjFold(name, false), PGEL.get(name)?.querySelector('.projhead'))); // the first GROUP_MAX, Show more / Show less (js/group-more.js)
 		} else { const cur = list.find((s) => s.id === S.current); if (cur) { rows.push(cur); kids.push(rowFor(cur, used, force, 'projrun')); } } // shut: the open chat stays visible
 	}
 	for (const b of blocks.values()) { kids0.push(...b.kids); rows0.push(...b.rows); }
@@ -107,6 +107,7 @@ function projMenu(name) {
 	const items = [
 		{ name: 'Unpin project', run: () => unpinProject(name) },
 		...(groupMoves ? groupMoves('p:' + name) : [i > 0 ? { name: 'Move up', run: () => moveProject(name, i - 1) } : null, i >= 0 && i < list.length - 1 ? { name: 'Move down', run: () => moveProject(name, i + 1) } : null]),
+		GM().limitItem('p:' + name, trunc(name, 40)), // how many of its chats show before Show more (js/group-more.js)
 		{ name: 'Show only this project', desc: 'The folder filter', run: () => pickProject(name) },
 		{ name: 'New chat here', run: () => newChatIn(name) },
 	].filter(Boolean);
@@ -133,7 +134,7 @@ function holdMenu(box, resolve, { touch = true } = {}) { // touch: false = the t
 	box.addEventListener('contextmenu', (e) => { const open = resolve(e.target); if (!open) return; e.preventDefault(); if (Date.now() - touchAt < 1500) return; open(); });
 }
 try { S.projFold = JSON.parse(localStorage.getItem('projFold') || '{}') || {}; } catch { S.projFold = {}; }
-const GM = () => initGroupMore({ S, cachedEl, armFold, paintSessions }); // one per page (S.GM)
+const GM = () => initGroupMore({ S, cachedEl, armFold, paintSessions, keyList, closeSheet }); // one per page (S.GM)
 holdMenu($('sessions'), (t) => { const hd = t.closest?.('.projhead'); return hd ? () => projMenu(hd.dataset.project) : null; }, { touch: false });
 holdMenu($('chips'), (t) => { const c = t.closest?.('.pchip'); return c ? () => chipMenu(c.textContent) : null; }, { touch: false });
 return { groupSection, moveProject, pinProject, projOf, togglePinProject, unpinProject, setProjFold, projMenu, chipMenu, PGEL };

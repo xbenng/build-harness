@@ -11,7 +11,7 @@
 import { isIP } from 'node:net';
 import path from 'node:path';
 import { hostname, homedir } from 'node:os';
-import { makeGate } from './gate.mjs';
+import { makeGate, emailList } from './gate.mjs';
 
 export const isTest = (env = process.env) => Boolean(env.BUILD_TEST_INSTANCE || env.RESTRICT_CWD);
 // a shell inside a live chat inherits the unit's BUILD_LIVE=1: a marked test instance started from it is still not live
@@ -165,6 +165,9 @@ export const remoteConfig = (env = process.env, home = env.HOME || '', dataDir =
 	freerdp: env.FREERDP_BIN || 'xfreerdp3',
 	vncviewer: env.VNCVIEWER_BIN || 'vncviewer',
 	opensslConf: env.FREERDP_OPENSSL_CONF || '',
+	// where new remote logins go (private issue #41): the vault (lib/remote-vault.mjs) while it runs, else a file; `file` keeps them files.
+	// Test instances keep files unless asked (REMOTE_LOGINS=vault): VAULT_SOCKET there would be this machine's real vault
+	logins: env.REMOTE_LOGINS === 'file' || env.REMOTE_LOGINS === 'vault' ? env.REMOTE_LOGINS : isTest(env) ? 'file' : 'vault',
 });
 // Wall power beside the CPU/GPU meters (lib/wallpower.mjs; Ben, 2026-12-10): a Home Assistant power sensor read with GET /api/states/<entity>.
 // WALL_POWER_URL = HA's base URL, WALL_POWER_ENTITY = the sensor (W or kW), WALL_POWER_TOKEN_FILE = a file holding a long-lived HA token
@@ -278,6 +281,9 @@ export const directAllowWarning = (list = DIRECT_ALLOW, inDocker = IN_DOCKER) =>
 // the Pi's "signed in" header secret (lib/gate.mjs); read once and dropped from the env, so nothing build starts inherits it
 export const PROXY_GATE = makeGate(envOr('PROXY_GATE_SECRET'));
 delete process.env.PROXY_GATE_SECRET;
+// who may use this instance once signed in (audit #40): the owner's Google emails, as the Pi forwards them (lib/gate.mjs takeUser).
+// Empty = no check, the proxy's sign-in list alone decides (test instances, packaged installs without the header).
+export const OWNER_EMAILS = emailList(envOr('OWNER_EMAILS'));
 export const CHAT_SLICE = envOr('CHAT_SLICE', 'build-chats.slice'); // systemd slice for each chat's scope
 // host mode: the runner's Unix socket; set = every claude build starts runs on the host through it (lib/runner.mjs)
 // tcp://HOST:PORT instead = the Windows runner (runner/windows/build-runner.mjs) over TCP, which needs CLAUDE_RUNNER_TOKEN

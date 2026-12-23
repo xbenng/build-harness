@@ -81,7 +81,7 @@
 	},
 	"size": {
 		"app/lib/board.mjs": 847,
-		"app/lib/chat.mjs": 2077,
+		"app/lib/chat.mjs": 2065,
 		"app/lib/viz.mjs": 803,
 		"app/public/app.js": 739,
 		"app/public/js/sidebar.js": 1002,

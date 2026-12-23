@@ -22,10 +22,30 @@ test('files the whole page shares, the harness, or an unknown page file mean the
 		assert.equal(S(f).smoke, 'all', f);
 });
 
-test('server, docs, scripts and unit tests need no smoke; server code needs the api perf group', () => {
-	const s = S('app/lib/chat.mjs', 'app/routes/sessions.mjs', 'docs/features/x.md', 'scripts/check.sh', 'app/test/feed.test.mjs');
+test('docs, scripts, unit tests and unmapped server code need no smoke; server code needs the api perf group', () => {
+	const s = S('app/lib/wakes.mjs', 'app/routes/board.mjs', 'docs/features/x.md', 'scripts/check.sh', 'app/test/feed.test.mjs');
 	assert.deepEqual(s.perf, ['api']); assert.deepEqual(s.smoke, []);
-	assert.deepEqual(S('CLAUDE.md').perf, []);
+	assert.deepEqual(S('CLAUDE.md').perf, []); assert.deepEqual(S('deploy/ship.sh', 'CLAUDE.md').smoke, []);
+});
+
+test('server files the page runs on name instance-backed checks (SERVER_MAP), never stubs and not CORE (2026-12-22, audit CI-7)', () => {
+	const s = S('app/lib/chat.mjs', 'app/routes/sessions.mjs', 'app/server.mjs');
+	assert.ok(s.smoke.length > 0 && s.smoke.every((n) => n.startsWith('e2e-')), s.smoke.join(' '));
+	for (const n of ['e2e-sidebar-jump', 'e2e-shortcuts']) assert.ok(s.smoke.includes(n), n);
+	assert.ok(S('app/lib/files.mjs').smoke.includes('e2e-file-guess'));
+	assert.ok(S('app/lib/files.mjs').smoke.includes('e2e-office'), 'the SMOKE_MAP entry still counts beside SERVER_MAP');
+	assert.deepEqual(S('app/routes/push.mjs').smoke, ['e2e-notice-dismiss']);
+});
+
+test('a file in several map entries gets every entry\'s checks, CORE once (audit CI-7: find() took the first only)', () => {
+	const cs = S('app/public/js/chat-sheets.js').smoke;
+	for (const n of ['boot-stub', 'views-stub', 'e2e-shortcuts', 'sheets-stub', 'btw-shade-stub', 'compaction-stub', 'e2e-wake-marks', 'e2e-quick-find', 'sheets-more-stub'])
+		assert.ok(cs.includes(n), `chat-sheets.js: ${n}`);
+	assert.equal(cs.filter((n) => n === 'boot-stub').length, 1);
+	const se = S('app/public/js/session.js').smoke;
+	for (const n of ['compaction-stub', 'e2e-wake-marks', 'marks-title-stub', 'e2e-glide']) assert.ok(se.includes(n), `session.js: ${n}`);
+	for (const [f, n] of [['app/public/js/composer.js', 'compaction-stub'], ['app/public/js/sidebar.js', 'e2e-wake-marks'], ['app/public/js/activity.js', 'compaction-stub'], ['app/public/js/sysmsg.js', 'marks-title-stub']])
+		assert.ok(S(f).smoke.includes(n), `${f}: ${n}`);
 });
 
 test('a changed smoke check runs itself; a * entry matches every check with that prefix; side pages run nothing', () => {

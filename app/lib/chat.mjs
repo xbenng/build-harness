@@ -37,7 +37,7 @@ import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, 
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
-import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs';
+import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs'; import { remoteHook } from './remotetools.mjs'; import { preToolUse } from './pretooluse.mjs';
 import { askDeclineText, askDoneEv, askAnswerText, answersText, secretCard } from './asks.mjs';
 import * as RH from './restart-hold.mjs';
 import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed } from './msg-delivery.mjs';
@@ -261,7 +261,7 @@ export class Live {
 			mcpServers: { build: { ...scriptServer(this, [...askTools(this), ...wakeTools(this), ...turnTools(this), ...desktopTools(this), ...vaultTools(this), ...(this.local ? searchTools() : [])]), timeout: SERVER_TIMEOUT_MS }, ...(isRemote(view.machine) ? this.mgr.machineOf(view).buildctl(view, env, this) : onHost(view) ? hostBuildctl(view, env, this) : { buildctl: { type: 'stdio', command: 'node', args: [MCP_SCRIPT], env: { BUILD_CTL_SOCKET: process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTIME_DIR ? path.join(process.env.XDG_RUNTIME_DIR, 'build-ctl.sock') : ''), CLAUDE_CODE_SESSION_ID: view.id, PUBLIC_ORIGIN, USER_NAME } } }) }, // host mode: claude on the host cannot start the container's build-mcp.mjs or reach its socket: a Windows runner that can (level 2) starts the copy beside it, over the TCP door; otherwise no buildctl (docs/features/packaging.md)
 			allowedTools: [...ASK_TOOLS, ...WAKE_TOOLS, ...TURN_TOOLS, ...DESK_TOOLS, ...VAULT_TOOLS, ...(this.local ? searchTools().length ? SEARCH_TOOLS : [] : [])], ...(this.local ? LOCAL_OPTIONS : { disallowedTools: BUILD_DISALLOWED }), // local: build's own MCP servers only (+ web_search: lib/searchtool.mjs), see lib/local-llm.mjs
 			canUseTool: (name, input, opts) => this.canUseTool(name, input, opts),
-			hooks: { PreToolUse: [{ hooks: [(input) => this.dangerHook(input)] }] },
+			hooks: { PreToolUse: preToolUse((input) => this.dangerHook(input)) },
 			// own systemd scope, outside build.service's memory cap (lib/scope.mjs; Ben, 2026-11-17)
 			spawnClaudeCodeProcess: this.mgr.machineOf(view).spawner(view.id, { host: onHost(view), hostCwd: resume ? view.hostCwd : undefined, pay: view.pay }), // undefined when off: the SDK's own spawn; host mode: per chat (lib/host-chat.mjs), a resume starts in the folder spelling its transcript has
 			stderr: (s) => { noteStderr(this, s); if (/error|fatal/i.test(s)) console.error(`[claude ${view.id.slice(0, 8)}]`, s.trim().slice(0, 400)); }
@@ -308,7 +308,7 @@ export class Live {
 		const memFile = ['Read', 'Write', 'Edit', 'MultiEdit'].includes(input.tool_name) && isMemoryPath(input.tool_input?.file_path) ? input.tool_input.file_path : null;
 		if (memFile) this.memLog({ kind: input.tool_name === 'Read' ? 'read' : 'write', paths: [memFile] });
 		const sec = await secretHook(this, input); if (sec) return sec;
-		const vlt = await vaultHook(this, input); if (vlt) return vlt; // the secrets vault's allow / ask / deny (lib/vaulttools.mjs)
+		const vlt = (await vaultHook(this, input)) || (await remoteHook(this, input)); if (vlt) return vlt; // the secrets vault's allow / ask / deny (lib/vaulttools.mjs), incl. a remote computer's login (lib/remotetools.mjs)
 		const hit = checkDanger(input.tool_name, input.tool_input, { cwd: this.view.cwd });
 		if (!hit) return {};
 		this.dangerReasons.set(input.tool_use_id, hit);
@@ -487,7 +487,7 @@ export class Live {
 				this.inited = true; this.authErr = false; const fallback = this.mgr.store.session(v.id)?.modeBeforePlan || 'bypassPermissions';
 				if (m.permissionMode !== this.mode && this.mode !== fallback) {
 					const wanted = this.mode; const back = fallback;
-					v.emit({ t: 'note', text: `"${wanted}" mode is not available with this model. Back to ${back === 'bypassPermissions' ? 'running freely with the danger list' : back}.` });
+					v.emit({ t: 'note', text: `"${wanted}" mode is not available with this model. Back to ${back === 'bypassPermissions' ? 'running freely (vault and secret-form uses still ask)' : back}.` });
 					this.q.setPermissionMode(back).then(() => { this.mode = back; this.mgr.store.upsertSession(v.id, { mode: back }); v.pushStatus(); }).catch(() => {});
 				}
 				this.model = m.model; this.mode = m.permissionMode; this.commands = m.slash_commands || []; this.mgr.commands.learn(v, this.commands, () => this.q.supportedCommands?.(), m.skills);

@@ -16,8 +16,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { updatesConfig } from './config.mjs';
 import { fromLines } from './release-notes-core.mjs';
-import { loadKeys, requireSigned } from './release-sign.mjs';
-import { newState, pickUpdate, notesOf, decideApply, nextWindowStart, parseWindow, applyResult, addHistory, indexUrl, validVersion, cmpVersion, runnerNotice, CHANNELS } from './updates-core.mjs';
+import { loadTrust, resolveChannel } from './release-sign.mjs';
+import { newState, pickUpdate, notesOf, decideApply, nextWindowStart, parseWindow, applyResult, addHistory, indexUrl, stableUrl, revokedUrl, channelView, validVersion, cmpVersion, runnerNotice, CHANNELS } from './updates-core.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -71,14 +71,18 @@ export class Updates {
 		if (!this.supported) return this.view();
 		const at = this.now();
 		try {
-			// the list is offered only when its signature is good (the updater checks it again before it installs anything)
-			const iu = indexUrl(this.channel, this.cfg), o = { signal: AbortSignal.timeout(20_000), redirect: 'follow' };
-			const r = await this.fetch(iu, o);
-			if (!r.ok) throw new Error(`the release list answered ${r.status}`);
-			const buf = Buffer.from(await r.arrayBuffer());
-			const sr = await this.fetch(`${iu}.sig`, o).catch(() => null);
-			requireSigned(await (this.keys ??= loadKeys(this.cfg.keysDir)), buf, sr?.ok ? Buffer.from(await sr.arrayBuffer()) : null, 'the release list');
-			this.index = JSON.parse(buf.toString('utf8'));
+			// the list is offered only when its signature is good, the stable channel only under a stable key (lib/release-sign.mjs
+			// resolveChannel; the updater checks it all again before it installs anything, with the revocations and the newest stable
+			// statement it remembers, which this display check does not: at worst it offers what the updater then refuses)
+			const iu = indexUrl(this.channel, this.cfg), o = () => ({ signal: AbortSignal.timeout(20_000), redirect: 'follow' }); // one timeout per fetch
+			const opt = async (u) => { try { const x = await this.fetch(u, o()); return x.ok ? Buffer.from(await x.arrayBuffer()) : null; } catch { return null; } };
+			const st = this.channel === 'stable', su = stableUrl(this.cfg), ru = revokedUrl(this.cfg);
+			let index = null;
+			if (st) index = await opt(iu); // stable: a stable statement alone is enough (resolveChannel)
+			else { const r = await this.fetch(iu, o()); if (!r.ok) throw new Error(`the release list answered ${r.status}`); index = Buffer.from(await r.arrayBuffer()); }
+			const [indexSig, stable, stableSig, revoked, revokedSig] = await Promise.all([opt(`${iu}.sig`), st ? opt(su) : null, st ? opt(`${su}.sig`) : null, opt(ru), opt(`${ru}.sig`)]);
+			const res = resolveChannel({ trust: await (this.trust ??= loadTrust(this.cfg.keysDir)), channel: this.channel, index, indexSig, stable, stableSig, revoked, revokedSig, now: this.now() });
+			this.index = channelView(res, this.channel);
 			const found = pickUpdate({ current: this.version, channel: this.channel, index: this.index, bad: this.state.bad });
 			await this.set({ lastCheck: at, lastCheckError: null, available: found });
 		} catch (e) { await this.set({ lastCheck: at, lastCheckError: String(e.message || e).slice(0, 200) }); if (manual) throw e; }

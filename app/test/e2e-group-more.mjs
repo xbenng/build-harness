@@ -2,9 +2,10 @@
 // One Show more / Show less for every sidebar group (js/group-more.js; Ben, 2026-12-18: "Make it so I can view more or less in a pinned
 // section or project. Try to unify the behavior of the sections with projects."), end to end on a THROWAWAY instance (started here when
 // no base is given). Twelve pinned chats, a pinned project with twelve chats and a section with twelve, on desktop and phone: each group
-// shows 8 and "Show 4 more of 4"; that shows all 12 and only "Show less"; that goes back to 8. The count is kept across a reload (per
+// shows 8 and "Show 4 more"; that shows all 12 and only "Show less"; that goes back to 8. The count is kept across a reload (per
 // device, localStorage groupShow). The open chat is never hidden by the limit: opening the 12th pinned chat shows the Pinned chats down
-// to it, and a chat pinned from its menu past the limit still shows. The three footers are the same element (div.grpmore).
+// to it, and a chat pinned from its menu past the limit still shows. Desktop: a project's and a section's own number before Show more
+// (header menu "Chats shown: N": 3, 5, All, back to 8), Show less back to it, kept across a reload. The three footers are the same element (div.grpmore).
 // Then, on the same instance with the groups cleared (merged here 2026-12-19 from e2e-pin-fold.mjs): the Pinned fold (Ben, 2026-12-17:
 // "make pinned section collapsible"): the Pinned header folds the pinned chats by click, kept across a reload (localStorage pinFold); shut it
 // shows the count and the unread/waiting count; ← on a pinned chat shuts it and focuses the header, → on the header opens it; ⌃↓/⌃↑ step
@@ -51,7 +52,7 @@ try {
 		const press = async (g, cls) => { await page.evaluate(({ foot, cls }) => document.querySelector(`${foot} .${cls}`).click(), { foot: g.foot, cls }); await sleep(450); };
 		for (const g of G) {
 			let s = await state(g);
-			check(`${T}: ${g.name} shows 8 and "Show 4 more of 4", no Show less`, s.n === 8 && s.more === 'Show 4 more of 4' && s.less === null, JSON.stringify(s));
+			check(`${T}: ${g.name} shows 8 and "Show 4 more", no Show less`, s.n === 8 && s.more === 'Show 4 more' && s.less === null, JSON.stringify(s));
 			await press(g, 'gm-more'); s = await until(async () => { const v = await state(g); return v.n === 12 ? v : null; }) || await state(g);
 			check(`${T}: ${g.name}: Show more shows all 12, then only "Show less"`, s.n === 12 && s.more === null && s.less === 'Show less', JSON.stringify(s));
 		}
@@ -59,7 +60,19 @@ try {
 		for (const g of G) { const s = await state(g); check(`${T}: ${g.name} still shows 12 after a reload (per device)`, s.n === 12 && s.less === 'Show less', JSON.stringify(s)); }
 		for (const g of G) {
 			await press(g, 'gm-less'); const s = await until(async () => { const v = await state(g); return v.n === 8 ? v : null; }) || await state(g);
-			check(`${T}: ${g.name}: Show less goes back to 8 with Show more`, s.n === 8 && s.more === 'Show 4 more of 4' && s.less === null, JSON.stringify(s));
+			check(`${T}: ${g.name}: Show less goes back to 8 with Show more`, s.n === 8 && s.more === 'Show 4 more' && s.less === null, JSON.stringify(s));
+		}
+		// the collapse button at each group's foot (Ben, 2026-12-22): an icon beside Show more; it shuts the group like its header
+		const folds = await page.evaluate((fs) => fs.map((f) => { const b = document.querySelector(`${f} .gm-fold`); return b && { svg: Boolean(b.querySelector('svg')), label: b.getAttribute('aria-label'), next: b.nextElementSibling?.classList.contains('gm-more') }; }), G.map((g) => g.foot));
+		check(`${T}: every group's foot has the collapse icon right before Show more`, folds.every((f) => f?.svg && f.next && /^Collapse /.test(f.label)), JSON.stringify(folds));
+		await page.locator(G[1].foot).scrollIntoViewIfNeeded().catch(() => {}); await sleep(200);
+		{ const bx = await page.locator(G[1].foot).boundingBox().catch(() => null); if (bx) await page.screenshot({ path: `${process.env.SMOKE_TMP || '/tmp'}/group-more-${T}-foot.png`, clip: { x: 0, y: Math.max(0, bx.y - 150), width: Math.min(vp.width, 420), height: 220 } }).catch(() => {}); }
+		for (const [g, head] of [[G[1], '.projhead[data-project="gm-proj"]'], [G[2], `.secthead[data-section="${X}"]`], [G[0], '.pinhead']]) {
+			await page.evaluate((f) => document.querySelector(`${f} .gm-fold`).click(), g.foot); await sleep(500);
+			const st = await page.evaluate((hd) => document.querySelector(hd)?.getAttribute('aria-expanded'), head), n = (await state(g)).n, foc = await page.evaluate((hd) => document.activeElement === document.querySelector(hd), head);
+			check(`${T}: ${g.name}: the collapse button shuts it and puts the focus on its header`, st === 'false' && n === 0 && foc, JSON.stringify({ st, n, foc }));
+			await page.evaluate((hd) => document.querySelector(hd).click(), head); await sleep(500);
+			const n2 = (await state(g)).n; check(`${T}: ${g.name}: its header opens it again (8)`, n2 === 8, String(n2));
 		}
 		const same = await page.evaluate((fs) => fs.map((f) => { const e = document.querySelector(f); return e && `${e.tagName}.${[...e.classList].filter((c) => c === 'grpmore').join('')}|${e.querySelector('.gm-more')?.className}`; }), G.map((g) => g.foot));
 		check(`${T}: the three footers are one kind of element`, same.every((x) => x && x === same[0]), JSON.stringify(same));
@@ -78,6 +91,29 @@ try {
 			const after = await state(G[0]);
 			check(`${T}: pinning a 13th chat from its menu shows it under Pinned, not behind Show more`, before.n === 8 && shownNew && after.n === 13 && after.less === 'Show less', JSON.stringify({ before, after, shownNew }));
 			await req('PATCH', `/api/sessions/${qid}`, { pinned: false });
+		}
+		if (!vp.phone) { // each group's own number before Show more (2026-12-18: "Each pinned project should be able to adjust how many of its chats are shown")
+			await page.goto(base + '/'); await page.evaluate(() => localStorage.removeItem('groupShow')); await page.reload(); await page.waitForSelector('#sessions .secthead', { timeout: 20000 }); await sleep(700); // the 13th-pin check above left Pinned shown further
+			const choose = async (head, label, n) => { await page.click(head, { button: 'right' }); await page.waitForSelector('#sheet .optc'); const item = await page.evaluate(() => [...document.querySelectorAll('#sheet .optc b')].map((b) => b.textContent).find((t) => /^Chats shown: /.test(t)) || null); if (!item) return null; await page.click(`#sheet .optc:has(b:text-is("${item}"))`); await page.waitForSelector(`#sheet .optc:has(b:text-is("${n}"))`); const now = await page.evaluate(() => [...document.querySelectorAll('#sheet .optc')].find((o) => o.querySelector('.od')?.textContent === 'Now')?.querySelector('b')?.textContent); await page.click(`#sheet .optc:has(b:text-is("${n}"))`); await sleep(500); return { item, now }; };
+			let r = await choose('.projhead[data-project="gm-proj"]', 'project', '3 chats'), s = await state(G[1]);
+			check(`${T}: the project's menu has "Chats shown: 8" (8 marked Now); picking 3 shows 3 and "Show 5 more"`, r?.item === 'Chats shown: 8' && r?.now === '8 chats' && s.n === 3 && s.more === 'Show 5 more' && s.less === null, JSON.stringify({ r, s }));
+			s = await state(G[0]); check(`${T}: the other groups keep 8`, s.n === 8, JSON.stringify(s));
+			await press(G[1], 'gm-more'); s = await until(async () => { const v = await state(G[1]); return v.n === 8 ? v : null; }) || await state(G[1]);
+			check(`${T}: its Show more adds 5 (3 -> 8), with "Show 4 more" and Show less`, s.n === 8 && s.more === 'Show 4 more' && s.less === 'Show less', JSON.stringify(s));
+			await press(G[1], 'gm-more'); s = await until(async () => { const v = await state(G[1]); return v.n === 12 ? v : null; }) || await state(G[1]);
+			check(`${T}: again: all 12, then only Show less`, s.n === 12 && s.more === null && s.less === 'Show less', JSON.stringify(s));
+			await press(G[1], 'gm-less'); s = await until(async () => { const v = await state(G[1]); return v.n === 3 ? v : null; }) || await state(G[1]);
+			check(`${T}: Show less goes back to its own 3`, s.n === 3 && s.more === 'Show 5 more', JSON.stringify(s));
+			r = await choose(`.secthead[data-section="${X}"]`, 'section', '5 chats'); s = await state(G[2]);
+			check(`${T}: a section has the same item; 5 shows 5`, r?.item === 'Chats shown: 8' && s.n === 5 && s.more === 'Show 5 more', JSON.stringify({ r, s }));
+			await page.reload(); await page.waitForSelector('#sessions .secthead', { timeout: 20000 }); await sleep(700);
+			const kept = [await state(G[1]), await state(G[2])];
+			check(`${T}: both numbers are kept across a reload (per device)`, kept[0].n === 3 && kept[1].n === 5, JSON.stringify(kept));
+			r = await choose('.projhead[data-project="gm-proj"]', 'project', 'All chats'); s = await state(G[1]);
+			check(`${T}: "All" shows every chat and no footer; the menu said "Chats shown: 3"`, r?.item === 'Chats shown: 3' && s.n === 12 && s.more === null && s.less === null, JSON.stringify({ r, s }));
+			r = await choose('.projhead[data-project="gm-proj"]', 'project', '8 chats'); s = await state(G[1]);
+			check(`${T}: back to 8 (the default): "Chats shown: all" before, 8 and Show more after`, r?.item === 'Chats shown: all' && r?.now === 'All chats' && s.n === 8 && s.more === 'Show 4 more', JSON.stringify({ r, s }));
+			await page.evaluate(() => localStorage.removeItem('groupMax'));
 		}
 		check(`${T}: no page errors`, !errs.length, errs.join(' | '));
 		await page.screenshot({ path: `${process.env.SMOKE_TMP || '/tmp'}/group-more-${T}.png` }).catch(() => {});

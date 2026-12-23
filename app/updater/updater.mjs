@@ -20,9 +20,9 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { swapHostClaude, restoreHostClaude } from '../lib/host-claude-swap.mjs';
-import { loadKeys, requireSigned, DEFAULT_KEYS_DIR } from '../lib/release-sign.mjs';
+import { loadTrust, withRevoked, revokedFrom, resolveChannel, requireSigned, DEFAULT_KEYS_DIR } from '../lib/release-sign.mjs';
 import { checkCompose } from '../lib/compose-check.mjs';
-import { validVersion, cmpVersion, tagMoves, envGet, envSet, composeFiles, hostModeOf, windowsOf, runnerChanged, RUNNER_FILES, parseSha, indexUrl, bundleUrl, CHANNELS } from '../lib/updates-core.mjs';
+import { validVersion, cmpVersion, tagMoves, envGet, envSet, composeFiles, hostModeOf, windowsOf, runnerChanged, RUNNER_FILES, parseSha, indexUrl, stableUrl, revokedUrl, bundleUrl, CHANNELS } from '../lib/updates-core.mjs';
 
 const E = process.env;
 const MOUNT = E.BUILD_INSTALL_MOUNT || '/install';
@@ -78,6 +78,8 @@ const sha256 = async (f) => { try { return crypto.createHash('sha256').update(aw
 let job = null; // { op, version, state: 'running'|'done'|'failed', step, error, startedAt }
 let last = null; // the last apply's result (also in .updates/last-result.json, which the new app reads after the restart)
 const lastFile = path.join(WORK, 'last-result.json');
+const revokedFile = path.join(WORK, 'revoked-keys.json'); // release key ids a signed revoked.json named: never trusted again
+const stableSeenFile = path.join(WORK, 'stable-seen.json'); // the newest stable.json "issued" taken: an older statement is a replay
 const setStep = (step) => { if (job) job.step = step; log(step); };
 
 async function settings() {
@@ -103,18 +105,31 @@ async function prepare(version, channel) {
 	const cur = tagMoves(s.tag) ? s.tag : E.BUILD_VERSION;
 	if (validVersion(cur) && cmpVersion(version, cur) !== 1) throw new Error(`${version} is not newer than ${cur}`); // never a downgrade
 	if (CHANNELS.includes(channel)) s.channel = channel; // the channel the app shows, so the two cannot disagree after a hand edit of .env
-	const keys = await loadKeys(KEYS_DIR);
+	// the keys and their roles (release-keys/keys.json), less every key a signed revoked.json ever named (remembered here, so taking the
+	// list down later does not trust a revoked key again)
+	const trust = withRevoked(await loadTrust(KEYS_DIR), await readJson(revokedFile));
 	setStep('reading the release list');
-	const iu = indexUrl(s.channel, s);
-	const index = JSON.parse(requireSigned(keys, await fetchBuf(iu, 30_000), await fetchOpt(`${iu}.sig`), 'the release list', '').toString('utf8'));
-	if (!(index.releases || []).some((r) => r.version === version)) throw new Error(`${version} is not in the ${s.channel} release list`);
+	const iu = indexUrl(s.channel, s), su = stableUrl(s), ru = revokedUrl(s), st = s.channel === 'stable';
+	// on stable the list is only needed without a stable statement (resolveChannel says so when it is missing)
+	const [index, indexSig, stable, stableSig, revoked, revokedSig] = await Promise.all([st ? fetchOpt(iu) : fetchBuf(iu, 30_000), fetchOpt(`${iu}.sig`), st ? fetchOpt(su) : null, st ? fetchOpt(`${su}.sig`) : null, fetchOpt(ru), fetchOpt(`${ru}.sig`)]);
+	const seen = revokedFrom(trust, revoked, revokedSig).filter((i) => !trust.revoked.has(i));
+	if (seen.length) await writeJson(revokedFile, [...trust.revoked, ...seen]);
+	const seenIssued = (await readJson(stableSeenFile))?.issued || null;
+	const res = resolveChannel({ trust, channel: s.channel, index, indexSig, stable, stableSig, revoked, revokedSig, minIssued: seenIssued });
+	if (res.issued && (!seenIssued || Date.parse(res.issued) > Date.parse(seenIssued))) await writeJson(stableSeenFile, { issued: res.issued, version: res.version });
+	// stable: exactly the version a stable key vouched for; edge: one the signed list names
+	if (st ? res.version !== version : !(res.index.releases || []).some((r) => r.version === version)) throw new Error(`${version} is not ${st ? 'the stable release' : `in the ${s.channel} release list`}`);
 	const u = bundleUrl(version, s);
 	const dir = path.join(WORK, 'stage', version);
 	await fs.rm(dir, { recursive: true, force: true }); await fs.mkdir(dir, { recursive: true });
 	setStep(`downloading ${u.name}`);
-	const tar = await fetchBuf(u.tar), shaBuf = await fetchBuf(u.sha, 30_000);
-	requireSigned(keys, shaBuf, await fetchOpt(`${u.sha}.sig`), 'the release checksum', index.keyId || '');   // the checksum is trusted only with a valid signature: it is what ties the bundle to the key
-	const want = parseSha(shaBuf.toString('utf8'));
+	const tar = await fetchBuf(u.tar);
+	let want = res.sha256;   // a stable statement names the bundle's hash itself
+	if (!want) {
+		const shaBuf = await fetchBuf(u.sha, 30_000);
+		requireSigned(res.checksumKeys, shaBuf, await fetchOpt(`${u.sha}.sig`), 'the release checksum', res.index.keyId || '');   // the checksum is trusted only with a valid signature: it is what ties the bundle to the key
+		want = parseSha(shaBuf.toString('utf8'));
+	}
 	if (!want) throw new Error('no checksum published for this release');
 	if (crypto.createHash('sha256').update(tar).digest('hex') !== want) throw new Error('the download does not match its checksum');
 	const tf = path.join(WORK, 'stage', `${version}.tar.gz`); await fs.writeFile(tf, tar);

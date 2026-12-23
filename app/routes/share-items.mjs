@@ -13,6 +13,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { json, body, HttpError } from '../lib/http.mjs';
+import { whoTag } from '../lib/gate.mjs';
 import * as FV from '../lib/files.mjs';
 import { ITEM_TOKEN } from '../lib/share-items.mjs';
 
@@ -67,7 +68,7 @@ export function shareItemRoutes({ items, chat, HOME, DATA, FILE_ROOTS, FILE_RULE
 		['POST', '/api/share-items', async ({ req, res, who }) => {
 			const b = await body(req);
 			if (typeof b.draft !== 'string') throw new HttpError(400, 'draft: the id the check answered');
-			const r = await items().create(b.draft, { title: b.title, days: Number(b.days) || 0, confirm: b.confirm === true, redact: b.redact === true, who: who?.ip || '' }).catch(fail);
+			const r = await items().create(b.draft, { title: b.title, days: Number(b.days) || 0, confirm: b.confirm === true, redact: b.redact === true, who: whoTag(who) }).catch(fail);
 			chat.pingFeed?.();
 			return json(res, 200, { ...link(items().list().find((x) => x.token === r.token)), enabled: isOn() });
 		}, { ctl: 'never' }],
@@ -77,7 +78,7 @@ export function shareItemRoutes({ items, chat, HOME, DATA, FILE_ROOTS, FILE_RULE
 			return json(res, 200, { enabled: isOn(), base: base(), links: items().list({ session }).map(link) });
 		}, { ctl: 'never' }],
 		['DELETE', '/api/share-items/:token', async ({ res, params, who }) => {
-			if (!(await items().revoke(params.token, 'revoked', who?.ip || ''))) throw new HttpError(404, 'no such link');
+			if (!(await items().revoke(params.token, 'revoked', whoTag(who)))) throw new HttpError(404, 'no such link');
 			chat.pingFeed?.();
 			return json(res, 200, { ok: true });
 		}, { where: { token: ITEM_TOKEN } }],

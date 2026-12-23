@@ -12,8 +12,12 @@
 //    compose.override.yaml mounts over the images' release keys;
 // 3. serves the index and bundles locally and lists CANDIDATE on edge: FROM's updater must check, prepare and apply it (page version,
 //    BUILD_TAG, the bundle files laid over, COMPOSE_FILE kept) and recreate itself on CANDIDATE;
-// 4. removes every container, volume, network, CANDIDATE image and folder it made (FROM's images are left: they are the published ones).
-import { spawnSync, execFileSync } from 'node:child_process';
+// 4. (keys by role, #36) the keys mounted over the images' carry keys.json as release-keys/ does: the throwaway key may sign edge only, a second
+//    throwaway key stable only. FROM ignores keys.json (it trusts every .pem), so it still takes the candidate; the candidate's own updater
+//    must then take a stable version only from a stable.json the STABLE key signed (asked through its /prepare: a refusal names the key,
+//    a pass gets as far as the download, which does not exist);
+// 5. removes every container, volume, network, CANDIDATE image and folder it made (FROM's images are left: they are the published ones).
+import { spawnSync, execFileSync, execFile } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, cpSync, existsSync, appendFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -36,7 +40,10 @@ const BUNDLE_FILES = ['compose.yaml', 'compose.host.yaml', 'compose.history.yaml
 const CAND = '2026.12.31-900'; // newer than any release, and never one release.sh would make (it counts up from 1 per day)
 const P = 'updfrom', GW = '172.29.87.1'; // a subnet of its own (compose.yaml's 172.29.88.0/24 and e2e-updater's .89 may be in use)
 const KEY = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-const sign = (data) => crypto.sign('sha256', Buffer.from(data), KEY.privateKey);
+const sign = (data, k = KEY) => crypto.sign('sha256', Buffer.from(data), k.privateKey);
+const SKEY = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }); // the stable-only key
+const keyId = (k) => crypto.createHash('sha256').update(k.publicKey.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
+const CAND2 = '2026.12.31-901'; // a stable version that is named, never built
 const W = mkdtempSync('/tmp/e2e-update-from-');
 const log = (...a) => console.log('[e2e-update-from]', ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,12 +101,14 @@ async function main() {
 	const shaText = `${crypto.createHash('sha256').update(readFileSync(path.join(REL, `build-${CAND}.tar.gz`))).digest('hex')}  build-${CAND}.tar.gz\n`;
 	writeFileSync(path.join(REL, `build-${CAND}.tar.gz.sha256`), shaText); writeFileSync(path.join(REL, `build-${CAND}.tar.gz.sha256.sig`), sign(shaText));
 	// ---- the release site ----
-	let listed = [FROM], edge = FROM;
+	let listed = [FROM], edge = FROM, stableDoc = null, stableBy = SKEY;
 	const index = () => ({ keyId: 'e2e', channels: { edge, stable: FROM }, releases: listed.slice().reverse().map((v) => ({ version: v, date: '2026-12-31', changes: [`Change in ${v}`] })) });
 	server = http.createServer((req, res) => {
 		const u = req.url.split('?')[0], t = JSON.stringify(index());
 		if (/^\/(main|releases\/latest\/download)\/releases\.json$/.test(u)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(t); }
 		if (/^\/(main|releases\/latest\/download)\/releases\.json\.sig$/.test(u)) { res.writeHead(200); return res.end(sign(t)); }
+		if (stableDoc && u === '/main/stable.json') { res.writeHead(200); return res.end(stableDoc); }
+		if (stableDoc && u === '/main/stable.json.sig') { res.writeHead(200); return res.end(sign(stableDoc, stableBy)); }
 		const m = /^\/releases\/download\/v([\d.-]+)\/(.+)$/.exec(u);
 		if (m && existsSync(path.join(REL, m[2]))) { res.writeHead(200); return res.end(readFileSync(path.join(REL, m[2]))); }
 		res.writeHead(404); res.end('no');
@@ -112,6 +121,8 @@ async function main() {
 	writeFileSync(path.join(W, 'from.tar.gz'), tgz0); must('tar', ['-xzf', path.join(W, 'from.tar.gz'), '-C', IN, '--strip-components=1']);
 	writeFileSync(path.join(IN, 'compose.override.yaml'), `networks:\n  default:\n    ipam: !override\n      config:\n        - subnet: 172.29.87.0/24\n          gateway: ${GW}\nservices:\n  build:\n    volumes:\n      - ./testkeys:/opt/build/release-keys:ro\n  updater:\n    volumes:\n      - ./testkeys:/opt/build/release-keys:ro\n`);
 	mkdirSync(path.join(IN, 'testkeys')); writeFileSync(path.join(IN, 'testkeys/test.pem'), KEY.publicKey.export({ type: 'spki', format: 'pem' }));
+	writeFileSync(path.join(IN, 'testkeys/stable.pem'), SKEY.publicKey.export({ type: 'spki', format: 'pem' }));
+	writeFileSync(path.join(IN, 'testkeys/keys.json'), JSON.stringify({ keys: [{ file: 'test.pem', id: keyId(KEY), roles: ['edge'] }, { file: 'stable.pem', id: keyId(SKEY), roles: ['stable'] }], revoked: [] }));
 	const env0 = { PATH: process.env.PATH, HOME: process.env.HOME, COMPOSE_PROJECT_NAME: P, BUILD_RELEASE_BASE: `${SITE}/releases`, BUILD_RELEASE_RAW: `${SITE}/main`, ...(process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {}) };
 	log(`installing ${FROM} on port ${port}`);
 	must('env', ['-i', ...Object.entries(env0).map(([k, v]) => `${k}=${v}`), path.join(IN, 'install.sh'), '--yes', '--local-images', '--port', String(port), '--owner', OWNER, '--tag', FROM, '--channel', 'edge', '--name', 'e2e'], { cwd: IN, timeout: 600_000 });
@@ -143,6 +154,23 @@ async function main() {
 	ok(ub === CAND, `the updater recreated itself on ${CAND} (is ${ub || 'gone'})`);
 	const h = await until('the new app to record the update', async () => { const v = await get('/api/updates'); return v?.history?.[0]?.type === 'updated' ? v : null; }, 120_000);
 	ok(h?.history?.[0]?.from === FROM && h.history[0].to === CAND, `history says updated ${FROM} -> ${CAND}`);
+	// ---- the candidate's updater under keys.json: stable only from the stable key ----
+	if (sh('docker', ['exec', `${P}-updater-1`, 'printenv', 'BUILD_VERSION']).stdout.trim() !== CAND) { // (its own recreate is checked above; this part needs the new one)
+		log('starting the candidate\'s updater by hand for the key checks');
+		sh('docker', ['compose', '-p', P, 'up', '-d', '--no-deps', 'updater'], { cwd: IN, env: { ...process.env, COMPOSE_PROJECT_NAME: P } });
+		await until('the candidate updater', async () => sh('docker', ['exec', `${P}-updater-1`, 'printenv', 'BUILD_VERSION']).stdout.trim() === CAND, 60_000);
+		await sleep(3000);
+	}
+	const prep = (v, ch) => { // the updater's own /prepare, from inside its container (its token is in its env): the finished job
+		const code = `const h={authorization:'Bearer '+process.env.UPDATER_TOKEN,'content-type':'application/json'},B='http://127.0.0.1:3010';(async()=>{const r=await fetch(B+'/prepare',{method:'POST',headers:h,body:JSON.stringify({version:'${v}',channel:'${ch}'})});if(r.status!==202){console.log(JSON.stringify({http:r.status,error:await r.text()}));return}for(let i=0;i<120;i++){const j=(await(await fetch(B+'/status',{headers:h})).json()).job;if(j&&j.version==='${v}'&&j.state!=='running'){console.log(JSON.stringify(j));return}await new Promise(x=>setTimeout(x,1000))}console.log('{"error":"timeout"}')})()`;
+		// async: a spawnSync here would block this process, and with it the release site the updater is reading
+		return new Promise((resolve) => execFile('docker', ['exec', `${P}-updater-1`, 'node', '-e', code], { timeout: 180_000 }, (e, out) => { try { resolve(JSON.parse(String(out).trim().split('\n').pop() || '{}')); } catch { resolve({ error: String(e?.message || out).slice(0, 200) }); } }));
+	};
+	stableDoc = JSON.stringify({ channel: 'stable', version: CAND2, bundle: `build-${CAND2}.tar.gz`, sha256: 'b'.repeat(64), issued: new Date().toISOString(), expires: new Date(Date.now() + 864e5).toISOString() }, null, 2);
+	stableBy = KEY; let j = await prep(CAND2, 'stable');
+	ok(/not signed by a stable release key/.test(j.error || ''), `the edge key's stable.json is refused (${(j.error || JSON.stringify(j)).slice(0, 120)})`);
+	stableBy = SKEY; j = await prep(CAND2, 'stable');
+	ok(j.state === 'failed' && !/release key|keys\.json|expired|not the stable release/.test(j.error || '') && /404|download|answered/.test(j.error || ''), `the stable key's stable.json is taken (it fails only at the download: ${(j.error || JSON.stringify(j)).slice(0, 120)})`);
 }
 let failed = false;
 try { await main(); } catch (e) { failed = true; console.error(e.stack || e.message); }

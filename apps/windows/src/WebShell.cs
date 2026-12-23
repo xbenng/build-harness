@@ -9,6 +9,8 @@ namespace BuildApp;
 /// script that tells the page it is in the Windows app, the navigation rules, window.open → a tabless pop-up, the microphone for build's
 /// own page only, and the bridge.
 /// - build's own pages stay in the app; other sites, mailto:, vscode: go to their app; the sign-in gate shows the app's sign-in screen.
+///   What may leave the app is LinkPolicy.OpensOutside (a short list of schemes; a frame inside the page only a web link that was
+///   clicked). window.open opens a pop-up in the app only for build's own page.
 /// - The app's own screens (first run, sign-in, settings) are small local pages at https://app.build.example/ served from the exe.
 /// - Browser accelerator keys are off, so every Ctrl key reaches build (Chrome and Edge keep Ctrl+N, Ctrl+Shift+N, Ctrl+1–9 for
 ///   themselves); the app's own keys are handled by WebWindow.ProcessCmdKey.
@@ -25,7 +27,7 @@ static class WebShell
 		Directory.CreateDirectory(Paths.WebData);
 		var e = await CoreWebView2Environment.CreateAsync(null, Paths.WebData, new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = false });
 		Env = e;
-		e.BrowserProcessExited += (_, a) => { if (a.BrowserProcessExitKind == CoreWebView2BrowserProcessExitKind.Failed) Ui.Post(() => AppMain.Current?.WebEngineDied()); };
+		e.BrowserProcessExited += (_, a) => { Log.Write($"web engine exited: {a.BrowserProcessExitKind}"); if (a.BrowserProcessExitKind == CoreWebView2BrowserProcessExitKind.Failed) Ui.Post(() => AppMain.Current?.WebEngineDied()); };
 		return e;
 	}
 
@@ -71,8 +73,19 @@ static class WebShell
 		// which address each navigation was for: a failure is that navigation's, not whatever the view shows now (a screen being replaced
 		// by the next navigation reports "aborted" while the new one is already under way)
 		var navs = new Dictionary<ulong, Uri?>();
-		c.NavigationStarting += (_, e) => { Navigating(owner, e); if (!e.Cancel) { Uri.TryCreate(e.Uri, UriKind.Absolute, out var nu); navs[e.NavigationId] = nu; if (navs.Count > 64) navs.Clear(); } };
+		c.NavigationStarting += (_, e) => { Navigating(owner, c, e); if (!e.Cancel) { Uri.TryCreate(e.Uri, UriKind.Absolute, out var nu); navs[e.NavigationId] = nu; if (navs.Count > 64) navs.Clear(); } };
 		c.NewWindowRequested += (_, e) => NewWindow(owner, e);
+		// a frame inside the page sending itself to another app's scheme (NavigationStarting is the top frame's only): WebView2 would ask
+		// on its own; refuse it here instead (an iframe is never build's own page, and http(s) never comes this way)
+		try
+		{
+			c.LaunchingExternalUriScheme += (_, e) =>
+			{
+				e.Cancel = true;
+				Log.Write($"refused to open {(e.Uri.Length > 200 ? e.Uri[..200] : e.Uri)}: a frame's own navigation (from {e.InitiatingOrigin}, clicked {e.IsUserInitiated})");
+			};
+		}
+		catch (Exception x) { Log.Write($"external scheme launches not watched (WebView2 runtime too old): {x.Message}"); }
 		c.PermissionRequested += (_, e) => Permission(e);
 		c.WebMessageReceived += (_, e) => Message(owner, e);
 		c.ProcessFailed += (_, e) =>
@@ -110,14 +123,15 @@ static class WebShell
 		_ => $"The page did not load ({s}).",
 	};
 
-	static void Navigating(WebWindow owner, CoreWebView2NavigationStartingEventArgs e)
+	/// The top frame's navigations (NavigationStarting is not raised for frames inside the page). Leaving the app is asked as the page
+	/// the view shows now: build's own page, or something else (a pop-up a frame inside the page opened).
+	static void Navigating(WebWindow owner, CoreWebView2 c, CoreWebView2NavigationStartingEventArgs e)
 	{
 		if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) return;
 		var scheme = u.Scheme.ToLowerInvariant();
 		if (scheme is "about" or "data" or "blob" or "javascript") return;
 		if (OursUi(u)) return;
-		if (scheme is "buildapp") { e.Cancel = true; AppMain.Current?.Main.Open(e.Uri); return; }
-		if (LinkPolicy.IsSignInGate(u, Host, mainFrame: true, tapped: e.IsUserInitiated))
+		if (scheme is not "buildapp" && LinkPolicy.IsSignInGate(u, Host, mainFrame: true, tapped: e.IsUserInitiated))
 		{
 			e.Cancel = true;
 			owner.NeedsSignIn();
@@ -125,16 +139,39 @@ static class WebShell
 		}
 		if (Ours(u)) return;
 		e.Cancel = true;
-		Shell.Open(e.Uri);
+		Uri.TryCreate(c.Source, UriKind.Absolute, out var shown);
+		Outside(u, e.Uri, shown, mainFrame: true, e.IsUserInitiated);
+	}
+
+	/// Hand a link to its app (buildapp: to this one) if LinkPolicy allows it; otherwise log it and do nothing.
+	static void Outside(Uri u, string raw, Uri? frame, bool mainFrame, bool gesture)
+	{
+		// the check reads the parsed address; the raw one is what is opened, so its scheme must be the same
+		if (!raw.StartsWith(u.Scheme + ":", StringComparison.OrdinalIgnoreCase) || !LinkPolicy.OpensOutside(u, frame, mainFrame, gesture, Prefs.ServerUri, new Uri(UiOrigin)))
+		{
+			Log.Write($"refused to open {u.Scheme}: from {(mainFrame ? "a top frame" : "a frame")} {(frame == null ? "(unknown)" : frame.GetLeftPart(UriPartial.Authority))}, clicked {gesture} ({(raw.Length > 200 ? raw[..200] : raw)})");
+			return;
+		}
+		if (u.Scheme.Equals("buildapp", StringComparison.OrdinalIgnoreCase)) AppMain.Current?.Main.Open(raw); else Shell.Open(raw);
 	}
 
 	static async void NewWindow(WebWindow owner, CoreWebView2NewWindowRequestedEventArgs e)
 	{
 		Uri.TryCreate(e.Uri, UriKind.Absolute, out var u);
-		if (u != null && u.Scheme != "about" && !Ours(u))
+		// who asked: a pop-up in the app only for build's own page (its top frame); anything else gets at most a web link it was clicked
+		// on, in the browser (OriginalSourceFrameInfo needs a 2024 or newer WebView2 runtime: without it, nothing counts as build's page)
+		Uri? src = null; var srcMain = false;
+		try
+		{
+			if (e.OriginalSourceFrameInfo is { } fi) { Uri.TryCreate(fi.Source, UriKind.Absolute, out src); srcMain = fi.FrameKind == CoreWebView2FrameKind.MainFrame; }
+		}
+		catch (Exception x) { Log.Write($"new window: no source frame ({x.Message})"); }
+		var fromPage = LinkPolicy.IsApp(src, srcMain, Prefs.ServerUri);
+		if (!fromPage || (u != null && u.Scheme != "about" && !Ours(u)))
 		{
 			e.Handled = true;
-			if (u.Scheme == "buildapp") AppMain.Current?.Main.Open(e.Uri); else Shell.Open(e.Uri);
+			if (u != null && u.Scheme != "about") Outside(u, e.Uri, src, srcMain, e.IsUserInitiated);
+			else Log.Write($"refused a new window ({(u == null ? "no address" : u.Scheme)}) from a frame that is not build's page");
 			return;
 		}
 		var d = e.GetDeferral();

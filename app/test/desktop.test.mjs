@@ -189,7 +189,7 @@ test('attach: an existing display is served by x0vncserver while watched', { ski
 });
 
 test('chat tools: start (reused), act with a screenshot, list, stop', { skip: !X && 'no Xvnc' }, async () => {
-	assert.equal(DESK_TOOLS.length, 7); // 5 desktop_* + remote_connect, remote_hosts (lib/remotetools.mjs)
+	assert.equal(DESK_TOOLS.length, 8); // 5 desktop_* + remote_connect, remote_hosts, remote_login_to_vault (lib/remotetools.mjs)
 	const d = desks({ base: BASE + 6, count: 4 }); await d.init();
 	let pushed = 0;
 	const live = { view: { id: '11111111-2222-3333-4444-555555555555', pushStatus: () => pushed++ }, mgr: { desktops: d } };

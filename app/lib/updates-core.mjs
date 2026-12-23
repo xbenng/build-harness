@@ -28,6 +28,16 @@ export function indexUrl(channel, { raw }) {
 	if (!trim(raw)) throw new Error('no release address configured');
 	return `${trim(raw)}/releases.json`;
 }
+// stable.json (a stable key's statement: version + the bundle's sha256) and revoked.json (key ids a stable key revoked) sit next to it on main
+export const stableUrl = (cfg) => indexUrl('stable', cfg).replace(/releases\.json$/, 'stable.json');
+export const revokedUrl = (cfg) => indexUrl('edge', cfg).replace(/releases\.json$/, 'revoked.json');
+// the index as pickUpdate should see it for channel: its channels[channel] is the version resolveChannel (lib/release-sign.mjs) trusted, and that
+// version is listed even when the edge-signed list left it out (its notes are then empty)
+export function channelView(r, channel) {
+	const releases = Array.isArray(r.index?.releases) ? r.index.releases : [];
+	const listed = !r.version || releases.some((x) => x.version === r.version);
+	return { ...r.index, channels: { ...(r.index?.channels || {}), [channel]: r.version }, releases: listed ? releases : [{ version: r.version, date: null, changes: [] }, ...releases] };
+}
 export function bundleUrl(version, { base }) {
 	if (!validVersion(version)) throw new Error(`odd version ${version}`);
 	if (!trim(base)) throw new Error('no release address configured');

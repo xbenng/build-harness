@@ -17,7 +17,7 @@
 import { json, body, HttpError } from '../lib/http.mjs';
 import { USER_NAME } from '../lib/site.mjs';
 import { VAULT_LOCAL_APPROVE } from '../lib/config.mjs';
-import { vaultCall, vaultChallenge, validName, VaultError, fromThisMachine, KINDS, faceOptions, assertionShape } from '../lib/vault.mjs';
+import { vaultCall, vaultChallenge, validName, VaultError, madeOnThisMachine, KINDS, faceOptions, assertionShape } from '../lib/vault.mjs';
 import { secretBody } from '../lib/secrets.mjs';
 
 const POLICIES = ['ask-each-use', 'ask-once-per-chat', 'allow', 'deny-agents'];
@@ -42,7 +42,7 @@ const wrap = async (fn) => {
 // Is this caller allowed to manage the vault at all? Never the control socket, never a request made on this machine.
 function guard({ req, who }) {
 	if (who?.ctl) throw new HttpError(403, 'not available on the control socket');
-	if ((who?.local || fromThisMachine(req)) && !VAULT_LOCAL_APPROVE) throw new HttpError(403, 'The Vault page works only from the build page, not from a request made on this machine.');
+	if (madeOnThisMachine(req, who) && !VAULT_LOCAL_APPROVE) throw new HttpError(403, 'The Vault page works only from the build page, not from a request made on this machine.');
 }
 // The one door every route that changes the vault (or reads Bitwarden) goes through.
 // Stage 2 (docs/features/vault.md): once the vault's `stage2.admin` is on it wants a passkey assertion (Face ID) signed over a challenge

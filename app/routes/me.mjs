@@ -5,6 +5,6 @@ import { siteInfo } from '../lib/site.mjs';
 
 export function meRoutes({ auth }) {
 	return [
-		['GET', '/api/me', ({ res, who }) => json(res, 200, { ip: who.ip, hasPasskeys: auth.locked, sleepAfterMin: Math.round(Number(process.env.SLEEP_AFTER_MS || 30 * 60_000) / 60000), site: siteInfo() })],
+		['GET', '/api/me', ({ res, who }) => json(res, 200, { ip: who.ip, user: who.user || null, hasPasskeys: auth.locked, sleepAfterMin: Math.round(Number(process.env.SLEEP_AFTER_MS || 30 * 60_000) / 60000), site: siteInfo() })],
 	];
 }
