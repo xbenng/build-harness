@@ -46,3 +46,18 @@ test('agent: --version read off the line, update runs `claude update` once at a 
 	assert.deepEqual(await claudeUpdate(Promise.resolve(null)).version(), { path: null, version: null });
 	await fsp.rm(dir, { recursive: true, force: true });
 });
+
+test('agent: installed by Homebrew, the brew upgrade that `claude update` names is run with the brew beside it (issue #91)', { skip: process.platform === 'win32' }, async () => {
+	const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cc-')), bin = path.join(dir, 'claude'), state = path.join(dir, 'v'), log = path.join(dir, 'brew.log');
+	await fsp.writeFile(state, '2.1.352');
+	await fsp.writeFile(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "$(cat ${state}) (Claude Code)"; exit 0; fi\nif [ "$1" = "update" ]; then printf 'Claude is managed by Homebrew.\\nTo update, run:\\n  brew upgrade claude-code@latest\\n'; exit 0; fi\nexit 2\n`, { mode: 0o755 });
+	const cu = claudeUpdate(Promise.resolve(bin));
+	if (!(await fsp.access('/opt/homebrew/bin/brew').then(() => true, () => false)) && !(await fsp.access('/usr/local/bin/brew').then(() => true, () => false)) && !(await fsp.access('/home/linuxbrew/.linuxbrew/bin/brew').then(() => true, () => false))) {
+		const n = await cu.update(); assert.equal(n.ok, false); assert.match(n.out, /brew was not found to run brew upgrade claude-code@latest/);
+	}
+	await fsp.writeFile(path.join(dir, 'brew'), `#!/bin/sh\necho "$* PATH=$PATH" >> ${log}\necho 2.1.355 > ${state}\necho "Upgrading claude-code@latest"\n`, { mode: 0o755 });
+	const u = await cu.update();
+	assert.equal(u.ok, true); assert.equal(u.version, '2.1.355'); assert.match(u.out, /^brew upgrade claude-code@latest\nUpgrading/);
+	const l = await fsp.readFile(log, 'utf8'); assert.match(l, /^upgrade claude-code@latest PATH=/); assert.ok(l.includes(`PATH=${dir}:`), 'its own folder first on PATH');
+	await fsp.rm(dir, { recursive: true, force: true });
+});
