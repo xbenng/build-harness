@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { MIME, HttpError, CSP, CSP_VOICE, SECURE, json, body, file, sse, setPageVersion, setBeatExtra, Routes, pageHtml, versionedPath } from './lib/http.mjs'; import { serve3d } from './lib/vendor3d.mjs'; // the viewer's 3D preview libraries under /vendor/3d/
+import { MIME, HttpError, CSP, CSP_VOICE, SECURE, json, body, file, sendKept, sse, setPageVersion, setBeatExtra, Routes, pageHtml, versionedPath, keepVersion, keptFile } from './lib/http.mjs'; import { serve3d } from './lib/vendor3d.mjs'; // the viewer's 3D preview libraries under /vendor/3d/
 import { jobsRoutes } from './routes/jobs.mjs';
 import { vscodeRoutes } from './routes/vscode.mjs';
 import { hostRoutes } from './routes/host.mjs';
@@ -169,13 +169,13 @@ const vizHist = new History({ dir: path.join(DATA, 'cache', 'vizhist'), list: ()
 	log: (m) => console.log(m) });
 // what deploy.sh installed (DEPLOY dir/.deployed.json: commit, branch, dirty), read once at boot (architecture review, 2026-11-25)
 const DEPLOYED = (() => { try { const d = JSON.parse(readFileSync(path.join(HERE, '.deployed.json'), 'utf8')); return { commit: d.commit || null, branch: d.branch || null, dirty: Boolean(d.dirty) }; } catch { return {}; } })(); setDeployedCommit(DEPLOYED.commit); // the Settings version of a native install
-let versionCache = { key: '', version: 'dev' };
-function pageVersion() {
+let versionCache = { key: '', version: 'dev', asked: 0 }; // asked: when a /v/ miss last made pageVersion() look again (at most once a second)
+function pageVersion() { versionCache.asked = Date.now();
 	// the page's own ES modules (public/js/*.js) count too, so open pages reload when one changes; voice/, viz/ and the other pages do not
 	const mods = (() => { try { return readdirSync(path.join(PUBLIC, 'js')).filter((f) => f.endsWith('.js')).sort().map((f) => path.join('js', f)); } catch { return []; } })();
 	const files = ['index.html', 'app.js', 'tokens.css', 'app.css', 'sw.js', ...mods].map((f) => path.join(PUBLIC, f)).filter(existsSync);
 	const key = files.map((f) => statSync(f).mtimeMs).join(':');
-	if (key !== versionCache.key) { const h = createHash('sha1'); for (const f of files) h.update(readFileSync(f)); versionCache = { key, version: h.digest('hex').slice(0, 12) }; }
+	if (key !== versionCache.key) { const h = createHash('sha1'), kept = new Map(); for (const f of files) { const b = readFileSync(f), rel = path.relative(PUBLIC, f).split(path.sep).join('/'); h.update(b); if (versionedPath(['v', 'x', ...rel.split('/')])) kept.set(rel, b); } versionCache = { key, version: h.digest('hex').slice(0, 12), asked: versionCache.asked }; keepVersion(versionCache.version, kept); } // the bytes it hashed, kept per version (lib/page-html.mjs): /v/<version>/… is answered from them
 	return versionCache.version;
 }
 setPageVersion(pageVersion); // lib/http.mjs's event streams announce it in their beat
@@ -563,11 +563,11 @@ async function route(req, res, who, url = new URL(req.url, 'http://x')) {
 	// the chat used to live at /chat/ next to a terminal prototype; old bookmarks land on the app
 	if (seg[0] === 'chat' || seg[0] === 'term') { res.writeHead(302, { location: '/' }); return res.end(); }
 	if (!seg.length) { const pg = pageHtml(await fs.readFile(path.join(PUBLIC, 'index.html'), 'utf8'), pageVersion(), CSP); res.writeHead(200, { 'content-type': MIME.html, 'cache-control': 'no-store', ...SECURE, 'content-security-policy': pg.csp }); return res.end(pg.html); }
-	let rel = (versionedPath(seg) || seg).join('/'); // /v/<version>/app.js and /v/<version>/js/*.js: lib/page-html.mjs
-	if (p.endsWith('/')) rel = path.join(rel, 'index.html');
+	const vp = !p.endsWith('/') && versionedPath(seg); if (vp) { const kept = keptFile(seg[1], vp.join('/')) || (Date.now() - versionCache.asked > 1000 && pageVersion() === seg[1] ? keptFile(seg[1], vp.join('/')) : null); if (kept) return sendKept(res, kept, vp.join('/')); res.writeHead(404, { 'content-type': 'text/plain', ...SECURE, 'cache-control': 'no-store' }); return res.end('not found'); } // /v/<version>/app.js and /v/<version>/js/*.js (lib/page-html.mjs): a kept version's bytes from memory, cached for good; a version or file not kept is a 404, never today's file, so no URL is cached with another version's bytes and an open page never runs a mix (its import fails; the page reloads on the beat)
+	let rel = seg.join('/'); if (p.endsWith('/')) rel = path.join(rel, 'index.html');
 	const abs = path.join(PUBLIC, rel);
 	if (!abs.startsWith(PUBLIC + path.sep)) throw new HttpError(404, 'not found');
-	if (existsSync(abs) && statSync(abs).isDirectory()) { res.writeHead(302, { location: p + '/' }); return res.end(); }
+	if ((await fs.stat(abs).catch(() => null))?.isDirectory()) { res.writeHead(302, { location: p + '/' }); return res.end(); }
 	// the voice page may be framed by build itself: conversation mode embeds it in the chat; the terminal and the agent
 	// visualizer too (#/term, #/viz and the chat background)
 	// the desktop page (noVNC) opens a WebSocket back to this host: named outright, since Safari's 'self' has not always covered wss:

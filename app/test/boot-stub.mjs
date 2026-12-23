@@ -23,6 +23,7 @@
 // (2026-12-16: the ⌃1-9 hints' window keyup listener text changed (held(): ⌃ or ⌃⇧, js/keyhints.js); re-recorded, text only.)
 // (2026-12-19: the usage bars' 10-minute setInterval went (js/settings.js now sets one timeout at a time, brought forward near a limit; lib/usage-live.mjs pushes), and the visibilitychange listener's text changed; re-recorded, removals and text only.)
 // (2026-12-20: one ResizeObserver on div.vp-watch at the end of app.js's fit() wiring (the keyboard counted twice on iOS 26), #7; the later observers are #8 and #9 now; re-recorded, additions only.)
+// (2026-12-23: the ↓ button's one click listener became js/gesture.js's touchstart/touchmove/touchcancel/touchend + click (a tap mid-coast on a phone); re-recorded, that spot only.)
 // lists the changes made to the order on purpose since then; they are applied to the golden before comparing. --record rewrites the
 // golden from this tree (a deliberate new order: re-record, or add the change to MOVES).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

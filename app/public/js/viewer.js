@@ -205,7 +205,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.fp && e.target.tagName === 'CODE') { e.preventDefault(); openViewer(e.target.dataset.fp, { keep: Boolean(e.target.closest('#viewer')), src: e.target }); } });
 
-const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), FPL = initFilesPull({ V, $app, wide, open: () => { V.fq = ''; openViewer(FILES); }, close: () => closeViewer() }), WFS = STANDALONE ? null : initWideFilesSwipe({ wide, pull: FPL, can: (el) => Boolean(S.current && el.closest('#chat') && !document.querySelector('.viewer:not([hidden])')) }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = lazyPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js, loaded with the first file opened: js/viewer-split.js lazyPictureSteps); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
+const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), FPL = initFilesPull({ V, $app, wide, open: () => { V.fq = ''; openViewer(FILES, { shell: true }); filesFor = S.current + '|' + sessionCwd(); V.head.replaceChildren(...filesHead().filter(Boolean)); if (!(V.body.classList.contains('vfiles') && V.fallFor === S.current && V.folder?.cwd === sessionCwd() && !V.body.querySelector('.ffilter')?.value && !V.scrolledFiles)) { V.body.className = 'view-body vfiles'; V.body.replaceChildren(h('div', { class: 'vmsg' }, 'Loading…')); } }, fill: () => paintFiles(), warm: () => viewerEl(), close: () => closeViewer() }), WFS = STANDALONE ? null : initWideFilesSwipe({ wide, pull: FPL, can: (el) => Boolean(S.current && el.closest('#chat') && !document.querySelector('.viewer:not([hidden])')) }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = lazyPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js, loaded with the first file opened: js/viewer-split.js lazyPictureSteps); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
 const LH = 20; // px per line in the source view
 const vSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 function viewerEl() {
@@ -298,7 +298,7 @@ const vscodeUrl = (d) => {
 	return `https://vscode.dev/tunnel/${SITE.vscodeTunnel}${encodeURI(folder)}`;
 };
 if (STANDALONE) document.documentElement.classList.add('standalone');
-async function openViewer(p, { keep = false, back = false, src = null } = {}) { if (!PS.loaded()) PS.ready(); // src: the element in the chat that opened it (the media overlay, OV). js/picture-steps.js starts loading on the first open; the part up to the first await stays synchronous (callers read V.el at once), and the paint waits for it
+async function openViewer(p, { keep = false, back = false, src = null, shell = false } = {}) { if (!PS.loaded()) PS.ready(); // src: the element in the chat that opened it (the media overlay, OV). js/picture-steps.js starts loading on the first open; the part up to the first await stays synchronous (callers read V.el at once), and the paint waits for it
 	if (!$('sheet').hidden) closeSheet();
 	viewerEl(); PS.opened(p, src); FP.save(); CV.leave(); // the place of what is shown kept (js/file-places.js); the editor saves at once before another file opens
 	if (!back) V.backRow = null; // only Back lights a remembered row
@@ -306,7 +306,7 @@ async function openViewer(p, { keep = false, back = false, src = null } = {}) { 
 	if (V.el.hidden) { V.from = document.activeElement; const a = OV.arm(p, src); if (a) await a; } else OV.keep(p); // on a desktop, media clicked in the chat opens in the overlay (js/media-overlay.js); text opened inside it moves it to the pane
 	V.cur = p; V.missing = null; V.data = null; V.liveNext = 0; V.liveN = 0; const gen = ++V.gen; V.unswipe?.(); // a swipe's slide-out from the last close does not carry over (js/swipe-away.js)
 	V.el.hidden = false; if (!OV.on) $app.classList.add('viewing');
-	if (p === FILES) return paintFiles();
+	if (p === FILES) return shell ? undefined : paintFiles(); // shell: initFilesPull fills it once the pull settles open
 	if (isPicUrl(p)) { if (!PS.loaded()) { await PS.ready(); if (gen !== V.gen) return; } return paintViewer({ data: picData(p) }); }
 	paintViewer({ loading: true });
 	let res, data;
@@ -627,7 +627,7 @@ function hiddenSection(cwd, refs = chatRefs()) {
 }
 // the pane's chat parts again (pins, hides or the chat changed): the sections at the top and the Hidden one at the bottom
 function chatSecRefresh() {
-	if (!filesShown() || !V.chatSec?.isConnected) return;
+	if (!filesShown() || !V.chatSec?.isConnected) return; if (V.el.classList.contains('vpulling')) return filesSoon(); // not while a finger pulls the pane (initFilesPull): after it
 	const refs = chatRefs(), a = document.activeElement, k = V.body.contains(a) && rowKey(V.body, a.closest('.vrow, .fmore')); // the selected row stays selected (it was redrawn away, so the arrow keys started over at the top)
 	V.chatSec.replaceWith(V.chatSec = chatSection(refs));
 	if (V.hidSec?.isConnected) V.hidSec.replaceWith(V.hidSec = hiddenSection(sessionCwd(), refs));

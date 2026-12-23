@@ -5,13 +5,15 @@
 // R (the open chat's render state) and stuck (the reader is at the end) are `let`s that app.js reassigns, and sheetOwner is the sheet
 // framework's (js/sheets.js, SH.owner), so they are read and written through `app` (accessors defined in app.js; named `app` because `st`
 // is the status parameter of several moved functions), never copied.
-import { h, $, api, fail, smooth } from '/js/core.js'; import { letter, kl, isMac } from '/js/keys.js'; import { snapRest } from '/js/track-rest.js';
+import { h, $, api, fail, smooth, trunc, announce } from '/js/core.js'; import { letter, kl, isMac } from '/js/keys.js'; import { snapRest } from '/js/track-rest.js';
 export function initCards(ctx) {
 const { st: app, S, $log, $input, fine, WA, md, describe, hlLangOf, hlPre, diffEl, dockOf, append, closeLive, closeGroup, scrollDown, closeSheet, jumpTo, cardDraft, cardDraftSet } = ctx;
+// screen readers: a card that asks him something, said as it appears in the open chat; never for a replay or a settled card (core.js announce)
+const asking = (text) => { if (!app.R.catching) announce(trunc(text, 220)); };
 const forms = new Map(); // '<chat>:<card>' -> the newest drawing of that open question card (its ._apply takes a draft)
 function permissionCard(ev) {
 	closeLive(); // the tool group stays open and spinning: that step has not run yet
-	const d = describe(ev.tool, ev.input);
+	const d = describe(ev.tool, ev.input); { const o = typeof d.obj === 'string' ? d.obj : d.obj?.code || ''; asking(`Claude is asking for approval: ${d.run}${o ? ` ${trunc(o, 100)}` : ''}`); }
 	const what = ev.tool === 'Bash' ? ev.input.command : ev.tool === 'Write' || ev.tool === 'Edit' ? ev.input.file_path : JSON.stringify(ev.input, null, 2);
 	const flang = hlLangOf(ev.input.file_path);
 	const change = ev.tool === 'Edit' ? diffEl(ev.input.old_string || '', ev.input.new_string || '', flang) : ev.tool === 'Write' ? diffEl('', ev.input.content || '', flang) : null;
@@ -57,7 +59,7 @@ function permAnalysis(ev) {
 // Plan mode ends with Claude presenting a plan. Approve starts the work (and returns the session
 // to the mode it had before planning); the other button sends it back with what should change.
 function planCard(ev) {
-	closeLive();
+	closeLive(); asking('Claude is asking you to approve its plan.');
 	const note = h('textarea', { class: 'qother no-resize', rows: '2', placeholder: 'What should change? (optional)' });
 	const row = h('div', { class: 'row' });
 	const answer = async (decision) => { for (const b of row.querySelectorAll('button')) b.disabled = true; try { await api('POST', `/api/sessions/${S.current}/respond`, { reqId: ev.reqId, decision, feedback: note.value.trim() }); } catch (e) { fail(e); for (const b of row.querySelectorAll('button')) b.disabled = false; } };
@@ -346,7 +348,7 @@ function secretCard(ev) {
 	const head = [h('div', { class: 'ct' }, PW ? 'Claude needs a password from Apple Passwords' : 'Claude needs a secret'), h('div', { class: 'stitle' }, ev.label || 'a secret'),
 		PW && ev.site ? h('div', { class: 'ssite' }, 'Login for ', h('b', null, ev.site)) : null, ev.note ? h('div', { class: 'why' }, ev.note) : null];
 	if (Array.isArray(ev.fields)) { secretFields(ev, record); return; }
-	if (ev.state && ev.state !== 'open') { forgetTyped(`${S.current}:${ev.reqId}`); append(h('div', { class: 'card scard' }, ...head, record(ev.state))); return; } // settled while he was elsewhere: an older drawing's typing goes
+	if (ev.state && ev.state !== 'open') { forgetTyped(`${S.current}:${ev.reqId}`); append(h('div', { class: 'card scard' }, ...head, record(ev.state))); return; } asking(`Claude is asking for a secret: ${ev.label || 'a secret'}`); // settled while he was elsewhere: an older drawing's typing goes
 	// Hidden by CSS (-webkit-text-security) on a plain text field, not type=password: a password field makes Safari offer a
 	// generated password and Chrome/iCloud Keychain offer to save it (review 2026-11-19). A browser that cannot mask gets
 	// type=password for one line; a multi-line field there shows its text, and says so.
@@ -404,7 +406,7 @@ function secretFields(ev, record) {
 	const head = [h('div', { class: 'ct' }, n === 1 ? 'Claude needs a secret' : `Claude needs ${n} secrets`), h('div', { class: 'stitle' }, ev.label || 'secrets'), ev.note ? h('div', { class: 'why' }, ev.note) : null];
 	const done = (st, res = {}) => st !== 'saved' ? record(st, res) : h('div', { class: 'done' }, ev.fields.every((x) => x.vault) ? (n === 1 ? 'Saved to the vault. ' : `Saved ${n} values to the vault. `) : n === 1 ? 'Saved to its own file (mode 600). ' : `Saved ${n} values, each to its own file (mode 600). `, 'Claude was told where, not what.',
 		h('ul', { class: 'sdone' }, ...ev.fields.map((x, i) => h('li', null, `${x.label}: `, h('code', null, res.fields?.[i]?.vault || res.fields?.[i]?.path || x.vault || x.path), res.fields?.[i]?.replaced || x.replaced ? (x.vault ? ' (replaced the old one)' : ' (replaced the old file)') : ''))));
-	if (ev.state && ev.state !== 'open') { forgetTyped(`${S.current}:${ev.reqId}`); append(h('div', { class: 'card scard' }, ...head, done(ev.state))); return; }
+	if (ev.state && ev.state !== 'open') { forgetTyped(`${S.current}:${ev.reqId}`); append(h('div', { class: 'card scard' }, ...head, done(ev.state))); return; } asking(`Claude is asking for ${n === 1 ? 'a secret' : `${n} secrets`}: ${ev.label || 'secrets'}`);
 	const MASK = typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc');
 	const quiet = { autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '', 'data-form-type': 'other' };
 	const ins = ev.fields.map((x, i) => {
@@ -464,7 +466,7 @@ function questionCard(ev) {
 		const decide = () => { if (!th.clientHeight) return false; if (th.scrollHeight > th.clientHeight + 2) more.hidden = false; else th.classList.remove('qclamp'); return true; };
 		if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => { if (decide()) ro.disconnect(); }); ro.observe(th); } else requestAnimationFrame(decide);
 	}
-	app.R.thoughts = [];
+	app.R.thoughts = []; { const n = ev.questions?.length || 0, q = ev.questions?.[0]; asking(`Claude is asking: ${q?.question || q?.header || 'a question'}${n > 1 ? ` (1 of ${n} questions)` : ''}`); }
 	const qf = questionForm(ev), card = h('div', { class: 'card qcard' }, why, h('div', { class: 'qheld', hidden: true }), qf);
 	card.dataset.req = ev.reqId; card._async = !!ev.async;
 	// An open card waits at the bottom of the chat, under the newest messages (Ben, 2026-11-19: "question cards should stick to the

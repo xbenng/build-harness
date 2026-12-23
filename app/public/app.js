@@ -31,7 +31,7 @@ import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
 import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
-import { upStroke, along, wheelStroke, leftScrollable } from '/js/gesture.js';
+import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
 /* Build client. Consumes one thing per session: a replayable event log over
@@ -311,7 +311,7 @@ new ResizeObserver(() => { if (stuck && !held) { $log.scrollTop = endTop(); endM
 	for (const ms of [300, 1000, 2500]) setTimeout(keepDown, ms);
 })();
 new ResizeObserver(() => document.documentElement.style.setProperty('--composer-h', `${$('composer').offsetHeight}px`)).observe($('composer'));
-$('jump').addEventListener('click', () => scrollDown(true));
+initCoastTap({ el: $('jump'), run: ({ touch }) => { scrollDown(true); if (touch || !fine) stopCoast($log, () => scrollDown(true)); } }); // ↓ works mid-coast on a phone (js/gesture.js)
 $('popwin').addEventListener('click', () => { if (S.current) popOut(S.current); }); // the top bar's ↗ pops out this chat (Ben, 2026-11-17)
 function syncPopwin() { $('popwin').hidden = POPOUT || !fine || !S.current; } // nothing to pop out on the home screen
 syncPopwin();

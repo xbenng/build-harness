@@ -6,7 +6,7 @@
 // calls initTranscript. R (the open chat's render state) and stuck (the reader follows the end) are `let`s that app.js reassigns, so they
 // are read and written through `app` (accessors defined in app.js), never copied. The cards, the sign-in card, the message sheet and the
 // composer's file tag come from inits that run later, so they arrive as wrappers.
-import { iconSvg } from '/js/icons.js'; import { chatNames } from '/js/marks.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
+import { iconSvg } from '/js/icons.js'; import { chatNames } from '/js/marks.js'; import { initTurnCards, TURN_CARD_TOOLS } from '/js/turn-cards.js'; import { clampAttrs } from '/js/tabkeys.js'; import { injected, stateOf, NOT_FROM, quickThought } from '/js/injected.js'; import { sysRowEl, longPressMenu, echoInj, echoRow, compactRow, qtLine } from '/js/sysmsg.js'; import { h, $, api, base, trunc, toast, fail, SITE, tileSrc, hooks, goHash, localTimes, announce, firstSentence } from '/js/core.js'; import { armTables } from '/js/md-tables.js'; import { deskStep, deskLinks, deskShot, shotLink, DESK_TOOL } from '/js/desk-host.js';
 export function initTranscript(ctx) {
 const { app, S, $log, md, escHtml, fileUrl, inlObserver, inlineFiles, replyPin, filesShown, filesSoon, noteToolFile, mediaKind, isPinned, identColor, identicon, fileTag, loginCard, messageSheet, seen, stop, paintSuggests, carrySoon, permAnalysis, permissionCard, planCard, qResolved, questionCard, secretCard } = ctx; const TC = initTurnCards({ append: (n) => append(n), S, live: () => !app.R.catching }); // update_plan / wrap_up cards
 /* ---------- tool descriptions ---------- */
@@ -238,7 +238,7 @@ function detailFor(step) {
 /* ---------- rendering the log ---------- */
 const newR = () => ({ target: null, group: null, steps: new Map(), live: null, think: null, activity: null, turnSince: null, lastCompact: null, thoughts: [], cards: new Map(), anas: new Map(), userIdx: 0, users: [], workingEl: null, progress: '', catching: true, sawResult: false, files: new Map(), fileSeq: 0 });
 // R.target: when set, render() draws into that detached box instead of the chat (an older stretch, or a fresh copy built behind a cached one)
-function resetRender() { app.R = newR(); $log.replaceChildren(); endReset(); TC.reset(); }
+function resetRender() { app.R = newR(); $log.replaceChildren(); $log.removeAttribute('aria-busy'); endReset(); TC.reset(); }
 // the clocks on the working line and the thinking step tick while something is happening
 setInterval(() => { if (!app.R) return; if (app.R.workingEl) paintWorking(); if (app.R.think) { paintStep(app.R.think.step); if (app.R.group) paintGroup(app.R.group); } }, 1000);
 const nearBottom = (px = 140) => endH() - $log.scrollTop - $log.clientHeight < px; // endH: a running glide's overhang is not more to read
@@ -812,7 +812,7 @@ function retryWhy(a) {
 }
 // The working line: the phase the CLI is in, with a clock on it, and the turn's own clock at the right.
 function paintWorking() {
-	if (app.R.older) return; // an older stretch drawn for the top of the chat has no working row of its own
+	if (app.R.older) return; if (app.R.live) $log.setAttribute('aria-busy', 'true'); else $log.removeAttribute('aria-busy'); // aria-busy: a reply is streaming. An older stretch drawn for the top of the chat has no working row of its own
 	const st = S.status?.state;
 	const busy = st === 'running' || st === 'requires_action';
 	if (!busy) { app.R.workingEl?.remove(); app.R.workingEl = null; return; }
@@ -844,7 +844,7 @@ function renderEv(ev) {
 	if (ev.t === 'assistant' && !app.R.catching && filesShown()) filesSoon(); // a reply's links join the list
 	switch (ev.t) {
 		case 'user': {
-			closeLive(); closeGroup(); app.R.thoughts = []; TC.newTurn();
+			closeLive(); closeGroup(); app.R.thoughts = []; app.R.said = ''; TC.newTurn();
 			const first = app.R.userIdx++ === 0, q = !ev.qt && quickThought(ev.text); if (q) ev = { ...ev, text: q.text, qt: q.qt }; // a Quick thought: his words alone and its marks (qtLine); the server sends it so, an older event is read by the text's lead
 			app.R.users.push({ uuid: ev.uuid, text: ev.text || '', first, command: ev.command, images: ev.images?.length || 0, files: ev.files?.length || 0 }); // for the Esc Esc rewind picker
 			// a message another build chat sent (buildctl send_message / send_message_with_reply, or a background reply): its header line
@@ -878,7 +878,7 @@ function renderEv(ev) {
 					paintStep(p); if (app.R.group) paintGroup(app.R.group); subDetail(p);
 					continue;
 				}
-				if (b.type === 'text') { endThink(); finalText(b.text, ev.uuid ? { uuid: ev.uuid, block: ev.blocks.filter((x) => x.type === 'text').indexOf(b) } : null); }
+				if (b.type === 'text') { endThink(); if (b.text.trim()) app.R.said = b.text; finalText(b.text, ev.uuid ? { uuid: ev.uuid, block: ev.blocks.filter((x) => x.type === 'text').indexOf(b) } : null); }
 				else if (b.type === 'thinking') {
 					// `took`/`tokens` come from the server when it saw the block happen, so a reload reads like the live view
 					if (app.R.think) endThink(b.text, b);
@@ -923,7 +923,7 @@ function renderEv(ev) {
 			closeLive(); closeGroup(); TC.settle(); app.R.activity = null; app.R.turnSince = null; app.R.sawResult = true;
 			if (ev.isError && ev.text && !/· Please run \/login\s*$/.test(ev.text)) append(h('div', { class: 'note bad' }, trunc(ev.text, 400))); // that one is the Sign in card
 			else if (ev.errors?.length) append(h('div', { class: 'note bad' }, trunc(ev.errors.join(' · '), 600)));
-			if (!app.R.catching && document.visibilityState === 'visible') seen();
+			if (!app.R.catching && document.visibilityState === 'visible') seen(); if (!app.R.catching && !ev.preempted) announce(ev.isError ? (ev.text || ev.errors?.length ? 'Claude stopped with an error.' : 'Claude stopped.') : app.R.said ? `Claude replied: ${firstSentence(app.R.said)}` : 'Claude finished.'); // screen readers: once per finished turn of the open chat, never for a replay (core.js announce)
 			break;
 		case 'follow': followRow(ev); break;
 		case 'permission': permissionCard(ev); break;

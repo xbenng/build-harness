@@ -27,10 +27,11 @@ Needs Docker with Compose 2.24 or newer, and a Claude subscription (or an API ke
 **Linux** (Mac and Windows: see below), one line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xbenng/build-harness/main/install.sh | bash -s -- --channel edge
+curl -fsSL https://github.com/xbenng/build-harness/releases/latest/download/install.sh | bash -s -- --channel edge
 ```
 
-This installs the newest release (edge). Once a release has been promoted to stable, the short form installs that one instead:
+This installs the newest release (edge). The script itself is the one published with the latest stable release; without
+`--channel edge` a new install gets that stable release (an existing install keeps its channel):
 
 ```bash
 curl -fsSL https://github.com/xbenng/build-harness/releases/latest/download/install.sh | bash
@@ -76,11 +77,13 @@ running chats, then checks the new version is healthy). One line in PowerShell d
 into `%USERPROFILE%\build`; run it again to update:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/xbenng/build-harness/main/install.ps1))) -Channel edge
+& ([scriptblock]::Create((irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1))) -Channel edge
 ```
 
-This installs the newest release (edge), and the same form takes options (`-Channel`, `-Version V`, `-Dir FOLDER`, and every
-installer option below). Once a release has been promoted to stable, the short form installs that one instead:
+This installs the newest release (edge), and the same form takes options (`-Channel`, `-Version V`, `-Dir FOLDER`, and the
+installer options below). The script itself is the one published with the latest stable release, so an option added since
+then is not known to it yet: install first, then run `.\install.ps1` with that option in the install folder. The short form
+installs the stable release (an existing install keeps its channel):
 
 ```powershell
 irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1 | iex
@@ -221,7 +224,7 @@ running.
 docker compose ps                 # status
 docker compose logs -f build      # logs
 docker compose down               # stop (data stays in ./data, ./home or your host folders)
-curl -fsSL https://raw.githubusercontent.com/xbenng/build-harness/main/install.sh | bash   # update now (keeps your channel; the updater also does it by itself)
+curl -fsSL https://github.com/xbenng/build-harness/releases/latest/download/install.sh | bash   # update now (keeps your channel; the updater also does it by itself)
 ```
 
 Locked out by the passkey lock: delete `auth.json` in the data folder and restart.

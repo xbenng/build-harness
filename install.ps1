@@ -4,9 +4,10 @@
 # One line (this file on its own, not inside a release bundle: it downloads the bundle, checks it, unpacks it and runs the
 # install.ps1 inside; running it again is an update). Mirrors install.sh's bootstrap.
 #   irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xbenng/build-harness/main/install.ps1))) -Channel edge -Dir C:\build
-# (the second form takes options and is the one to use for edge, the newest release; the first needs a stable release, which
-# does not exist until one is promoted. Both need the SHA-256 file published next to the bundle: without it nothing is installed.)
+#   & ([scriptblock]::Create((irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1))) -Channel edge -Dir C:\build
+# (the second form takes options and is the one to use for edge, the newest release. Both fetch the script published with the
+# latest stable release, never the development branch's copy, and both need the SHA-256 file published next to the bundle:
+# without it nothing is installed.)
 # The bundle (build-<version>.tar.gz) has one top folder: extract it into the install folder with
 #   tar -xzf build-<version>.tar.gz --strip-components=1 -C <install folder>      (the folder must exist; .env and workspace are not in it)
 #

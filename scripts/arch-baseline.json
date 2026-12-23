@@ -40,7 +40,7 @@
 		"app/routes/meeting.mjs": 1,
 		"app/routes/sessions.mjs": 1,
 		"app/routes/vscode.mjs": 1,
-		"app/server.mjs": 13
+		"app/server.mjs": 11
 	},
 	"env": {
 		"app/lib/apns.mjs": 1,

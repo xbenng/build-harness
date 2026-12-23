@@ -31,7 +31,7 @@ function vbSync() {
 	if (!VB.ready) return;
 	const chat = $('chat'), bg = $('chatbg');
 	chat.style.setProperty('--viz-shade', String(VB.shade));
-	const seen = VB.on && !document.hidden && chat.getClientRects().length > 0 && !($app.classList.contains('viewing') && !$app.classList.contains('vsplit') && !wide.matches);
+	const seen = VB.on && !document.hidden && (chat.checkVisibility ? chat.checkVisibility() : chat.getClientRects().length > 0) && !($app.classList.contains('viewing') && !$app.classList.contains('vsplit') && !wide.matches);
 	chat.classList.toggle('vizbg', seen);
 	if (seen) {
 		clearTimeout(VB.drop); VB.drop = 0;
@@ -71,7 +71,7 @@ addEventListener('message', (e) => {
 	if (e.data.a === 'go' && typeof e.data.hash === 'string' && e.data.hash.startsWith('#/')) go(e.data.hash);
 });
 document.addEventListener('visibilitychange', () => { vbSync(); if (VZ.frame) vizPost(VZ.frame, !document.hidden && VZ.on ? 'resume' : 'pause'); });
-new MutationObserver(() => vbSync()).observe($app, { attributes: true, attributeFilter: ['class'] });
+let vbF = 0; new MutationObserver(() => { if (!vbF) vbF = requestAnimationFrame(() => { vbF = 0; vbSync(); }); }).observe($app, { attributes: true, attributeFilter: ['class'] });
 wide.addEventListener?.('change', () => vbSync());
 // the first vbSync() comes from the first route()
 // App Settings → Chat background

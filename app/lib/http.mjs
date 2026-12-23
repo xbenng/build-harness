@@ -14,7 +14,7 @@ export const setBeatExtra = (fn) => { beatExtra = fn; };
 
 export const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', mjs: 'text/javascript; charset=utf-8', wasm: 'application/wasm', webmanifest: 'application/manifest+json', ico: 'image/x-icon', woff2: 'font/woff2', ttf: 'font/ttf' };
 
-export { pageHtml, versionedPath } from './page-html.mjs'; // index.html with versioned module URLs
+export { pageHtml, versionedPath, keepVersion, keptFile } from './page-html.mjs'; // index.html with versioned module URLs
 
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -50,23 +50,47 @@ export async function body(req, max = MAX_BODY) {
 	if (req.ctlChat && parsed.from !== undefined && parsed.from !== req.ctlChat) throw new HttpError(403, 'this token belongs to another chat');
 	return parsed;
 }
-// Static files: an ETag (size + mtime) so a reload answers 304 instead of resending app.js/app.css/fonts (they were "no-cache"
+// Static files: an ETag (size + mtime) so a reload answers 304 instead of resending app.css/fonts (they were "no-cache"
 // with no validator, i.e. downloaded in full on every load), and text types are brotli/gzip-compressed once per version of the file.
+// The 304 comes from one fstat, before anything is read; a compressed copy already made for this ETag is sent without reading the
+// file either (2026-12-23, public issue #115: the file used to be read in full before the ETag compare). One open handle for the stat
+// and the read, so the ETag always describes the bytes sent (a deploy swaps files by rename).
 const ZIPPED = new Map(); // abs -> { tag, br, gz }
 const ZIPPABLE = new Set(['js', 'mjs', 'css', 'html', 'svg', 'json', 'webmanifest', 'ttf']);
+const zipOf = (data) => ({ br: brotliCompressSync(data, { params: { [zc.BROTLI_PARAM_QUALITY]: 9 } }), gz: gzipSync(data, { level: 9 }) });
+const zipWanted = (ext, size, ae) => ZIPPABLE.has(ext) && size > 1024 && /\b(br|gzip)\b/.test(ae);
+function sendZipped(res, base, z, ae) {
+	const useBr = /\bbr\b/.test(ae), body = useBr ? z.br : z.gz;
+	res.writeHead(200, { ...base, vary: 'Accept-Encoding', 'content-encoding': useBr ? 'br' : 'gzip', 'content-length': body.length }); res.end(body);
+}
 export async function file(res, abs, headers = {}) {
-	let data, st; try { [data, st] = await Promise.all([fs.readFile(abs), fs.stat(abs)]); } catch { throw new HttpError(404, 'not found'); }
-	const ext = path.extname(abs).slice(1).toLowerCase(), tag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, req = res.req;
-	const base = { 'content-type': MIME[ext] || 'application/octet-stream', ...SECURE, 'cache-control': 'no-cache', etag: tag, ...headers };
-	if (req?.headers['if-none-match'] === tag) { res.writeHead(304, base); return res.end(); }
-	const ae = String(req?.headers['accept-encoding'] || '');
-	if (ZIPPABLE.has(ext) && data.length > 1024 && /\b(br|gzip)\b/.test(ae)) {
-		let z = ZIPPED.get(abs); if (!z || z.tag !== tag) { z = { tag, br: brotliCompressSync(data, { params: { [zc.BROTLI_PARAM_QUALITY]: 9 } }), gz: gzipSync(data, { level: 9 }) }; ZIPPED.set(abs, z); }
-		const useBr = /\bbr\b/.test(ae), body = useBr ? z.br : z.gz;
-		res.writeHead(200, { ...base, vary: 'Accept-Encoding', 'content-encoding': useBr ? 'br' : 'gzip', 'content-length': body.length }); return res.end(body);
-	}
-	res.writeHead(200, { ...base, 'content-length': data.length });
-	res.end(data);
+	let fh = null, st = null; try { fh = await fs.open(abs, 'r'); st = await fh.stat(); } catch {} // a folder opens too: refused below
+	if (!st?.isFile()) { await fh?.close().catch(() => {}); throw new HttpError(404, 'not found'); }
+	try {
+		const ext = path.extname(abs).slice(1).toLowerCase(), tag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, req = res.req;
+		const base = { 'content-type': MIME[ext] || 'application/octet-stream', ...SECURE, 'cache-control': 'no-cache', etag: tag, ...headers };
+		if (req?.headers['if-none-match'] === tag) { res.writeHead(304, base); return res.end(); }
+		const ae = String(req?.headers['accept-encoding'] || '');
+		if (zipWanted(ext, st.size, ae)) {
+			let z = ZIPPED.get(abs); if (!z || z.tag !== tag) { z = { tag, ...zipOf(await fh.readFile()) }; ZIPPED.set(abs, z); }
+			return sendZipped(res, base, z, ae);
+		}
+		const data = await fh.readFile();
+		res.writeHead(200, { ...base, 'content-length': data.length }); res.end(data);
+	} finally { await fh.close().catch(() => {}); }
+}
+// A page module of a kept version (lib/page-html.mjs keepVersion): /v/<version>/… only ever carries these bytes, so a browser keeps it
+// for good and a warm reload asks for none of them (it made ~120 conditional requests). Private: build sits behind a sign-in.
+const KEPTZIP = new WeakMap(); // Buffer -> { br, gz }: versions share the Buffer of a file they did not change, so its zip too
+export function sendKept(res, data, rel) {
+	const ext = path.extname(rel).slice(1).toLowerCase(), ae = String(res.req?.headers['accept-encoding'] || '');
+	// no ETag: an immutable answer is not revalidated, and the header's bytes on ~125 modules put a cold load's script bytes over budget;
+	// no X-Frame-Options either: it only governs a document being framed, and these are only ever scripts (the longer cache-control cost
+	// ~5 bytes a module, which this gives back; perf watch 2026-12-23, master OVER by 0.6 KB)
+	const { 'x-frame-options': _xfo, ...SEC } = SECURE;
+	const base = { 'content-type': MIME[ext] || 'application/octet-stream', ...SEC, 'cache-control': 'private, max-age=31536000, immutable', vary: 'Accept-Encoding' };
+	if (zipWanted(ext, data.length, ae)) { let z = KEPTZIP.get(data); if (!z) KEPTZIP.set(data, (z = zipOf(data))); return sendZipped(res, base, z, ae); }
+	res.writeHead(200, { ...base, 'content-length': data.length }); res.end(data);
 }
 export function sse(req, res) {
 	res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no', connection: 'keep-alive' });

@@ -68,6 +68,9 @@ try {
 		await page.goto(stub.url(`#/s/${ID}`));
 		await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === NAMES.length));
 		await sleep(300);
+		check('landscape: no viewer element yet right after load', await page.evaluate(() => !document.getElementById('viewer')));
+		await sleep(2400);
+		check('landscape: the viewer\'s element is made ahead, hidden, on a touch screen', await page.evaluate(() => { const v = document.getElementById('viewer'); return Boolean(v && v.hidden); }));
 		const shut = async () => { if (await filesOpen(page)) { await page.keyboard.press('Control+e'); await waitFor(async () => !(await filesOpen(page)), { timeout: 2000 }); } await sleep(250); };
 		check('landscape: the wide layout (sidebar beside the chat)', await page.evaluate(() => matchMedia('(min-width: 900px)').matches && getComputedStyle(document.getElementById('drawer')).position !== 'absolute'));
 		{ const L = await ownLayers(page); check('landscape: every transcript block has a layer of its own (no blank right side while scrolling)', L.n >= 2 && L.own === L.n, `${L.own} of ${L.n}`); }
@@ -105,12 +108,20 @@ try {
 
 		// the pane follows the finger (Ben, 2026-12-23: "animate pulling out the pane when swiping left"), then settles by distance and flick
 		const chatW = Math.round((await page.locator('#chat').boundingBox()).width), iw = await page.evaluate(() => innerWidth);
-		let mid = await drag(cdp, line(xr, y, xr - 200, y), { probe: () => paneAt(page) }); await settled(page);
+		// smooth (Ben, 12-23: "still jittery"): the viewer's element was made while idle (a touch screen), and while the finger holds the pane
+		// nothing is fetched or rebuilt: the frame only; its list is filled once it has settled open
+		const calls0 = stub.calls.length; await page.evaluate(() => document.querySelector('#viewer .frow')?.setAttribute('data-keep', '1')); // the chat's last list (an earlier open): reused, not rebuilt
+		let mid = await drag(cdp, line(xr, y, xr - 200, y), { probe: async () => ({ ...(await paneAt(page)), fetched: stub.calls.slice(calls0).filter((c) => /\/api\/(file|files\/check|meetings)/.test(c.path)).map((c) => c.path.slice(0, 40)), rows: await page.locator('#viewer .vfiles .frow').count(), kept: await page.locator('#viewer .vfiles .frow[data-keep]').count() }) }); await settled(page);
+		check('landscape pull: nothing fetched or rebuilt while the finger holds the pane (its frame, with the chat\'s last list)', mid.fetched.length === 0 && (mid.rows === 0 || mid.kept === 1), JSON.stringify({ fetched: mid.fetched, rows: mid.rows, kept: mid.kept }));
+		check('landscape pull: settled open, its list is filled', await waitFor(() => page.locator('#viewer .vfiles .frow').count().then((n) => n > 0), { timeout: 3000 }));
 		check('landscape pull: mid-stroke the pane is out by as far as the finger went', mid.shown && mid.left >= iw - 200 && mid.left <= iw - 200 + 34, JSON.stringify(mid));
 		check('landscape pull: ...lying over the chat, which keeps its width', mid.over && Math.abs(mid.chat - chatW) <= 1, `chat ${chatW} -> ${mid.chat}`);
 		check('landscape pull: let go slowly past 30% of the pane: it settles open', await filesOpen(page));
 		const after = await paneAt(page);
 		check('landscape pull: settled open, the pane sits beside the chat again', !after.over && after.left >= iw - after.w - 1 && after.chat < chatW, JSON.stringify(after));
+		await shut();
+		const far = await drag(cdp, line(xr, y, xr - 800, y, 20), { probe: () => paneAt(page) }); await settled(page);
+		check('landscape pull: dragged further than the pane is wide, it stops at its resting place', far.shown && far.left >= iw - far.w - 1, JSON.stringify(far));
 		await shut();
 		await drag(cdp, line(xr, y, xr - 90, y)); await settled(page);
 		check('landscape pull: let go slowly short of 30%: it goes back and closes', !(await filesOpen(page)) && !(await paneAt(page)).over);
@@ -200,6 +211,7 @@ try {
 		await page.goto(stub.url(`#/s/${ID}`));
 		await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === NAMES.length));
 		await page.evaluate(() => document.getElementById('app').classList.remove('drawer-open')); await sleep(300);
+		await sleep(2500); check('narrow desktop window: no viewer element made ahead (a mouse, no pull)', await page.evaluate(() => !document.getElementById('viewer')));
 		await page.locator('#log .prose a[data-fp]').first().click(); await waitFor(() => page.locator('#viewer:not([hidden])').count(), { timeout: 3000 });
 		check('narrow desktop window: the viewer still opens full screen (nothing saved)', !(await page.evaluate(() => document.getElementById('app').classList.contains('vsplit'))));
 		check('narrow desktop window: no page errors', stub.errors.length === 0, stub.errors.join(' | '));

@@ -10,11 +10,13 @@ into `%USERPROFILE%\build` (`-Dir FOLDER` picks another; an existing `.env` and 
 inside, with your other options. Nothing in an existing install is touched until the download has been checked.
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/xbenng/build-harness/main/install.ps1))) -Channel edge
+& ([scriptblock]::Create((irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1))) -Channel edge
 ```
 
 This installs the newest release (edge), and the same form takes options (`-Channel`, `-Version V`, `-Dir FOLDER`, and every
-installer option below). Once a release has been promoted to stable, the short form installs that one instead:
+installer options below). The script itself is the one published with the latest stable release, so an option added since
+then is not known to it yet: install first, then run `.\install.ps1` with that option in the install folder. The short form
+installs the stable release (an existing install keeps its channel):
 
 ```powershell
 irm https://github.com/xbenng/build-harness/releases/latest/download/install.ps1 | iex
