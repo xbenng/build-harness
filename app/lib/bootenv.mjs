@@ -13,3 +13,7 @@ export function baseEnv() {
 	delete env.BUILD_LIVE; // the unit's flag is for the server alone: nothing a chat starts may count as the live service (lib/config.mjs)
 	return env;
 }
+// Claude Code offers its task tools (TaskCreate, TaskUpdate, TaskList, TaskGet) to 5.x models only when this is set; the progress card is drawn from
+// them (Ben, 2026-12-24: "yes todo tools should be enabled"). For a chat's own process (Live in lib/chat.mjs), not the one-shot helpers.
+// Passed on to paired machines and the host runner like any CLAUDE_CODE_*. (The server's own CLAUDE_CODE_* are dropped at boot, so none competes.)
+export function taskTools(env) { env.CLAUDE_CODE_ENABLE_TODO_TOOLS = '1'; return env; }
