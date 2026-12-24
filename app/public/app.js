@@ -31,7 +31,7 @@ import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
 import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
-import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge, followTouch } from '/js/gesture.js';
+import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge, followTouch, initSidePull, WHEEL_IDLE_MS, GAP_MS } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
 /* Build client. Consumes one thing per session: a replayable event log over
@@ -593,11 +593,12 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	const fx = (t) => t.clientX + (F ? F.getBoundingClientRect().left : 0); // a frame's touches are in its own coordinates
 	const fy = (t) => t.clientY + (F ? F.getBoundingClientRect().top : 0);
 	const blurAll = () => { document.activeElement?.blur?.(); try { F?.contentDocument?.activeElement?.blur?.(); } catch {} }; // the keyboard goes away, also from a frame
-	const sideHidden = () => $app.classList.contains('side-hidden');
+	const sideHidden = () => $app.classList.contains('side-hidden'), SB = initSidePull({ $app, drawer, toggle: (hide) => wide.matches && toggleSidebar(hide) }), ours = () => mode === 'open' || mode === 'side'; // SB: the wide sidebar under the finger (mode 'side')
+	const take = (fr) => { try { FT?.dispatchEvent(new fr.contentWindow.Event('touchcancel', { bubbles: true, cancelable: true })); } catch {} }; // a stroke becomes ours: the frame it began in is told its touch was cancelled (the remote desktop would otherwise take the lift for a click or, after a hold, a right click)
 	const start = (e, fr = null) => { if (x0 != null && e.touches.length === 1) cancel(); // one finger down while a stroke is still on: its lift was lost (the system took it); end it first, so a pulled pane or half-drawn drawer settles
 		if (POPOUT || e.touches.length !== 1 || !$('sheet').hidden || window.visualViewport?.scale > 1.02 || (fr ? fr.closest('#deskdock') : ownsSwipe(e.target))) return void cancel(); // a popout has no drawer; a pinch-zoomed page pans with its own swipes; a second finger ends the stroke (and any stroke whose end was lost); toasts, the chat's desktop, the viewer, dialogs and controls keep their touches (js/core.js OWN_SWIPE)
 		F = fr;
-		if (wide.matches) { // a touch screen at desktop width: a swipe in from the edge brings a hidden sidebar back, a swipe left on it hides it
+		if (wide.matches) { SB.flush(); FT = fr ? e.target : null; // a touch screen at desktop width: a swipe in from the edge brings a hidden sidebar back, a swipe left on it hides it
 			if (sideHidden() ? fx(e.touches[0]) <= EDGE : !fr && drawer.contains(e.target) && !e.target.closest?.('.chips, input, textarea')) { mode = sideHidden() ? 'wide' : 'widehide'; x0 = fx(e.touches[0]); y0 = fy(e.touches[0]); dx = 0; } else x0 = null;
 			return;
 		}
@@ -619,16 +620,20 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	};
 	const move = (e, fr = null) => {
 		if (x0 == null || fr !== F) return; if (e.touches.length > 1) return cancel();
-		if (RG.lock) { if (mode === 'close' || mode === 'widehide') { x0 = null; mode = null; clear(); } return; } // a row is held, swiped or dragged
+		if (RG.lock) { if (mode === 'side') return cancel(); if (mode === 'close' || mode === 'widehide') { x0 = null; mode = null; clear(); } return; } // a row is held, swiped or dragged
 		const t = e.touches[0]; dx = fx(t) - x0;
-		if (mode === 'wide' || mode === 'widehide') { if (Math.abs(fy(t) - y0) > Math.max(24, Math.abs(dx))) x0 = null; return; } // a scroll: not ours
+		if (mode === 'wide' || mode === 'widehide') { // undecided until it goes clearly the sidebar's way; then the sidebar follows it, as on a phone
+			const sg = mode === 'wide' ? 1 : -1, dy = Math.abs(fy(t) - y0);
+			if (dx * sg < -10 || (dy > 10 && dy > Math.abs(dx))) { x0 = null; mode = null; return; } // the other way, or a scroll
+			if (!along(dx * sg, dy, 14, 1.5)) return;
+			mode = 'side'; x0 += 14 * sg; dx -= 14 * sg; take(fr); clearTimeout(wT); wpull = 0; SB.begin(e.timeStamp, Boolean(fr)); // (focus stays where it was: no keyboard in the way here)
+		}
+		if (mode === 'side') { if (e.cancelable) e.preventDefault(); if (fr) e.stopPropagation(); SB.move(dx, e.timeStamp); return; }
 		if (mode === 'edge') {
 			const dy = Math.abs(fy(t) - y0);
 			if (dx < -10 || (dy > 10 && dy > Math.abs(dx))) { x0 = null; mode = null; return; } // the frame's own touch (a scroll, a drag left)
 			if (!(along(dx, dy, 14, 1.5) && e.cancelable)) return;
-			mode = 'open'; x0 = fx(t); dx = 0; blurAll(); // from here the drawer follows the finger, and the frame sees no more of the stroke:
-			// its handlers are told the touch was cancelled (the remote desktop would otherwise take the lift for a click or, after a hold, a right click)
-			try { FT?.dispatchEvent(new fr.contentWindow.Event('touchcancel', { bubbles: true, cancelable: true })); } catch {}
+			mode = 'open'; x0 = fx(t); dx = 0; blurAll(); take(fr); // from here the drawer follows the finger, and the frame sees no more of the stroke
 		}
 		if (fr && mode === 'open') e.stopPropagation();
 		if (edgeTap) railDy = Math.max(railDy, Math.abs(t.clientY - y0));
@@ -651,13 +656,8 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	document.addEventListener('touchmove', (e) => move(e), { passive: false });
 	const end = (e, fr = null) => {
 		if (x0 == null || fr !== F) return; x0 = null; F = null; FT = null;
-		if (mode === 'wide' || mode === 'widehide') { // only a real lift counts (a touch the system cancelled is not a swipe)
-			const m = mode; mode = null; if (e?.type !== 'touchend') return;
-			if (m === 'wide' && dx > OPEN_AT && sideHidden()) toggleSidebar(false);
-			if (m === 'widehide' && dx < -OPEN_AT && !sideHidden()) toggleSidebar(true);
-			return;
-		}
-		if (mode === 'edge') { mode = null; return; } // never became a swipe: the frame had it all
+		if (mode === 'side') { mode = null; SB.end(e?.timeStamp ?? performance.now(), e?.type === 'touchend'); return; } // only a real lift counts (a touch the system cancelled is not a swipe)
+		if (mode === 'edge' || mode === 'wide' || mode === 'widehide') { mode = null; return; } // never became a swipe
 		if (mode === 'files') { mode = null; filesPull.end(e?.timeStamp ?? 0, e?.type === 'touchend'); return; } // open or back out by distance and flick
 		// the list refresh waits for the .22 s settle (2026-11-17, perf pass 2): its fetch + repaint landed on the release frames
 		if (mode === 'open' && edgeTap && e?.type === 'touchend' && Math.abs(dx) < 8 && railDy < 8 && Date.now() - railAt < 500) {
@@ -679,15 +679,18 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	// itself scroll that way (a wide code block not at its start, the filter chips), never with ⌃ (a pinch).
 	// The remote desktop's frames are left out: a sideways scroll there is the remote machine's.
 	const WS = wheelStroke(); let wdone = false, wside = false, wleft = false; // wleft: began over something that scrolls left (decided once, at its start); WS: the gesture's sums (js/gesture.js), 250 ms apart = a new gesture
-	const wheel = (e, fr = null) => {
+	let wpull = 0, wT = 0; const wend = () => { clearTimeout(wT); wpull = 0; SB.end(performance.now(), Math.abs(WS.x) >= WS.y * 2, 120 - GRAB, false); }, GRAB = 24; // wpull: the sidebar is following this gesture (±1, the fingers' way); 120 px in all count, judged when the wheel falls quiet; a scroll after all: back it goes. RG.side: the time of its last event, no row takes them (js/row-wheel.js)
+	const wheel = (e, fr = null) => { if (Date.now() - RG.side < GAP_MS) RG.side = Date.now();
+		if (wpull) { if (e.ctrlKey) return; clearTimeout(wT); if (!SB.on) { wpull = 0; return; } WS.fresh(); WS.add(e, innerWidth); SB.move(-WS.x - GRAB * wpull, e.timeStamp); if (SB.full || WS.y > Math.abs(WS.x)) wend(); else wT = setTimeout(wend, WHEEL_IDLE_MS); return; }
 		if (POPOUT || !wide.matches || e.ctrlKey || !$('sheet').hidden || fr?.closest('#deskview, #deskdock') || e.defaultPrevented || ownsSwipe(e.target)) return; // claimed (a toast's or the viewer's swipe), or over one of theirs (js/core.js OWN_SWIPE)
 		if (WS.fresh()) { wdone = false; wside = sideScrolled(e.target); wleft = leftScrollable(e.target); } // judged where the gesture starts: a block scrolled back to its start mid-gesture still counts as scrolling
 		if (wdone) return;
 		WS.add(e, innerWidth); const wx = WS.x, wy = WS.y;
-		if (Math.abs(wx) < 120 || Math.abs(wx) < wy * 2) return;
-		const show = wx < 0; wdone = true; if (!show && !fr && !wside && !drawer.contains(e.target) && filesSwipe(e.target, () => !chatShown() || wleft)) return; // fingers left over the chat: the files pane (initViewer filesSwipe: the same toggleFiles as the button; not with a viewer open or a sideways-scrolling block under the pointer; Ben, 2026-12-08)
-		if (show ? !sideHidden() || wside : sideHidden() || fr || !drawer.contains(e.target) || wside) return;
-		toggleSidebar(!show);
+		if (Math.abs(wx) < GRAB || Math.abs(wx) < wy * 2) return;
+		const show = wx < 0;
+		if (show ? sideHidden() && !wside : !sideHidden() && !fr && !wside && drawer.contains(e.target)) { SB.flush(); if (sideHidden() !== show || RG.lock || mode === 'side') return; wdone = true; RG.side = Date.now(); wpull = show ? 1 : -1; SB.begin(e.timeStamp); SB.move(-wx - GRAB * wpull, e.timeStamp); wT = setTimeout(wend, WHEEL_IDLE_MS); return; }
+		if (Math.abs(wx) < 120) return;
+		wdone = true; if (!show && !fr && !wside && !drawer.contains(e.target)) filesSwipe(e.target, () => !chatShown() || wleft); // fingers left over the chat: the files pane (initViewer filesSwipe: the same toggleFiles as the button; not with a viewer open or a sideways-scrolling block under the pointer; Ben, 2026-12-08)
 	};
 	document.addEventListener('wheel', (e) => wheel(e), { passive: true });
 	// the framed views: the same handlers in each frame's window, (re)attached whenever a frame loads
@@ -698,8 +701,8 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 		const o = { capture: true, passive: false }; // capture: decided before the frame's own handlers see the move
 		fw.addEventListener('touchstart', (e) => start(e, fr), o);
 		fw.addEventListener('touchmove', (e) => move(e, fr), o);
-		fw.addEventListener('pointermove', (e) => { if (F === fr && mode === 'open' && e.pointerType === 'touch') e.stopPropagation(); }, true); // the Agents map pans on pointer events: not while the drawer follows the finger
-		const fend = (e) => { if (!e.isTrusted) return; if (F === fr && mode === 'open') e.stopPropagation(); end(e, fr); }; // a claimed stroke's lift never reaches the frame (it had its touchcancel)
+		fw.addEventListener('pointermove', (e) => { if (F === fr && ours() && e.pointerType === 'touch') e.stopPropagation(); }, true); // the Agents map pans on pointer events: not while the drawer follows the finger
+		const fend = (e) => { if (!e.isTrusted) return; if (F === fr && ours()) e.stopPropagation(); end(e, fr); }; // a claimed stroke's lift never reaches the frame (it had its touchcancel)
 		fw.addEventListener('touchend', fend, true); fw.addEventListener('touchcancel', fend, true);
 		fw.addEventListener('wheel', (e) => wheel(e, fr), { capture: true, passive: true });
 	};

@@ -1,5 +1,5 @@
 // node test/e2e-files-recent.mjs <base> <scratch dir under /tmp> — the files pane's Recent section (2026-12-23): under Pinned, newest first,
-// capped at 10, folds, Clear and a row's ×, kept per device (localStorage), a deleted file leaves it; desktop and an iPad (touch).
+// this chat's files only, 3 in view and up to 10 behind "Show more", folds, Clear and a row's ×, kept per device (localStorage), a deleted file leaves it; desktop and an iPad (touch).
 // Against a THROWAWAY instance (app/test/instance.sh start). Shots: /tmp/recent-*.png.
 import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path'; import { randomUUID } from 'node:crypto'; import { end } from './lib/end.mjs'; import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
@@ -16,6 +16,7 @@ for (const n of names) add('assistant', { role: 'assistant', model: 'claude-haik
 add('assistant', { role: 'assistant', model: 'claude-haiku-4-5-20251001', content: [{ type: 'text', text: 'done' }] });
 const proj = path.join(os.homedir(), '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')); fs.mkdirSync(proj, { recursive: true });
 fs.writeFileSync(path.join(proj, SID + '.jsonl'), lines.join('\n') + '\n');
+const OTHER = randomUUID(); fs.writeFileSync(path.join(proj, OTHER + '.jsonl'), lines.join('\n').replaceAll(SID, OTHER) + '\n');
 
 const browser = await chromium.launch();
 let removedFirst = '';
@@ -26,12 +27,19 @@ async function run(label, vp, opts, openPane) {
 	const pane = async () => { await p.waitForTimeout(500); if (!(await p.locator('.vfiles .fpins').isVisible().catch(() => false))) await openPane(p); await p.waitForSelector('.vfiles .fpins'); await p.waitForTimeout(700); };
 	await pane();
 	check(`${label}: no Recent section before anything is opened`, !(await p.$('.vfiles .frecent')));
-	const rows = () => p.$$eval('.vfiles .frecent .frow', (r) => r.filter((e) => !e.hidden).map((e) => e.querySelector('.vn').textContent));
+	const rows = () => p.$$eval('.vfiles .frecent .frow', (r) => r.filter((e) => e.getClientRects().length).map((e) => e.querySelector('.vn').textContent));
 	const openFile = async (n) => { await p.locator('.vfiles .fsec[data-sec="files"] .frow', { hasText: n }).first().click(); await p.waitForSelector('.view-body:not(.vfiles)'); await p.waitForTimeout(250); await p.click('.view-head .vback'); await p.waitForSelector('.vfiles .fpins'); await p.waitForTimeout(500); };
 	for (const n of names.slice(0, 12)) { if (!(await p.$('.vfiles .fsec[data-sec="files"] .fover'))) {} const more = p.locator('.vfiles .fsec[data-sec="files"] .fmore'); if (await more.count() && await more.first().isVisible() && /more/.test(await more.first().textContent())) await more.first().click(); await openFile(n); }
 	const r = await rows();
 	check(`${label}: Recent is directly below Pinned`, await p.$eval('.vfiles .fchat > .fsec:nth-child(2)', (e) => e.classList.contains('frecent')));
-	check(`${label}: newest first and capped at 10`, r.length === 10 && r[0] === 'file-12.md' && r[9] === 'file-03.md', r.join(','));
+	check(`${label}: three in view, newest first`, r.join(',') === 'file-12.md,file-11.md,file-10.md', r.join(','));
+	check(`${label}: a Show more button`, (await p.textContent('.frecent .fmore')) === 'Show 7 more');
+	await p.click('.frecent .fmore'); await p.waitForTimeout(300);
+	const full = await rows(); check(`${label}: Show more gives ten`, full.length === 10 && full[9] === 'file-03.md', full.join(','));
+	await p.click('.frecent .fmore'); await p.waitForTimeout(300); check(`${label}: Show fewer folds back to three`, (await rows()).length === 3);
+	await p.goto(`${BASE}/#/s/${OTHER}`); await p.reload(); await p.waitForSelector('.prose.reply'); await p.waitForTimeout(600); await pane();
+	check(`${label}: another chat does not see them`, !(await p.$('.vfiles .frecent')));
+	await p.goto(`${BASE}/#/s/${SID}`); await p.reload(); await p.waitForSelector('.prose.reply'); await p.waitForTimeout(600); await pane();
 	check(`${label}: header count`, (await p.textContent('.frecent .frfold .sub')) === '10');
 	await p.screenshot({ path: `/tmp/recent-${label}.png` });
 	// the row opens the file
@@ -42,12 +50,12 @@ async function run(label, vp, opts, openPane) {
 	// remove one
 	await p.locator('.vfiles .frecent .frow').nth(1).locator('.frx').click(); await p.waitForTimeout(400);
 	await p.screenshot({ path: `/tmp/recent-${label}-x.png` });
-	check(`${label}: × removes one`, !(await rows()).includes('file-12.md') && (await rows()).length === 10 && (await p.textContent('.frecent .frfold .sub')) === '10', 'an older one fills the ten again');
+	check(`${label}: × removes one`, !(await rows()).includes('file-12.md') && (await rows()).length === 3 && (await p.textContent('.frecent .frfold .sub')) === '10', 'the next one moves up');
 	// Delete on a focused row removes it
 	{ const first = removedFirst = (await rows())[0]; await p.locator('.vfiles .frecent .frow').first().focus(); await p.keyboard.press('Delete'); await p.waitForTimeout(400); check(`${label}: Delete removes the focused row`, !(await rows()).includes(first), first); }
 	// kept per device: a reload keeps it
 	await p.reload(); await p.waitForSelector('.prose.reply'); await pane();
-	check(`${label}: kept after a reload`, (await rows()).length === 10 && !(await rows()).includes('file-12.md') && !(await rows()).includes(removedFirst));
+	check(`${label}: kept after a reload`, (await rows()).length === 3 && !(await rows()).includes('file-12.md') && !(await rows()).includes(removedFirst));
 	// a deleted file leaves
 	fs.unlinkSync(path.join(cwd, 'file-10.md')); await p.click('.view-head .vrefresh'); await p.waitForTimeout(1500);
 	check(`${label}: a file that no longer exists is not listed`, !(await rows()).includes('file-10.md'), (await rows()).join(','));

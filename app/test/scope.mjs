@@ -98,6 +98,7 @@ const SMOKE_MAP = [
 	[/^app\/test\/lib\/(fake-vault|authenticator)\.mjs$/, []], // the fake vault daemon (vault.test.mjs, e2e-vault.mjs) and the test passkey: no smoke check loads them
 	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub', 'ipad-stub', 'effort-slider-stub']],
 	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub', 'pull-interrupt-stub', 'pane-edges-stub', 'split-pull-stub']],
+	[/^app\/public\/js\/gesture\.js$/, ['side-pull-stub']], // the wide sidebar follows the swipe (2026-12-24; app.js runs the full list)
 	[/^app\/public\/js\/(swipe-away|viewer)\.js$/, ['pane-sweep-stub']], // a sweep at a finger's pace (every pixel, as iOS reports it) closes the files pane from all over it (2026-12-23)
 	// pages of their own, outside the main page: no smoke check loads them (they have their own e2e scripts)
 	[/^app\/public\/(terminal\/term|viz\/viz)\.js$/, ['e2e-frame-open']], // their nativeOpen(): windows through build's page in the apps
