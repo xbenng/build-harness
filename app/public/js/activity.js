@@ -4,6 +4,7 @@
 // by app.js (ctx). `R` and `sheetGen` are `let`s that app.js reassigns, so they are read through `app` (accessors), never copied.
 import { h, $, api, fail, smooth } from '/js/core.js';
 import { iconSvg } from '/js/icons.js';
+import { rel } from '/js/wake-marks.js';
 /* The context meter (task board, 2026-12-13; lib/compaction.mjs): how much of the chat's auto-compact point is used, coloured as the usage
    bars' pace (js/usage-pace.js heat: muted → warn → orange → bad, mixed in CSS so both themes follow): calm under 60 %, blending to amber by
    75 %, orange by 90 %, red from 100 %. No point known (auto-compact off, or before the first reply since the change): the window's share. Pure. */
@@ -71,8 +72,10 @@ function paintTasks(st) {
 	});
 	// wake-ups waiting for this chat (lib/wakes.mjs): one row each, shown even when nothing runs. "by 14:05", with the date when it is not today
 	const wakeBy = (ms) => { if (!ms) return ''; const d = new Date(ms), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); return `by ${d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' '}${t}`; };
+	// the server's "in 7 min" is the delay as it was set; counted down here from `due` instead, and kept ticking below
+	const wakeText = (w) => { const m = /^in \d+(?:\.\d+)? (?:s|min|h|days)\b/.exec(w.label || ''); return m && w.due ? [h('span', { class: 'wrel', 'data-due': String(w.due) }, rel(w.due)), w.label.slice(m[0].length)] : [w.label]; };
 	const wakes = (st.wakes || []).map((w) => h('div', { class: 'wrow' },
-		h('span', { class: 'wlab' }, h('b', { html: iconSvg('clock', 14) }, 'Wakes'), ` ${w.label}`), h('span', { class: 'wdue' }, wakeBy(w.due)),
+		h('span', { class: 'wlab' }, h('b', { html: iconSvg('clock', 14) }, 'Wakes'), ' ', ...wakeText(w)), h('span', { class: 'wdue' }, wakeBy(w.due)),
 		h('button', { class: 'wx', type: 'button', 'aria-label': `Cancel wake-up ${w.id}`, title: 'Cancel this wake-up', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await api('DELETE', `/api/sessions/${st.id}/wakes/${w.id}`); } catch { b.disabled = false; } } }, h('span', { class: 'ico', html: iconSvg('close', 14) }))));
 	box.hidden = !tasks.length && !bars.length && !wakes.length;
 	if (!tasks.length && !bars.length && !wakes.length) { box.replaceChildren(); return; }
@@ -121,7 +124,7 @@ function paintTasks(st) {
 	if (keepTop) tlist.scrollTop = keepTop;
 }
 // the elapsed times tick on their own between status frames
-setInterval(() => { if ($('bgbar').hidden) return; for (const el of $('bgbar').querySelectorAll('.tel')) el.textContent = taskAge(Number(el.dataset.since)); }, 1000);
+setInterval(() => { if ($('bgbar').hidden) return; for (const el of $('bgbar').querySelectorAll('.tel')) el.textContent = taskAge(Number(el.dataset.since)); for (const el of $('bgbar').querySelectorAll('.wrel')) el.textContent = rel(Number(el.dataset.due)); }, 1000);
 
 /* ---------- context: the bar, and an expandable /context breakdown (Ben, 2026-11-16) ---------- */
 const kTok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));

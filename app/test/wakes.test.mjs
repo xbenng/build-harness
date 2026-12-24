@@ -499,7 +499,7 @@ test('an unreachable chat: a view() that fails or is cold keeps the hook waiting
 });
 
 test('a stuck poll or a slow delivery does not hold up another hook\'s time trigger', async () => {
-	const R = rig({ checkMs: 50, lookupMs: 80 });
+	const R = rig({ checkMs: 1500, lookupMs: 80 }); // the stuck stat's own timeout well above the 500 ms bounds below: waiting for it would show
 	const err = console.error; console.error = () => {};
 	try {
 		const OTHER = '55555555-5555-5555-5555-555555555555';
@@ -509,11 +509,11 @@ test('a stuck poll or a slow delivery does not hold up another hook\'s time trig
 		const timed = await R.w.create(OTHER, { message: 't', in_s: 60 });
 		R.t += 61_000;
 		const poll = R.w.tickPoll(); // hangs on the stat until its own timeout
-		const t0 = Date.now(); await R.w.tickTime(); // does not wait for it
-		assert.ok(Date.now() - t0 < 40, `time round took ${Date.now() - t0} ms`);
+		const t0 = Date.now(); await R.w.tickTime(); // does not wait for it (500 ms: CI slack, 2026-12-23; waiting would take the 1.5 s check timeout)
+		assert.ok(Date.now() - t0 < 500, `time round took ${Date.now() - t0} ms`);
 		assert.equal(R.w.get(timed.id).state, 'fired'); assert.equal(R.calls.length, 1); assert.equal(R.calls[0].id, OTHER);
 		await poll; assert.equal(R.w.get(stuck.id).state, 'waiting', 'a check that timed out is "not met this round"');
-		const t1 = Date.now(); await R.w.tick(); assert.ok(Date.now() - t1 < 1000);
+		const t1 = Date.now(); await R.w.tick(); assert.ok(Date.now() - t1 < 3000, "bounded by the 1.5 s check timeout");
 		// a slow chat.message() does not hold the next round's time triggers
 		let release; const gate = new Promise((r) => { release = r; });
 		R.chat.message = async (v, o) => { R.calls.push({ id: v.id, ...o }); if (v.id === OTHER) await gate; return {}; };
@@ -523,7 +523,7 @@ test('a stuck poll or a slow delivery does not hold up another hook\'s time trig
 		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(R.w.get(a.id).state, 'fired'); assert.equal(R.w.get(b.id).state, 'fired');
 		const c = await R.w.create(CHAT, { message: 'later', in_s: 60 }); R.t += 61_000;
-		const t2 = Date.now(); await R.w.tickTime(); assert.ok(Date.now() - t2 < 40, 'a due hook fires while a delivery is still in flight');
+		const t2 = Date.now(); await R.w.tickTime(); assert.ok(Date.now() - t2 < 500, 'a due hook fires while a delivery is still in flight');
 		assert.equal(R.w.get(c.id).state, 'fired'); assert.ok(R.calls.some((x) => x.text.endsWith('later')));
 		release(); await slow;
 		// a chat lookup that hangs is "could not reach", not a stuck round
