@@ -7,7 +7,7 @@ export const $ = (id) => document.getElementById(id);
 /* Swipe up on a quick-thought box sends it (Ben, 2026-11-30: "Swiping up for a quick thought should also send"): the same rule as
    the message bar's swipe up in app.js, for the board's capture box and the Quick thought sheet. `box` is the field's frame, `inp`
    its input, `btn` the ↑ button, `send` what Enter does. Only while the field has focus and holds text, not when it can still
-   scroll down, not after a 300 ms rest (iOS long-press), not with text selected; clear upward stroke (10 px, twice the sideways
+   scroll down, not after a 300 ms rest with the finger barely moved (iOS long-press), not with text selected; clear upward stroke (8 px, at least the sideways
    distance), ↑ rises with the finger and lights past 32 px (or a quick flick), release past it sends, dragging back or a cancelled touch sends nothing. */
 export function swipeUpSend(box, inp, btn, send) {
 	const LINE = 32, SLOP = 8, REST_MS = 300, FLICK = 16, FLICK_V = 0.3; let quietUntil = 0; // same tuning as the chat bar (Ben, 2026-11-30: "less throw"), flick included

@@ -53,18 +53,21 @@ export function upStroke({ line, slop, restMs, flick, flickV }) {
 			const t = e.touches[0], up = g.y0 - t.clientY, dx = Math.abs(t.clientX - g.x0);
 			if (!g.on) {
 				if (Math.max(Math.abs(up), dx) < slop) return; // still within a tap's wobble
-				if (e.timeStamp - g.t0 > restMs || up < slop || up < dx * 2) { g = null; return; } // a long-press, or not an upward stroke: not ours
+				// long-press = rested past restMs AND still within 3 slops: iOS 27 holds moves back over text (2026-12-23, docs: sidebar-and-keyboard.md)
+				const late = e.timeStamp - g.t0 > restMs, far = Math.hypot(up, dx) >= slop * 3;
+				if ((late && !far) || up < slop || up < dx) { g = null; return; } // a long-press, or not mostly upward: not ours
+				if (late || far) g.trail.restart(Math.max(g.t0, e.timeStamp - 16)); // held back: its flick time starts a frame before that move
 				g.on = true;
 			}
 			if (e.cancelable) e.preventDefault(); // ours now: no page scroll, no selection under it
-			g.armed = up >= line && up >= dx * 2;
+			g.armed = up >= line && up >= dx; // at least as far up as sideways (a thumb's arc)
 			g.trail.push(up, e.timeStamp, dx);
 			return { up, armed: g.armed };
 		},
 		// -> null (no stroke), or { on, go }: go = past the line, or a quick flick (flick px up and still moving up at flickV px/ms when it lifts)
 		release(e) {
 			const s = g; g = null; if (!s) return null;
-			const z = s.trail.last, quick = s.on && s.trail.moved && z.v >= flick && z.v >= z.x * 2 && s.trail.speed(e.timeStamp) >= flickV;
+			const z = s.trail.last, quick = s.on && s.trail.moved && z.v >= flick && z.v >= z.x && s.trail.speed(e.timeStamp) >= flickV;
 			return { on: s.on, go: s.on && (s.armed || quick) };
 		},
 	};
