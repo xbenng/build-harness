@@ -3,7 +3,7 @@
 // is told. A stand-in view and process; no server, no Claude.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, symlinkSync, readdirSync, realpathSync, utimesSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, symlinkSync, readdirSync, realpathSync, utimesSync, statfsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkTarget, secretBody, writeSecret, requestSecret, secretSite, SECRET_NOTE, SECRET_POSTED, looksLikeCard, isCardNumber, sweepRam, shredDir, setRamRoot } from '../lib/secrets.mjs';
@@ -372,12 +372,15 @@ test('looksLikeCard and isCardNumber', () => {
 	assert.equal(isCardNumber('5555.5555.5555.4444'), true); assert.equal(isCardNumber('7242424242424242'), false, 'no network starts 7');
 });
 
+// The RAM folder must really be in memory (lib/secrets.mjs checks): the temp folder is on some machines, on others (GitHub's runners) it is a disk
+const inMemory = (d) => { try { return [0x01021994, 0x858458f6].includes(statfsSync(d).type); } catch { return false; } };
+const MEM_DIR = [tmpdir(), '/dev/shm'].find(inMemory) || tmpdir();
 function ramSetup() {
 	const t = setup();
-	const ram = path.join(t.b.root, 'run', 'build-secrets');
+	const ramBox = realpathSync(mkdtempSync(path.join(MEM_DIR, 'secrets-mem-'))), ram = path.join(ramBox, 'build-secrets');
 	setRamRoot(ram);
 	const done = t.done;
-	return { ...t, ram, done: () => { setRamRoot(null); done(); } };
+	return { ...t, ram, done: () => { setRamRoot(null); rmSync(ramBox, { recursive: true, force: true }); done(); } };
 }
 
 test('a card form is RAM-only by itself: files in the RAM folder, the card says so, Claude hears where and until when', async () => {

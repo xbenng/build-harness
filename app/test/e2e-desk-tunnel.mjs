@@ -57,6 +57,7 @@ const env = Object.fromEntries([...start.matchAll(/(?:export )?(BASE|D|PORT)=['"
 const BASE = env.BASE;
 const api = (m, p, b) => fetch(BASE + p, { method: m, headers: b ? { 'content-type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
 const frameOf = async (page, part = '/desktop/') => { for (let i = 0; i < 80; i++) { const f = page.frames().find((x) => x.url().includes(part) && (part !== '/desktop/' || !x.url().includes('dock=1'))); if (f) return f; await sleep(100); } throw new Error(`no ${part} frame`); };
+const inSheet = (f, t) => f.locator('#sheet .btn', { hasText: t });
 let own = null;
 const browser = await chromium.launch({ executablePath: EXE });
 try {
@@ -118,7 +119,7 @@ try {
 	const viewers = (await api('GET', '/api/desktop')).desktops.find((d) => d.id === 't-win104')?.viewers;
 	ok(viewers === 1, `the server counts the viewer (${viewers})`);
 	ok(readFileSync(LOG, 'utf8').split('\n').filter((l) => l.includes('"vnc"')).length === 1, 'one tunnel vnc');
-	ok(await f.locator('#inchat').isVisible(), 'Open in a chat shown on a tunnel tab');
+	await f.locator('#more').click(); ok(await inSheet(f, 'Open in a chat…').isVisible() && await inSheet(f, 'Stop it').count() === 0, 'its ⋯ sheet has Open in a chat, and no Stop'); await f.locator('#sheet .btn', { hasText: 'Done' }).click();
 	// Send a file from the ⋯ sheet (caps.upload): into the machine's Downloads
 	await f.locator('#more').click();
 	const sendBtn = f.locator('#sheet .btn', { hasText: 'Send a file to win104…' });
@@ -186,8 +187,8 @@ try {
 	// from the Desktop view: Open in a chat
 	await page.goto(`${BASE}/#/desk/t-lockedpc`);
 	f = await frameOf(page);
-	await f.waitForSelector('#inchat:not([hidden])', { timeout: 8000 });
-	await f.locator('#inchat').click();
+	await f.waitForSelector('#ctl:not([hidden])', { timeout: 8000 });
+	await f.locator('#more').click(); await inSheet(f, 'Open in a chat…').click();
 	await f.locator('#sheet input').fill('notepad');
 	await f.locator('#sheet .chatrow').first().click();
 	await page.waitForFunction((sid) => location.hash === `#/s/${sid}`, SID, { timeout: 8000 }).then(() => ok(true, '"Open in a chat" goes to the chat'), () => ok(false, '"Open in a chat" goes to the chat'));
@@ -196,8 +197,8 @@ try {
 	const before = new Set(((await api('GET', '/api/sessions')).sessions || []).map((x) => x.id));
 	await page.goto(`${BASE}/#/desk/t-win104`);
 	f = await frameOf(page);
-	await f.waitForSelector('#inchat:not([hidden])', { timeout: 8000 });
-	await f.locator('#inchat').click();
+	await f.waitForSelector('#ctl:not([hidden])', { timeout: 8000 });
+	await f.locator('#more').click(); await inSheet(f, 'Open in a chat…').click();
 	await f.locator(`#sheet .newchat .btn[title^="${CWD}"]`).click(); // this instance lists real chats too; only its own folder may run
 	const fresh = await page.waitForFunction((old) => { const m = /^#\/s\/([0-9a-f-]{36})$/.exec(location.hash); return m && !old.includes(m[1]) ? m[1] : null; }, [...before], { timeout: 10000 }).then((x) => x.jsonValue(), () => null);
 	ok(Boolean(fresh), `"+ folder" makes a new chat and opens it (${fresh})`);
@@ -212,9 +213,9 @@ try {
 	await page.goto(`${BASE}/#/desk/${own}`);
 	f = await frameOf(page);
 	await f.waitForFunction(() => { const c = document.querySelector('#screen > div:not(.stale) canvas'); return c && c.width > 100; }, null, { timeout: 15000 });
-	ok(await f.locator('#stop').isVisible() && /Stop this desktop/.test(await f.locator('#stop').getAttribute('title')), 'own desktop: Stop shown, titled for ending it (caps.stop end)');
-	ok(await f.locator('#shell').count() === 0 && await f.locator('#inchat').isVisible(), 'own desktop: no Shell button, Open in a chat shown');
-	await f.locator('#inchat').click();
+	await f.locator('#more').click(); ok(await inSheet(f, 'Stop it').isVisible() && await f.locator('#stop').isHidden(), 'own desktop: Stop is in the ⋯ sheet, not the bar');
+	ok(await f.locator('#shell').count() === 0 && await inSheet(f, 'Open in a chat…').isVisible(), 'own desktop: no Shell button, Open in a chat in the sheet'); await f.locator('#sheet .btn', { hasText: 'Done' }).click();
+	await f.locator('#more').click(); await inSheet(f, 'Open in a chat…').click();
 	await f.waitForSelector('#sheet .chatrow');
 	ok(await f.locator('#sheet .chatrow').count() === 1, 'the picker shows only the test chat');
 	await f.locator('#sheet .chatrow').first().click();

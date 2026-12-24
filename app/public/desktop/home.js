@@ -10,7 +10,7 @@ export function initHome(ctx) {
 	const H = { hosts: [], off: false, at: 0, asking: null, bad: false, sig: '', thumbs: new Map(), menu: null };
 	const el = () => document.querySelector('#screen > .home');
 
-	// the saved computers, asked for only while they are on screen (or a sheet needs them), at most every 30 s
+	// the saved computers, for the tabs, this page and the sheets: asked for at most every 30 s
 	async function hosts(fresh = false) {
 		if (!fresh && Date.now() - H.at < HOSTS_MS) return H.off ? null : H.hosts;
 		if (fresh && H.asking) await H.asking.catch(() => {}); // an answer from before a save is not fresh
@@ -100,7 +100,8 @@ export function initHome(ctx) {
 			box.scrollTop = top; if (k) box.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
 			for (const id of H.thumbs.keys()) if (!D.list.some((d) => d.id === id)) H.thumbs.delete(id);
 		} else for (const d of D.list) if (H.thumbs.has(d.id)) thumb(d);
-		if (Date.now() - H.at >= HOSTS_MS && !H.asking) hosts().then(paint, () => { H.at = Date.now(); H.bad = !H.hosts.length; paint(); }); // could not be read: the next try in 30 s
 	}
-	return { paint, hosts, off: () => H.off, close: () => { closeMenu(); el()?.remove(); }, refresh: () => hosts(true).then(paint, () => {}) };
+	// the saved computers, kept fresh while the page is in use (called from desk.js paint(), which this draws again)
+	const keep = () => { if (Date.now() - H.at >= HOSTS_MS && !H.asking) hosts().then(ctx.paint, () => { H.at = Date.now(); H.bad = !H.hosts.length; ctx.paint(); }); }; // could not be read: the next try in 30 s
+	return { paint, hosts, keep, computers: () => computers(D.list, H.hosts), off: () => H.off, close: () => { closeMenu(); el()?.remove(); }, refresh: () => hosts(true).then(ctx.paint, () => {}) };
 }
