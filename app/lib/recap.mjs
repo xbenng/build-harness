@@ -109,6 +109,6 @@ export class Recaps {
 
 	async get(week) {
 		if (!validWeek(week)) return null;
-		try { return JSON.parse(await fs.readFile(this.file(week), 'utf8')); } catch { return null; }
+		try { return JSON.parse(await fs.readFile(this.file(week), 'utf8')); } catch { return null; } // state-ok: a weekly record, read only here
 	}
 }

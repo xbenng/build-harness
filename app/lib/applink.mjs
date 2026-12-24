@@ -3,22 +3,23 @@
 // A request whose User-Agent carries "BuildApp/" means the app is installed and signed in; for 8 days after the last one, chat
 // links in notifications use buildapp://. Its free signing lasts 7 days, so an app that stopped being used falls back to https.
 // APP_LINKS=0 turns it off.
-import { readFileSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 import path from 'node:path';
 
 const WINDOW = 8 * 86400_000;
-let file = null, seenAt = 0, savedAt = 0;
+let file = null, seenAt = 0, savedAt = 0, readOnly = false;
 
 export function appLinkInit(dataDir) {
 	file = path.join(dataDir, 'app-seen.json');
-	try { seenAt = Number(JSON.parse(readFileSync(file, 'utf8')).at) || 0; } catch { seenAt = 0; }
+	const r = loadStateSync(file, () => ({})); seenAt = Number(r.data.at) || 0; readOnly = !r.writable; // unreadable: left as it is (lib/store.mjs)
 	savedAt = seenAt;
 }
 
 export function sawApp(ua, now = Date.now()) {
 	if (!/\bBuildApp\//.test(ua || '')) return false;
 	seenAt = now;
-	if (file && now - savedAt > 3600_000) { savedAt = now; fs.writeFile(file, JSON.stringify({ at: now })).catch(() => {}); }
+	if (file && !readOnly && now - savedAt > 3600_000) { savedAt = now; fs.writeFile(file, JSON.stringify({ at: now })).catch(() => {}); }
 	return true;
 }
 

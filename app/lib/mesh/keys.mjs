@@ -65,7 +65,7 @@ export async function saveIdentity(file, identity) {
 	await fsp.rename(tmp, file);
 }
 export async function loadIdentity(file) {
-	const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
+	const raw = JSON.parse(await fsp.readFile(file, 'utf8')); // state-ok: written once (wx), never replaced; a bad one is an error
 	if (raw?.v !== 1 || raw.alg !== SIG_ALG) throw fail(`${file}: not a ${SIG_ALG} identity (v1)`);
 	return identityFrom(crypto.createPrivateKey({ key: unb64(raw.key), format: 'der', type: 'pkcs8' }));
 }

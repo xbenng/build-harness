@@ -104,8 +104,12 @@ function chatIds(box) {
 // DOMPurify's default list of link targets plus a Windows drive path ("C:\x" is "C:%5Cx" once marked has encoded it, "C:/x"): without it the sanitizer
 // drops the href of [x](C:\Users\me\a.html) as an unknown "c:" scheme and the link is dead; linkFiles() (js/viewer.js localRef) then points it at the viewer.
 const URI_OK = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[A-Za-z]:(?:[\\/]|%5C)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+/* Task lists (Ben, 2026-12-23: "md checkmarks not rendered properly in non edit mode"): marked draws "- [ ]" / "- [x]" as a disabled
+   <input>, which the sanitizer below drops (no form controls), so the boxes vanished. Each becomes a drawn box (span[data-task],
+   app.css) first; code is escaped by then, so only marked's own checkbox (or the same tag typed as HTML) matches. */
+const taskBoxes = (html) => html.replace(/<input (checked="" )?disabled="" type="checkbox"> ?/g, (_, c) => `<span data-task="${c ? 1 : 0}" role="img" aria-label="${c ? 'Done' : 'Not done'}"></span>`);
 function md(text, opts = {}) {
-	const box = h('div', { class: 'prose', html: DOMPurify.sanitize(marked.parse(String(text || '')), { ALLOWED_URI_REGEXP: URI_OK, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'video', 'audio', 'source', 'picture', 'link', 'meta', 'base', 'svg', 'math'], FORBID_ATTR: ['style', 'id', 'name', 'class', 'srcset', 'ping', 'background', 'poster'] }) });
+	const box = h('div', { class: 'prose', html: DOMPurify.sanitize(taskBoxes(marked.parse(String(text || ''))), { ALLOWED_URI_REGEXP: URI_OK, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'video', 'audio', 'source', 'picture', 'link', 'meta', 'base', 'svg', 'math'], FORBID_ATTR: ['style', 'id', 'name', 'class', 'srcset', 'ping', 'background', 'poster'] }) });
 	for (const img of box.querySelectorAll('img')) { const lp = mdHooks.localRef(img.getAttribute('src'), { dir: opts.dir }); if (lp) img.setAttribute('src', mdHooks.fileUrl(lp, { raw: true, box: [Math.min(innerWidth, opts.dir ? 1600 : 760)] })); } // the width it is shown at (.prose img), shrunk by the server (lib/picsize.mjs)
 	for (const img of box.querySelectorAll('img')) { const src = img.getAttribute('src') || ''; if (!/^(\/(?!\/)|data:image\/)/.test(src)) img.replaceWith(h('a', { href: src }, img.getAttribute('alt') || src || 'image')); }
 	for (const a of box.querySelectorAll('a')) { const r = appRoute(a.getAttribute('href')); if (r != null) { a.setAttribute('href', '/' + r); a.dataset.route = r; a.removeAttribute('target'); if (r.startsWith('#/s/')) chatChip(a, r.slice(4)); continue; } a.target = '_blank'; a.rel = 'noopener noreferrer'; }

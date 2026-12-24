@@ -24,6 +24,7 @@
    - Asleep: board rows only go to a live concierge (recent_updates covers the rest at its next turn, as before); a follow row wakes it,
      since following was asked for. */
 import fs from 'node:fs/promises';
+import { loadState } from './store.mjs';
 
 // the kind of an update, from a board row's state ("finished, waiting for review", "waiting for Ben's answer", "needs Ben", "done", "working")
 // or a follow item's text ("followed from now on: it has finished. …"): a finish first, since its gist may say "failed" or "waiting"
@@ -41,11 +42,11 @@ export class ConciergeNotes {
 	}
 	async load() {
 		if (!this.file) return;
-		let rows = []; try { rows = JSON.parse(await fs.readFile(this.file, 'utf8')).rows || []; } catch {}
-		for (const r of rows) if (r && r.source === 'follow' && !this.rows.has(r.chat || `card:${r.card}`)) this.add(r, 'follow'); // a newer row for that chat wins
+		const st = await loadState(this.file, () => ({})); this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		for (const r of Array.isArray(st.data.rows) ? st.data.rows : []) if (r && r.source === 'follow' && !this.rows.has(r.chat || `card:${r.card}`)) this.add(r, 'follow'); // a newer row for that chat wins
 	}
 	save() {
-		if (!this.file) return;
+		if (!this.file || this.readOnly) return;
 		const rows = [...this.rows.values()].filter((r) => r.source === 'follow');
 		this.saving = (this.saving || Promise.resolve()).then(async () => { const tmp = this.file + '.tmp'; await fs.writeFile(tmp, JSON.stringify({ rows }), { mode: 0o600 }); await fs.rename(tmp, this.file); }).catch((e) => console.error('[concierge] notes save', e.message));
 	}

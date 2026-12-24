@@ -6,7 +6,7 @@
 //
 // This is a remote shell as `sean`. It listens on 127.0.0.1 only, sits behind
 // Caddy on the tailnet, and additionally refuses every tailnet device that is
-// not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
+// not on ALLOW_IPS (the original author's round 2: his laptop and phone; a second phone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted, startRestartWakes } from './lib/restart-wakes.mjs';
 import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { putNewMode, newModeOf } from './lib/new-mode.mjs'; import { PrWatch } from './lib/pr-watch.mjs';
@@ -55,7 +55,7 @@ import { promptsRoutes } from './routes/prompts.mjs';
 import { sharedPromptRoutes } from './routes/shared-prompt.mjs';
 import { accountsRoutes } from './routes/accounts.mjs';
 import { memoryRoutes } from './routes/memory.mjs'; import { recapRoutes } from './routes/recap.mjs'; import { releaseNotesRoutes } from './routes/release-notes.mjs'; import { wireReleaseNotes } from './lib/release-notes.mjs'; import { askModel } from './lib/autoname.mjs';
-import { Store, loadState, onStateNotice } from './lib/store.mjs';
+import { Store, loadState, loadStateSync, onStateNotice } from './lib/store.mjs';
 import { ChatManager, projectName, setScratch, ACCOUNTS, DEFAULT_ACCOUNT, accountEnv, inAccount, maxWorking, setMaxWorking } from './lib/chat.mjs';
 import { Auth } from './lib/auth.mjs';
 import { Push } from './lib/push.mjs';
@@ -168,7 +168,7 @@ const vizHist = new History({ dir: path.join(DATA, 'cache', 'vizhist'), list: ()
 	exists: async (paths) => { const out = paths.map(() => true), end = Date.now() + 3000; for (let i = 0; i < paths.length && Date.now() < end; i += 8) { const done = await Promise.race([Promise.all(paths.slice(i, i + 8).map((p, k) => fs.stat(p).then((st) => { out[i + k] = !st.isDirectory(); }, (e) => { out[i + k] = !(e?.code === 'ENOENT' || e?.code === 'ENOTDIR'); }))).then(() => true), new Promise((r) => setTimeout(() => r(false), 1500))]); if (!done) break; } return out; },
 	log: (m) => console.log(m) });
 // what deploy.sh installed (DEPLOY dir/.deployed.json: commit, branch, dirty), read once at boot (architecture review, 2026-11-25)
-const DEPLOYED = (() => { try { const d = JSON.parse(readFileSync(path.join(HERE, '.deployed.json'), 'utf8')); return { commit: d.commit || null, branch: d.branch || null, dirty: Boolean(d.dirty) }; } catch { return {}; } })(); setDeployedCommit(DEPLOYED.commit); // the Settings version of a native install
+const DEPLOYED = (() => { try { const d = JSON.parse(readFileSync(path.join(HERE, '.deployed.json'), 'utf8')); return { commit: d.commit || null, branch: d.branch || null, dirty: Boolean(d.dirty) }; } catch { return {}; } })(); setDeployedCommit(DEPLOYED.commit); // the Settings version of a native install // state-ok: written by the deploy, read only here
 let versionCache = { key: '', version: 'dev', asked: 0 }; // asked: when a /v/ miss last made pageVersion() look again (at most once a second)
 function pageVersion() { versionCache.asked = Date.now();
 	// the page's own ES modules (public/js/*.js) count too, so open pages reload when one changes; voice/, viz/ and the other pages do not
@@ -206,7 +206,7 @@ devices.onRevoke = (id) => push.dropPaired(id); devices.onPair = (d) => notifier
 // profiles added from Settings (Ben, 2026-11-16: "be able to add a new profile"): kept in DATA_DIR/accounts.json next to the
 // unit's ACCOUNTS, each with its own Claude Code config folder ~/.claude-<name>
 const ACCT_FILE = path.join(DATA, 'accounts.json');
-const addedAccounts = () => { try { return JSON.parse(readFileSync(ACCT_FILE, 'utf8')); } catch { return []; } };
+const addedAccounts = () => loadStateSync(ACCT_FILE, () => [], { isOk: Array.isArray }).data; // at boot; Add profile re-reads it itself (routes/accounts.mjs)
 for (const a of addedAccounts()) if (a?.name && a?.dir && !ACCOUNTS.some((x) => x.name === a.name)) ACCOUNTS.push({ name: a.name, dir: a.dir });
 // the shared prompt (lib/shared-prompt.mjs; Ben, 2026-11-19): every profile's CLAUDE.md imports one file. Only the instance whose
 // DATA_DIR is named by SHARED_PROMPT_LINK (the unit sets its own) writes profiles' CLAUDE.md: shells inside build inherit the unit's
@@ -503,7 +503,7 @@ const ROUTES = new Routes([
 	...toolsRoutes({ tools, runningBy, plugins, commands: chat.commands, machines: () => chat.machineTools, restart: (match) => chat.restartRunning(match) }),
 	...promptsRoutes({ chat }),
 	...sharedPromptRoutes({ SP, SP_LINK, SP_EDIT, ACCOUNTS }),
-	...accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, addedAccounts, loginFor, loginExpiry }),
+	...accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, loginFor, loginExpiry }),
 	...micsRoutes({ mics, store, UUID }),
 	...modelsRoutes({ chat }),
 	...meRoutes({ auth }),

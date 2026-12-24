@@ -3,7 +3,7 @@
 // computer showing the page can reach. Kept in <MESH_DIR>/code.json: { <machine>: { use, ssh, tunnel } }.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { readJson } from './store.mjs';
+import { loadStateSync } from './store.mjs';
 
 export const USES = ['auto', 'tunnel', 'ssh', 'off'];
 const TUNNEL = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/, SSH = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@)?[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/;
@@ -22,7 +22,7 @@ export const watchLocalName = (fn) => { onLocalName = fn; HERE.call('code.status
 export class MachineCode {
 	constructor({ dir, remotes, now = Date.now }) {
 		this.file = path.join(dir, 'code.json'); this.remotes = remotes; this.now = now; this.seen = new Map(); this.writing = Promise.resolve();
-		const d = readJson(this.file, {}); this.d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+		const r = loadStateSync(this.file, () => ({})); this.d = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 	}
 	machine(id) { if (id === 'local') return HERE; const m = this.remotes()?.get(id); if (!m) throw Object.assign(new Error('no such machine'), { status: 404 }); return m; }
 	set(id, { use = 'auto', ssh = '', tunnel = '' } = {}) {
@@ -33,6 +33,7 @@ export class MachineCode {
 		if (use === 'ssh' && !ssh) throw bad('Type the SSH host first.');
 		this.d[id] = { use, ssh, tunnel };
 		const text = JSON.stringify(this.d, null, 1), tmp = `${this.file}.${process.pid}.tmp`;
+		if (this.readOnly) return this.writing;
 		return (this.writing = this.writing.catch(() => {}).then(async () => { await fsp.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 }); await fsp.writeFile(tmp, text, { mode: 0o600 }); await fsp.rename(tmp, this.file); }));
 	}
 	// what the machine's agent finds; the last answer for a minute, and while it is offline. old: an agent from before this

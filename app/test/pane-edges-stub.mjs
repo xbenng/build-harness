@@ -50,6 +50,14 @@ try {
 		const g = await box(page, '#viewer .view-resize'), head = await box(page, '#viewer .view-head');
 		const handle = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('#viewer .view-resize'), '::after'); return { op: +c.opacity, h: parseFloat(c.height) }; });
 		check(`${name}: the viewer's edge is a strip a finger can find (44 px), below its header, with a handle shown`, g && g.w >= 44 && g.y >= head.y + head.h - 1 && handle.op > 0.2 && handle.h >= 40, JSON.stringify({ g, handle }));
+		// each handle sits at the middle of its whole divider (the strip starts below the headers) and is one solid colour (Ben, 12-23)
+		const mids = await page.evaluate(() => [['#drawer-resize', '#drawer'], ['#viewer .view-resize', '#viewer']].map(([g, pane]) => {
+			const e = document.querySelector(g), p = document.querySelector(pane); if (!e || !p || !e.offsetWidth) return { g, off: true };
+			const c = getComputedStyle(e, '::after'), r = e.getBoundingClientRect(), pr = p.getBoundingClientRect();
+			const rgba = c.backgroundColor.match(/[\d.]+/g) || [], alpha = c.backgroundColor.startsWith('rgba') || c.backgroundColor.includes('/') ? +rgba[3] : 1;
+			return { g, mid: Math.round(r.top + parseFloat(c.top)), want: Math.round(pr.top + pr.height / 2), op: +c.opacity, alpha, bg: c.backgroundColor };
+		}));
+		for (const m of mids) if (!m.off) check(`${name}: ${m.g}'s handle is centred on the divider and solid`, Math.abs(m.mid - m.want) <= 2 && m.op === 1 && m.alpha === 1, JSON.stringify(m));
 		const w0 = await vw(), atMost = await page.evaluate((h) => innerWidth - (h ? 0 : 320) - 340, hid);
 		check(`${name}: with the sidebar shown the pane opens no wider than leaves the chat 340 px`, w0 <= atMost + 1, `${w0} vs ${atMost}`);
 		await drag(Math.round(g.cx), Math.round(g.cy), -200); const w1 = await vw();

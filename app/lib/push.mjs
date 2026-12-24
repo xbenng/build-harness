@@ -8,7 +8,7 @@
 
 import webpush from 'web-push';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, chmodSync } from 'node:fs';
-import { readJson } from './store.mjs';
+import { loadStateSync } from './store.mjs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 const APPS_MAX = 10;
@@ -28,8 +28,7 @@ export class Push {
 		this.apns = apns; // lib/apns.mjs Apns (or a stub with send(device, msg)); null: app tokens are kept but nothing is sent
 		this.file = file;
 		mkdirSync(path.dirname(file), { recursive: true });
-		this.data = readJson(file, {});
-		if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
+		const r = loadStateSync(file, () => ({})); this.data = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		if (!this.data.vapid) this.data.vapid = webpush.generateVAPIDKeys();
 		this.data.subs ||= [];
 		this.data.apps ||= [];
@@ -37,7 +36,7 @@ export class Push {
 		this.sendImpl = send || ((sub, payload, opts) => webpush.sendNotification(sub, payload, opts)); // injectable for tests
 		this.save();
 	}
-	save() { const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.data, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
+	save() { if (this.readOnly) return; const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.data, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
 	get publicKey() { return this.data.vapid.publicKey; }
 
 	// paired: the remote-access device that signed up (lib/devices.mjs id), so removing that device stops its pushes too (dropPaired)

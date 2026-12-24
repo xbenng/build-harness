@@ -173,7 +173,7 @@ test('the page keeps the same numbers (js/compaction.js), and the meter colours 
 	// the figures follow the chat's setting when the last measurement was under another one (Ben, 2026-12-14: the ring said 600k for a chat set to Auto)
 	const old = { used: 541_000, max: 633_000, threshold: 600_000, auto: true, percent: 85, for: '600000' };
 	assert.equal(ctxFor(old, { value: 600_000 }), old, 'measured on the same setting: the CLI\'s own figures');
-	{ // the row's Auto label follows the chat's window (David Drexler, 2026-12-18)
+	{ // the row's Auto label follows the chat's window (a contributor's report, 2026-12-18)
 		const cm = await fs.readFile(new URL('../public/js/compaction.js', import.meta.url), 'utf8');
 		const { name } = new Function(`${cm.slice(cm.indexOf('export const FLOOR'), cm.indexOf('const LOSS')).replace(/export /g, '')}; return { name };`)();
 		assert.equal(ctxFor({ used: 1, max: 433_000, for: '400000' }, { value: 'auto' }).max, 1_000_000, 'measured under a number: Auto is the 1M window');

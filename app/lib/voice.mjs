@@ -8,7 +8,7 @@
 // Speech engines are a separate local service, voice-svc (NAS workspace/tools/voice-svc). OpenAI speech was removed on
 // 2026-11-27 (Ben: "drop openai tts"); see the note at SVC and cleanOpenai below.
 
-import { readJson, writeJsonAtomic } from './store.mjs';
+import { loadStateSync, writeJsonAtomic } from './store.mjs';
 import { busyWhy } from './chat.mjs';
 import { chatLink } from './applink.mjs'; import { heardSaid, heardCut, heardResume, heardPlays, heardRef } from './voice-heard.mjs';
 import { ttsMp3, ttsPieces, speakOne, estimateMs } from './voice-tts.mjs';
@@ -109,13 +109,12 @@ export class Voice {
 		this.chat = chat; this.store = store; this.sections = sections; /* the server's lib/sections.mjs instance (voice-commands falls back to its own over the store) */ this.file = file; this.account = account;
 		this.interpret = interpret; this.nluLog = fileLog(path.join(path.dirname(file), 'voice-nlu.log')); // the command model (lib/voice-nlu.mjs); tests replace `interpret`
 		this.decisions = new Decisions({ dir: path.join(path.dirname(file), 'voice') }); this.audio = new VoiceAudio({ dir: path.join(path.dirname(file), 'voice', 'audio'), decisions: this.decisions, on: keepAudio }); // keepAudio: App Settings switch (prefs keepVoiceAudio)
-		this.cfg = readJson(file, {});
-		if (!this.cfg || typeof this.cfg !== 'object' || Array.isArray(this.cfg)) this.cfg = {};
+		const st = loadStateSync(file, () => ({})); this.cfg = st.data; this.cfgReadOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		this.spoken = new SpokenLog({ dir: path.join(path.dirname(file), 'voice', 'spoken') }); setLexicon(this.lexicon); // what was spoken per reply; his pronunciations
 		if (cleanOpenai(this.cfg)) { console.log('[voice] removed the saved OpenAI speech settings (OpenAI speech was dropped on 2026-11-27)'); this.save(); }
 		if (!this.cfg.token) { this.cfg.token = randomBytes(24).toString('base64url'); this.save(); }
 	}
-	save() { writeJsonAtomic(this.file, this.cfg, 0o600); }
+	save() { if (!this.cfgReadOnly) writeJsonAtomic(this.file, this.cfg, 0o600); }
 	// his pronunciations (Settings → Conversation; lib/speech-text.mjs lexicon): { word: how to say it }
 	get lexicon() { const l = this.cfg.lexicon; return l && typeof l === 'object' && !Array.isArray(l) ? l : {}; }
 	setLexicon(entries) { this.cfg.lexicon = entries; this.save(); setLexicon(entries); }

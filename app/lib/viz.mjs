@@ -12,7 +12,7 @@
 //   memory.current = bytes. CHAT_SCOPE=0 (no scopes) leaves both null.
 import { placeOf } from './vizplace.mjs';
 import { promises as fs } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { loadState } from './store.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process'; import { isRemote } from './machine.mjs';
@@ -134,7 +134,7 @@ let MCP_CONF = null;
 function mcpConfigured() {
 	if (MCP_CONF) return MCP_CONF; MCP_CONF = new Set();
 	for (const f of [path.join(HOME, '.claude.json'), path.join(HOME, '.claude-work', '.claude.json')]) {
-		try { const j = JSON.parse(readFileSync(f, 'utf8')); const add = (o) => { for (const k of Object.keys(o || {})) MCP_CONF.add(k.replace(/[^A-Za-z0-9_-]/g, '_').replace(/_/g, ' ')); }; add(j.mcpServers); for (const pr of Object.values(j.projects || {})) add(pr?.mcpServers); } catch {}
+		try { const j = JSON.parse(readFileSync(f, 'utf8')); const add = (o) => { for (const k of Object.keys(o || {})) MCP_CONF.add(k.replace(/[^A-Za-z0-9_-]/g, '_').replace(/_/g, ' ')); }; add(j.mcpServers); for (const pr of Object.values(j.projects || {})) add(pr?.mcpServers); } catch {} // state-ok: Claude Code's MCP settings, read only
 	}
 	return MCP_CONF;
 }
@@ -672,7 +672,7 @@ export class NetLedger {
 	constructor(file) { this.file = file; this.sites = new Map(); this.seen = new Set(); this.loaded = false; this.dirty = false; this.savedAt = 0; this.saving = false; }
 	async load() {
 		if (this.loaded) return; this.loaded = true;
-		try { const j = JSON.parse(await fs.readFile(this.file, 'utf8')); for (const [k, v] of Object.entries(j.sites || {})) if (v && typeof v === 'object') this.sites.set(k, { n: v.n | 0, fails: v.fails | 0, first: Number(v.first) || 0, last: Number(v.last) || 0, lan: Boolean(v.lan), links: Array.isArray(v.links) ? v.links.filter((l) => l && typeof l.url === 'string' && cleanUrl(l.url) === l.url).slice(0, 40) : [], chats: Array.isArray(v.chats) ? v.chats.filter((q) => q && typeof q.id === 'string').slice(0, 12).map((q) => ({ id: q.id, n: q.n | 0, title: typeof q.title === 'string' ? q.title : '', at: Number(q.at) || 0 })) : [] }); if (Array.isArray(j.seen)) for (const id of j.seen) if (typeof id === 'string') this.seen.add(id); } catch {}
+		const st = await loadState(this.file, () => ({})), j = st.data; this.readOnly = !st.writable; /* unreadable: never saved over (lib/store.mjs) */ for (const [k, v] of Object.entries(j.sites || {})) if (v && typeof v === 'object') this.sites.set(k, { n: v.n | 0, fails: v.fails | 0, first: Number(v.first) || 0, last: Number(v.last) || 0, lan: Boolean(v.lan), links: Array.isArray(v.links) ? v.links.filter((l) => l && typeof l.url === 'string' && cleanUrl(l.url) === l.url).slice(0, 40) : [], chats: Array.isArray(v.chats) ? v.chats.filter((q) => q && typeof q.id === 'string').slice(0, 12).map((q) => ({ id: q.id, n: q.n | 0, title: typeof q.title === 'string' ? q.title : '', at: Number(q.at) || 0 })) : [] }); if (Array.isArray(j.seen)) for (const id of j.seen) if (typeof id === 'string') this.seen.add(id);
 	}
 	add(agents) {
 		// oldest first (the feed lists calls newest first): the latest call's time, outcome and place in the lists must win
@@ -693,7 +693,7 @@ export class NetLedger {
 		if (this.sites.size > 400) for (const [k] of [...this.sites].sort((x, y) => x[1].last - y[1].last).slice(0, this.sites.size - 400)) this.sites.delete(k);
 	}
 	async save(now = Date.now()) {
-		if (!this.dirty || this.saving || now - this.savedAt < 20_000) return; this.saving = true; this.dirty = false; this.savedAt = now;
+		if (this.readOnly || !this.dirty || this.saving || now - this.savedAt < 20_000) return; this.saving = true; this.dirty = false; this.savedAt = now;
 		try { const tmp = this.file + '.tmp'; await fs.writeFile(tmp, JSON.stringify({ sites: Object.fromEntries(this.sites), seen: [...this.seen].slice(-8000) }), { mode: 0o600 }); await fs.rename(tmp, this.file); } catch (e) { this.dirty = true; console.error('[viz] ledger:', e?.message); } finally { this.saving = false; }
 	}
 	out(max = 48) { return [...this.sites].sort((x, y) => y[1].last - x[1].last).slice(0, max).map(([site, v]) => ({ site, n: v.n, fails: v.fails, first: v.first, last: v.last, lan: v.lan, chats: v.chats.slice(0, 6), links: v.links.slice(0, 10) })); }

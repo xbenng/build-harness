@@ -18,7 +18,7 @@
 //   - A write that fails is not swallowed: pairing is rolled back and a revoke reports it (the device stays refused until the restart).
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { readJson } from './store.mjs';
+import { loadStateSync } from './store.mjs';
 
 export const DEVICE_COOKIE = 'build_device';
 export const CODE_MS = 10 * 60_000;
@@ -57,7 +57,7 @@ const validRow = (d) => d && typeof d === 'object' && /^[A-Za-z0-9_-]{16}$/.test
 export class Devices {
 	constructor({ file, now = () => Date.now(), log = () => {}, touchMs = 60_000, saveDelayMs = 5000 }) {
 		this.file = file; this.now = now; this.log = log; this.touchMs = touchMs; this.saveDelayMs = saveDelayMs;
-		const d = readJson(file, { devices: [] }); // at boot (before listening): a corrupt file is set aside, not a crash
+		const r = loadStateSync(file, () => ({ devices: [] })), d = r.data; this.readOnly = !r.writable; // at boot (before listening): a corrupt file is set aside, an unreadable one left as it is and never saved over (lib/store.mjs)
 		this.byId = new Map((Array.isArray(d?.devices) ? d.devices : []).filter(validRow).map((x) => [x.id, { id: x.id, hash: x.hash, name: cleanName(x.name) || 'A device', createdAt: Number(x.createdAt) || 0, lastUsedAt: Number(x.lastUsedAt) || 0, lastIp: String(x.lastIp || '').slice(0, 64) }]));
 		this.saved = new Map([...this.byId.values()].map((x) => [x.id, x.lastUsedAt]));
 		this.code = null;      // { code: sha, secret: sha, exp, tries }
@@ -74,6 +74,7 @@ export class Devices {
 	// returned rejects when this write failed (callers that must know: redeem, revoke, rename); the chain itself goes on to the next write.
 	save() {
 		clearTimeout(this.timer); this.timer = null;
+		if (this.readOnly) return this.writing;
 		for (const d of this.byId.values()) this.saved.set(d.id, d.lastUsedAt);
 		const data = JSON.stringify({ v: 1, devices: [...this.byId.values()] }, null, 1) + '\n';
 		const p = this.writing.then(async () => {

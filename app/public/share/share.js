@@ -268,7 +268,7 @@ function describeMemory(memories) { const n = memories.length; return { cat: 'me
 
 /* ----- markdown as build draws it, without its links into the file viewer (local paths are plain text here) ----- */
 function md(text, opts = {}) {
-	const box = h('div', { class: 'prose', html: DOMPurify.sanitize(marked.parse(String(text || '')), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'video', 'audio', 'source', 'picture', 'link', 'meta', 'base', 'svg', 'math'], FORBID_ATTR: ['style', 'id', 'name', 'class', 'srcset', 'ping', 'background', 'poster'] }) });
+	const box = h('div', { class: 'prose', html: DOMPurify.sanitize(marked.parse(String(text || '')).replace(/<input (checked="" )?disabled="" type="checkbox"> ?/g, (_, c) => `<span data-task="${c ? 1 : 0}" role="img" aria-label="${c ? 'Done' : 'Not done'}"></span>`), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'video', 'audio', 'source', 'picture', 'link', 'meta', 'base', 'svg', 'math'], FORBID_ATTR: ['style', 'id', 'name', 'class', 'srcset', 'ping', 'background', 'poster'] }) });
 	for (const img of box.querySelectorAll('img')) if (!img.getAttribute('src')) img.replaceWith(h('span', { class: 'nolink' }, img.getAttribute('alt') || 'image'));
 	for (const a of box.querySelectorAll('a')) {
 		const href = a.getAttribute('href') || '';

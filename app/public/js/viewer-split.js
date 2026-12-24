@@ -4,48 +4,42 @@ import { iconSvg, icon } from '/js/icons.js';
 import { initInlFold } from '/js/inl-fold.js';
 import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion } from '/js/gesture.js';
 
-/* Split screen on a phone (Ben, 2026-11-30, task board: "add split screen file view on mobile similar to desktop view. add a
-   button to toggle while viewing the file. make the shade adjustable and come from top"). On a wide screen the viewer is a pane
-   beside the chat; on a phone it covered the chat. Split puts it in a shade that drops from the top, with the chat below it and
-   still usable (read a reply, type, tap another file link and the shade shows that one). The header's split button (btn())
-   toggles split and full screen while a file is open; the choice is kept per browser (localStorage viewer-split, default full
-   screen). The grip at the shade's foot (grip()) sets its height, a share of the app's height (viewer-splitf, --vsplit); dragged
-   near the top it closes (a swipe up on the header had no room: it sits at the top), as does a swipe to the right anywhere on it. The layout is CSS only:
-   #app.vsplit.viewing under 900 px, the chat's header hidden (Ben: "dont need chat header displayed"); a wide touch screen splits too (WIDE_SPLIT, 12-23); none in a viewer tab of its own. Called by viewer.js's
-   initViewer() with $app, the wide-screen query, STANDALONE, its state V (V.head, V.stack), closeViewer() and back() (viewerBack);
-   does nothing at load.
-   Then (Ben, same day): "in split mode, just show the file at top, dont even show the file menu header bar". The shade has no
-   header: the file starts at the top, and the grip strip at its foot carries the only controls, ‹ back (when there is a
-   back stack), full screen and ✕ (grip(); its back button follows the stack each time the viewer repaints its header), and the
-   header's "Updated" / "Deleted" mark, mirrored. */
+/* Split screen (Ben, 2026-11-30 and after): the shade from the top, its foot strip, the button, the per-chat record, the wide tablet's split
+   and the upright cover: docs/features/file-viewer.md ("split"); initViewerSplit() below, called by viewer.js's initViewer(), nothing at load. */
 // The files pane pulled out by a finger (phone: app.js; wide: initWideFilesSwipe). Why and how: docs/features/file-viewer.md "The pane follows the finger"
 const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160;
-export function initFilesPull({ V, $app, wide, open, fill, warm, close }) {
-	let p = null, settleT = 0, mo = null, wired = false;
-	// a pull or settle cut short (the viewer closed under it: Ctrl+E, a chat switch) leaves nothing behind: no transform, no drag classes
-	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; V.el.style.removeProperty('--settle'); $app.classList.remove('vpull'); };
-	const lost = () => { if (p) api.end(performance.now(), false); }; // the finger's lift will not come (app switch, Stage Manager, the window turned): settle by distance
+export function initFilesPull({ V, $app, wide, open, fill, warm, close, split }) {
+	let p = null, settleT = 0, mo = null, wired = false, G = null;
+	// pulled in while the split is on: from the top right, the header and transcript moving with it (docs/features/file-viewer.md)
+	const geo = () => { const A = $app.clientHeight, f = parseFloat($app.style.getPropertyValue('--vsplit')) || 0.45, H = Math.max(Math.min(150, A * 0.35), Math.min(f * A, Math.max(A * 0.35, A - 210))), log = document.getElementById('log'), top = document.getElementById('top'), w = wide.matches;
+		const th = top?.offsetHeight || 0, pad = w && top ? Math.max(0, parseFloat(getComputedStyle(top).paddingTop) - 6) : 0, pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 4, d = w ? H - pad : H - th;
+		return { w: innerWidth - (w && !$app.classList.contains('side-hidden') ? document.getElementById('drawer')?.offsetWidth || 0 : 0), log, top: w ? top : null, dl: pinned ? 0 : d, dt: d }; };
+	const ty = (el, y) => { if (el) el.style.transform = y ? `translateY(${Math.round(y)}px)` : ''; };
+	const unG = () => { if (G) { ty(G.log, 0); ty(G.top, 0); G = null; } $app.classList.remove('vpsplit', 'vpset', 'vpull'); };
+	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; $app.style.removeProperty('--settle'); $app.classList.remove('vpull'); unG(); };
+	const lost = () => { if (p) api.end(performance.now(), false); };
 	const hook = () => { if (mo || !V.el) return; mo = new MutationObserver(() => { if (V.el.hidden) drop(); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); V.body.addEventListener('scroll', () => { V.scrolledFiles = V.body.scrollTop > 2; }, { passive: true }); };
 	if (warm && matchMedia('(pointer: coarse)').matches) setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => { warm(); hook(); }), 2000);
-	const at = (el, x) => { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; };
+	const at = (el, x, g) => { if (!g) { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; return; } const k = 1 - Math.min(1, x / g.w); el.style.transform = `translate(${(k * 100).toFixed(2)}%, ${(-k * 100).toFixed(2)}%)`; ty(g.log, (1 - k) * g.dl); ty(g.top, (1 - k) * g.dt); };
 	const api = { get on() { return p !== null; },
 		begin(ts) {
-			clearTimeout(settleT); open();
+			clearTimeout(settleT); unG(); const g = split?.() ? geo() : null;
+			if (g) { G = g; $app.classList.add('vpull', 'vpsplit'); } open();
 			hook(); if (!wired) { wired = true; addEventListener('blur', lost); addEventListener('pagehide', lost); addEventListener('orientationchange', lost); document.addEventListener('visibilitychange', lost); }
 			V.el.classList.add('vpulled');
-			const w = wide.matches; if (w) $app.classList.add('vpull');
+			const w = wide.matches || Boolean(g); if (w) $app.classList.add('vpull');
 			V.el.classList.remove('vsettle'); V.el.classList.add('vpulling');
-			p = { x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur, raf: 0 }; at(V.el, 0);
+			p = { x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur, raf: 0, g }; at(V.el, 0, g);
 		},
-		move(dx, ts) { const q = p; if (!q) return; q.x = Math.max(0, Math.min(innerWidth, -dx)); q.trail.push(q.x, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(V.el, q.x); }); },
+		move(dx, ts) { const q = p; if (!q) return; q.x = Math.max(0, Math.min(innerWidth, -dx)); q.trail.push(q.x, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(V.el, q.x, q.g); }); },
 		end(ts, lifted) {
 			const s = p; p = null; if (!s) return; cancelAnimationFrame(s.raf);
-			const el = V.el, w = el.offsetWidth || innerWidth, x = Math.min(s.x, w), v = lifted && s.trail.moved ? s.trail.speed(ts) : 0;
+			const el = V.el, w = s.g?.w || el.offsetWidth || innerWidth, x = Math.min(s.x, w), v = lifted && s.trail.moved ? s.trail.speed(ts) : 0;
 			const keep = v > FLICK_V || (v >= -FLICK_V && x > Math.min(w * OPEN_SHARE, OPEN_MAX)), left = keep ? w - x : x, mine = () => V.cur === s.cur && !el.hidden;
-			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; el.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (!keep && mine()) close(); };
+			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; $app.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (s.g) unG(); if (!keep && mine()) close(); };
 			if (reduceMotion() || left < 1) { done(); if (keep && mine()) fill(); return; }
 			const ms = Math.round(Math.max(90, Math.min(180, Math.abs(v) > 0.05 ? left / Math.abs(v) : 180)));
-			el.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); at(el, keep ? w : 0);
+			$app.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); if (s.g) $app.classList.add('vpset'); at(el, keep ? w : 0, s.g);
 			if (keep) requestAnimationFrame(() => requestAnimationFrame(() => { if (mine()) fill(); }));
 			settleT = setTimeout(done, ms + 30);
 		},
@@ -90,9 +84,7 @@ const SP = { on: false, f: 0.45, ready: false };
 const MIN = 0.2, MAX = 0.8, CLOSE_AT = 0.12;
 const SPLIT_SVG = iconSvg('split', 18);
 const FULL_SVG = iconSvg('fullscreen', 18), SIDE_SVG = iconSvg('columns', 18);
-// a wide tablet splits too (html.wsplit for app.css), and in portrait with the sidebar out the file covers the chat's column like a phone's
-// full screen (html.wport; Ben, 12-23: "act like iphone vertical when the side bar is out"). None saved: split on a tablet only in the
-// phone layout. The screen's orientation and size, never the window's height: the keyboard shrinks that (docs/features/file-viewer.md)
+// wide tablets: the split (html.wsplit) and the upright cover (html.wport); defaults and why: docs/features/file-viewer.md
 const splits = () => !STANDALONE && (!wide.matches || TABLET()), tall = () => !wide.matches || (screen.orientation?.type ? screen.orientation.type.startsWith('portrait') : innerHeight > innerWidth);
 // the saved choice, read once on first use; none saved: split on a tablet, full screen elsewhere (docs/features/file-viewer.md)
 const TABLET = () => Math.min(screen.width || 0, screen.height || 0) >= 700 && matchMedia('(pointer: coarse)').matches;
@@ -101,8 +93,8 @@ function load() {
 	try { const saved = localStorage.getItem('viewer-split'); SP.on = saved == null ? TABLET() && !wide.matches : saved === '1'; let w0 = innerWidth; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; port(); if (localStorage.getItem('viewer-split') == null && TABLET() && SP.on === wide.matches) set(!wide.matches, false); }); /* a turn changes the width; the keyboard only the height */ SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
 	$app.classList.toggle('vsplit', SP.on && !STANDALONE); $app.style.setProperty('--vsplit', String(SP.f)); document.documentElement.classList.toggle('wsplit', TABLET()); port();
 }
-const port = () => document.documentElement.classList.toggle('wport', TABLET() && wide.matches && tall()); // a wide tablet held upright
-const covers = () => wide.matches && !STANDALONE && document.documentElement.classList.contains('wport') && !$app.classList.contains('side-hidden'); // the sidebar out: the file covers the chat's column, or splits it, never beside it
+const port = () => document.documentElement.classList.toggle('wport', TABLET() && wide.matches && tall());
+const covers = () => wide.matches && !STANDALONE && document.documentElement.classList.contains('wport') && !$app.classList.contains('side-hidden');
 const on = () => { load(); return SP.on && splits(); };
 function set(v, keep = true) { // keep: also the default for chats with no record of their own (a restored chat's choice is not)
 	SP.on = v; if (keep) try { localStorage.setItem('viewer-split', v ? '1' : '0'); } catch {}

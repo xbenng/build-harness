@@ -5,7 +5,7 @@
 // the home folder, its list read, and stopped, with no message sent. A project's own skills join with the first chat that runs in it.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { readJson } from './store.mjs';
+import { loadStateSync } from './store.mjs';
 import { isRemote } from './machine.mjs';
 
 const MAX_FOLDERS = 60, MAX_NAMES = 1000, DESC = 140, FRESH = 24 * 3600_000, RETRY = 10 * 60_000; // folders kept per machine and profile (the oldest go), names per list, characters of a description; how long an asked list counts, and the wait after a failed ask
@@ -17,7 +17,7 @@ const oneLine = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); 
 export class CommandMemory {
 	constructor(dataDir, { saveMs = 1000, now = Date.now } = {}) {
 		this.file = dataDir ? path.join(dataDir, 'commands.json') : null; this.saveMs = saveMs; this.now = now; this.timer = null; this.writing = Promise.resolve(); this.ask = null; this.asking = new Map(); this.failed = new Map();
-		const d = this.file ? readJson(this.file, {}) : {}; this.d = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+		const r = this.file ? loadStateSync(this.file, () => ({})) : { data: {}, writable: true }; this.d = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 	}
 	// a process started: `names` from its init message; describe(): its commands with descriptions, asked once, never awaited by the chat
 	learn(v, names, describe = null, skills = null) {
@@ -72,8 +72,9 @@ export class CommandMemory {
 		for (const l of lists) for (const c of l) n.set(c, (n.get(c) || 0) + 1);
 		return [...n].filter(([, k]) => k * 2 >= lists.length).map(([c]) => c);
 	}
-	save() { if (!this.file || this.timer) return; this.timer = setTimeout(() => { this.timer = null; this.flush(); }, this.saveMs); this.timer.unref?.(); }
+	save() { if (!this.file || this.readOnly || this.timer) return; this.timer = setTimeout(() => { this.timer = null; this.flush(); }, this.saveMs); this.timer.unref?.(); }
 	flush() {
+		if (!this.file || this.readOnly) return this.writing;
 		const tmp = `${this.file}.${process.pid}.tmp`, text = JSON.stringify(this.d);
 		return (this.writing = this.writing.then(async () => { await fs.writeFile(tmp, text); await fs.rename(tmp, this.file); }).catch((e) => console.error('[commands] save', e.message)));
 	}

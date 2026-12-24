@@ -24,7 +24,7 @@ export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const RUN_RE = /^\d{8}-\d{6}$/;
 
 const sh = (cmd, args, { timeout = 30_000, env } = {}) => new Promise((resolve) => execFile(cmd, args, { timeout, killSignal: 'SIGKILL', maxBuffer: 4 << 20, env: env || baseEnv() }, (err, stdout, stderr) => resolve({ ok: !err, code: err?.code ?? 0, out: String(stdout || ''), err: String(stderr || '') })));
-const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } };
+const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } }; // state-ok: job.json and run records, read only (jobs are saved as job.toml)
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 // cjob's own validator, so build and the CLI can never disagree about what a valid job is

@@ -96,7 +96,7 @@ function credentials() {
 	if (process.env.ANTHROPIC_API_KEY) return { apiKey: process.env.ANTHROPIC_API_KEY };
 	try {
 		const f = path.join(defaultConfigDir(), '.credentials.json');
-		const o = JSON.parse(readFileSync(f, 'utf8')).claudeAiOauth;
+		const o = JSON.parse(readFileSync(f, 'utf8')).claudeAiOauth; // state-ok: Claude Code's credentials, read only
 		if (o?.accessToken && (!o.expiresAt || o.expiresAt > Date.now() + 5000)) return { authToken: o.accessToken };
 	} catch {}
 	return null;

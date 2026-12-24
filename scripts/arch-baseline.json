@@ -3,15 +3,18 @@
 		"app/lib/apns.mjs": 2,
 		"app/lib/applink.mjs": 1,
 		"app/lib/askreply.mjs": 4,
-		"app/lib/auth.mjs": 4,
+		"app/lib/auth.mjs": 5,
 		"app/lib/bgreply.mjs": 1,
 		"app/lib/board.mjs": 4,
 		"app/lib/chat.mjs": 44,
+		"app/lib/commands.mjs": 1,
 		"app/lib/desktop-drivers.mjs": 9,
-		"app/lib/desktop.mjs": 9,
+		"app/lib/desktop.mjs": 8,
+		"app/lib/devices.mjs": 1,
 		"app/lib/follows.mjs": 1,
 		"app/lib/http.mjs": 4,
 		"app/lib/jobs.mjs": 6,
+		"app/lib/machine-code.mjs": 1,
 		"app/lib/meeting-watch.mjs": 3,
 		"app/lib/meeting.mjs": 13,
 		"app/lib/memlog.mjs": 3,
@@ -19,7 +22,7 @@
 		"app/lib/notify.mjs": 4,
 		"app/lib/projects-file.mjs": 2,
 		"app/lib/prompts.mjs": 7,
-		"app/lib/push.mjs": 4,
+		"app/lib/push.mjs": 5,
 		"app/lib/restart-hold.mjs": 7,
 		"app/lib/scope.mjs": 1,
 		"app/lib/script.mjs": 4,
@@ -28,14 +31,16 @@
 		"app/lib/share.mjs": 8,
 		"app/lib/shared-prompt.mjs": 12,
 		"app/lib/spares.mjs": 3,
-		"app/lib/store.mjs": 8,
+		"app/lib/store.mjs": 7,
 		"app/lib/term.mjs": 1,
 		"app/lib/tools.mjs": 1,
 		"app/lib/transcripts.mjs": 34,
 		"app/lib/viz.mjs": 1,
 		"app/lib/voice-nlu.mjs": 4,
+		"app/lib/voice.mjs": 1,
 		"app/lib/voices.mjs": 3,
 		"app/lib/vscode.mjs": 8,
+		"app/lib/wakes.mjs": 1,
 		"app/routes/accounts.mjs": 1,
 		"app/routes/meeting.mjs": 1,
 		"app/routes/sessions.mjs": 1,
@@ -83,10 +88,10 @@
 		"app/lib/board.mjs": 847,
 		"app/lib/chat.mjs": 2077,
 		"app/lib/viz.mjs": 803,
-		"app/public/app.js": 723,
+		"app/public/app.js": 726,
 		"app/public/js/sidebar.js": 1002,
 		"app/public/js/transcript.js": 967,
-		"app/public/js/viewer.js": 1113,
+		"app/public/js/viewer.js": 1118,
 		"app/server.mjs": 726
 	},
 	"exit": {
@@ -415,6 +420,55 @@
 			"from": 6,
 			"to": 8,
 			"reason": "store.mjs 6 -> 8: not new IO. loadStateSync (the one sync loader for state files, issue #117) holds readJson's old readFileSync + renameSync; the two counted calls are readJson and the Store constructor calling it, both at startup. spares.mjs and voices.mjs swap their readFileSync for a loadStateSync call (net 0)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/auth.mjs",
+			"from": 4,
+			"to": 5,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/commands.mjs",
+			"from": 0,
+			"to": 1,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/devices.mjs",
+			"from": 0,
+			"to": 1,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/machine-code.mjs",
+			"from": 0,
+			"to": 1,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/push.mjs",
+			"from": 4,
+			"to": 5,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/voice.mjs",
+			"from": 0,
+			"to": 1,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
+		},
+		{
+			"rule": "sync",
+			"file": "app/lib/wakes.mjs",
+			"from": 0,
+			"to": 1,
+			"reason": "readJson() -> loadStateSync() in auth, commands, devices, machine-code, push, voice, wakes (+1 each): not new IO. These constructors read their file once at startup exactly as before; readJson's name hid the sync read from this counter (a known gap), loadStateSync's does not. store.mjs falls by one (readJson is gone), desktop.mjs by one (its list is read with the async loadState), restart-wakes uses the async loadState (issue #117)"
 		}
 	]
 }

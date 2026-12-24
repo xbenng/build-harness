@@ -15,7 +15,7 @@ const OUT = process.argv[2] || '/tmp/e2e-meetings-ui';
 const HERE = import.meta.dirname;
 await fs.mkdir(OUT, { recursive: true });
 const F = await fs.mkdtemp(path.join(os.tmpdir(), 'build-mtgtest-'));
-const P = path.join(F, 'p'), W = path.join(F, 'w'), WS = path.join(F, 'ws'), PROJ = path.join(WS, 'parlay-engine');
+const P = path.join(F, 'p'), W = path.join(F, 'w'), WS = path.join(F, 'ws'), PROJ = path.join(WS, 'quartz-engine');
 const enc = (p) => p.replace(/[^a-zA-Z0-9]/g, '-');
 await fs.mkdir(PROJ, { recursive: true }); await fs.mkdir(P, { recursive: true }); await fs.mkdir(W, { recursive: true });
 const memDir = path.join(P, 'projects', enc(PROJ), 'memory');
@@ -43,7 +43,7 @@ const errs = [];
 const browser = await launch();
 const hhmm = (at) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 try {
-	// ---- plant: one chat in the parlay-engine folder, three meetings (gaps over 5 s), minutes for the first
+	// ---- plant: one chat in the quartz-engine folder, three meetings (gaps over 5 s), minutes for the first
 	const { j: { id } } = await api('POST', '/api/sessions', { cwd: PROJ });
 	await api('PATCH', `/api/sessions/${id}`, { meeting: true });
 	const now = Date.now(), line = (who, text, at) => api('POST', `/api/meeting/${id}/line`, { who, text, at });
@@ -81,7 +81,7 @@ try {
 		check(K('chat pane hidden, sidebar entry lit'), await page.locator('#chat').isHidden() && (await page.locator('#open-mtg.on').count()) === 1);
 		const pump = rows.filter({ hasText: 'Pump order' });
 		const t = await pump.textContent();
-		check(K('row: project tag, speakers, open actions'), /parlay-engine/.test(t) && /2 speakers/.test(t) && /1 open action/.test(t), t);
+		check(K('row: project tag, speakers, open actions'), /quartz-engine/.test(t) && /2 speakers/.test(t) && /1 open action/.test(t), t);
 		check(K('project tag is tinted'), (await pump.locator('.mtg-proj').getAttribute('style') || '').includes('--fc'));
 		await page.screenshot({ path: `${OUT}/${kind}-list.png` });
 
@@ -147,8 +147,8 @@ try {
 		check(K('move to a new name'), (await api('GET', `/api/meetings/${a.mid}`)).j.project === 'field-ops' && /field-ops/.test(await page.locator('.mtg-meta').textContent()));
 		check(K('nothing created in the workspace'), !(await fs.stat(path.join(WS, 'field-ops')).catch(() => null)));
 		await page.locator('#toast button', { hasText: 'Undo' }).click();
-		await waitFor(async () => (await api('GET', `/api/meetings/${a.mid}`)).j.project === 'parlay-engine');
-		check(K('Undo moves it back'), (await api('GET', `/api/meetings/${a.mid}`)).j.project === 'parlay-engine');
+		await waitFor(async () => (await api('GET', `/api/meetings/${a.mid}`)).j.project === 'quartz-engine');
+		check(K('Undo moves it back'), (await api('GET', `/api/meetings/${a.mid}`)).j.project === 'quartz-engine');
 
 		// write minutes on one with none (503 path)
 		await page.goto(BASE + '/#/meetings/' + b.mid); await page.waitForSelector('.mtg-head');
@@ -200,13 +200,13 @@ try {
 		await page.click('#mt-gloss'); await page.waitForSelector('#gl-text');
 		check(K('glossary sheet: empty file, read-only lists'), (await page.inputValue('#gl-text')) === '' && (await page.locator('#gl-auto').count()) === 1 && (await page.locator('#gl-people').count()) === 1);
 		await sleep(500); if (kind === 'desktop') await page.screenshot({ path: `${OUT}/desktop-glossary.png` });
-		await page.fill('#gl-text', '## Terms\nKomatsu — customer\nPLC-4400\n');
+		await page.fill('#gl-text', '## Terms\nAcme — customer\nQX-7731\n');
 		await page.click('#gl-save');
 		check(K('saved: a toast says so'), await waitFor(async () => /Glossary saved/.test(await page.locator('#toast').textContent()), { timeout: 5000 }));
-		check(K('saved: the API has it'), (await api('GET', '/api/meetings/glossary/ops')).j.text?.includes('PLC-4400'));
+		check(K('saved: the API has it'), (await api('GET', '/api/meetings/glossary/ops')).j.text?.includes('QX-7731'));
 		await page.goto(BASE + '/#/meetings'); await page.reload(); await page.waitForSelector('.mtg-row');
 		await page.goto(BASE + '/#/meetings?project=ops'); await page.waitForSelector('#mt-gloss:not([hidden])'); await page.click('#mt-gloss'); await page.waitForSelector('#gl-text');
-		check(K('reload: the sheet shows what was saved'), (await page.inputValue('#gl-text')).includes('Komatsu — customer'));
+		check(K('reload: the sheet shows what was saved'), (await page.inputValue('#gl-text')).includes('Acme — customer'));
 		// a stale Save: the file changed under the open sheet -> the typed text stays, the fresh file is shown, Overwrite anyway saves
 		await page.fill('#gl-text', 'Typed by hand\n');
 		await api('PUT', '/api/meetings/glossary/ops', { text: 'Changed elsewhere\n' });
@@ -237,7 +237,7 @@ try {
 		const page = await (await ctx(browser, 'desktop')).newPage();
 		page.on('pageerror', (e) => errs.push(`project page: ${e.message}`));
 		await page.goto(BASE + '/#/projects'); await page.waitForSelector('.mm-card');
-		await page.locator('.mm-card', { hasText: 'parlay-engine' }).click();
+		await page.locator('.mm-card', { hasText: 'quartz-engine' }).click();
 		await page.waitForSelector('.mtg-block .mtg-row', { timeout: 10000 });
 		const n = await page.locator('.mtg-block .mtg-row').count();
 		check('project page: a Meetings section with the project\'s meetings', n === 1 && /Meetings · 1/.test(await page.locator('.mtg-block .bd-sep').textContent()), String(n));

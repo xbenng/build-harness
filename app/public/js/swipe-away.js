@@ -163,8 +163,9 @@ export function swipeClose(el, o) {
 			if (quick && e.timeStamp - t0 > 350) { tx = null; return; } // not started within 350 ms: a held press, iOS selecting text
 			if (Math.abs(dy) > 12) rightOk = false; // a vertical scroll began: no swipe right in this touch
 			if (rightOk && along(dx, dy, 14, 1.5)) grab('right', tx);
-			else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) { side = true; return; } // sideways: the browser's
-			else if (t.clientY > lastY && o.down?.(e.target)) grab('down', lastY);
+			else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2 && !(rightOk && dx > 0)) { side = true; return; } // sideways: the browser's. Not a right sweep still
+			// on its way to 14 px: iOS reports every pixel, and a finger's slow start used to land here at 11-14 px and never close (Ben, 12-23)
+			else if (t.clientY > lastY && !(rightOk && dx > Math.abs(dy)) && o.down?.(e.target)) grab('down', lastY); // not a right sweep drifting down a pixel
 			else { lastY = t.clientY; lastT = e.timeStamp; return; }
 		}
 		if (e.cancelable) e.preventDefault();

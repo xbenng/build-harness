@@ -274,7 +274,7 @@ export function createPdfOutline({ dataDir, slot = (fn) => fn(), timeoutMs = 30_
 	// src: the Word file a converted PDF came from ({ path, st }), whose heading styles then make the outline
 	async function outline(real, st, pages, src) {
 		const k = keyOf(real, st, src), file = path.join(dir, `${k}.json`);
-		try { const out = JSON.parse(await fs.readFile(file, 'utf8')); const now = new Date(); fs.utimes(file, now, now).catch(() => {}); return out; } catch {}
+		try { const out = JSON.parse(await fs.readFile(file, 'utf8')); const now = new Date(); fs.utimes(file, now, now).catch(() => {}); return out; } catch {} // state-ok: a cache
 		if ((failed.get(k) || 0) > Date.now()) return null;
 		if (!inflight.has(k)) inflight.set(k, build(real, st, pages, file, src).catch(() => null).then((out) => { if (!out) { if (failed.size > 500) failed.clear(); failed.set(k, Date.now() + 10 * 60_000); } return out; }).finally(() => inflight.delete(k)));
 		return inflight.get(k);

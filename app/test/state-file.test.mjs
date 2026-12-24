@@ -113,3 +113,44 @@ test('Voices: an unreadable voices.json is never saved over; bad JSON is set asi
 	const v = new Voices(f); assert.equal(v.readOnly, true); const ver = v.ver; v.save(); assert.equal(v.ver, ver + 1);
 	chmodSync(f, 0o600); assert.equal(readFileSync(f, 'utf8'), '{"people":{"ann":{}}}');
 });
+
+// the rest of the owners (second part of the issue): each one, given a file it cannot read, starts empty, still works in memory, and
+// leaves the file as it was; the file is listed for Settings (readOnlyStates)
+test('every owner leaves an unreadable file as it was, and Settings lists it', async (t) => {
+	if (asRoot) return t.skip('root reads anything');
+	const { readOnlyStates } = await import('../lib/store.mjs');
+	const { Outbox } = await import('../lib/outbox.mjs');
+	const { Follows } = await import('../lib/follows.mjs');
+	const { BgReplies } = await import('../lib/bgreply.mjs');
+	const { Shares, Suggestions } = await import('../lib/share.mjs');
+	const { Devices } = await import('../lib/devices.mjs');
+	const { Auth } = await import('../lib/auth.mjs');
+	const { CommandMemory } = await import('../lib/commands.mjs');
+	const { Notifier } = await import('../lib/notify.mjs');
+	const { ConciergeNotes } = await import('../lib/concierge-notes.mjs');
+	const d = fresh(), keep = '{"kept":true}';
+	const file = (n) => { const f = path.join(d, n); unreadable(f, keep); return f; };
+	const cases = [
+		['outbox.json', async (f) => { const o = new Outbox({ file: f, deliver: async () => {} }); await o.load(); assert.equal(o.readOnly, true); await o.save(); }],
+		['follows.json', async (f) => { const o = new Follows({ file: f, state: () => null, card: () => null, deliver: () => {} }); assert.equal(o.readOnly, true); o.save(); await o.saving; }],
+		['bg-replies.json', async (f) => { const o = new BgReplies({ file: f, state: () => null, deliver: () => {} }); assert.equal(o.readOnly, true); await o.save(); }],
+		['share.json', async (f) => { const o = new Shares({ file: f }); assert.equal(o.readOnly, true); o.setEnabled(true); assert.equal(o.enabled, true); }],
+		['suggestions.json', async (f) => { const o = new Suggestions({ file: f }); assert.equal(o.readOnly, true); o.save(); }],
+		['devices.json', async (f) => { const o = new Devices({ file: f }); assert.equal(o.readOnly, true); await o.save(); }],
+		['auth.json', async (f) => { const o = new Auth({ file: f }); assert.equal(o.readOnly, true); o.save(); }],
+		['notify.json', async (f) => { const o = new Notifier({ file: f }); assert.equal(o.readOnly, true); o.setSettings({ level: 'all' }); }],
+		['concierge-notes.json', async (f) => { const o = new ConciergeNotes({ file: f, concierge: () => null, view: () => null, send: () => {}, note: () => {} }); await o.load(); assert.equal(o.readOnly, true); o.save(); await o.saving; }],
+	];
+	for (const [n, run] of cases) await run(file(n));
+	const cmd = path.join(d, 'cmd'); mkdirSync(cmd); unreadable(path.join(cmd, 'commands.json'), keep);
+	const c = new CommandMemory(cmd, { saveMs: 1 }); assert.equal(c.readOnly, true); c.save(); await c.flush();
+	for (const [n] of cases) { chmodSync(path.join(d, n), 0o600); assert.equal(readFileSync(path.join(d, n), 'utf8'), keep, n); }
+	chmodSync(path.join(cmd, 'commands.json'), 0o600); assert.equal(readFileSync(path.join(cmd, 'commands.json'), 'utf8'), keep);
+	assert.equal(readdirSync(d).filter((n) => n.includes('.tmp')).length, 0);
+	for (const n of [...cases.map(([x]) => x), 'commands.json']) assert.ok(readOnlyStates().includes(n), n);
+});
+test('the outbox wants a list: an object is set aside', async () => {
+	const { Outbox } = await import('../lib/outbox.mjs');
+	const d = fresh(), f = path.join(d, 'outbox.json'); writeFileSync(f, '{"id":1}');
+	const o = new Outbox({ file: f, deliver: async () => {} }); await o.load(); assert.equal(o.readOnly, false); assert.equal(corrupt(d, 'outbox.json').length, 1);
+});
