@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.24-1",
+    "edge": "2026.12.24-2",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.24-2",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:080a242dc8d244f099ef3dcf3269b31d59ecf3f4c9990119939b8024e70e47b3",
+          "sizeBytes": 4045216223
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:9597bae7f907306360848946bab78fc4d50f2d4fe688893864a6766733799b04",
+          "sizeBytes": 2682167367
+        }
+      },
+      "changes": [
+        "Chats can keep a task list again on current Claude models, so the progress card has something to show."
+      ]
+    },
     {
       "version": "2026.12.24-1",
       "date": "2026-12-24",

@@ -33,7 +33,7 @@ import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from 
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, workTasks, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
-import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { transcriptFileOf } from './transcript-file.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
+import { baseEnv, taskTools } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { transcriptFileOf } from './transcript-file.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
@@ -233,7 +233,7 @@ export class Live {
 		this.resumedAt = resumeAt || null;
 
 		// progress bars (Ben, 2026-11-16): every command this session starts inherits the file build watches (see ChatManager.pollProgress)
-		const env = accountEnv(view.account), pfile = view.mgr.progressFile(view.id);
+		const env = taskTools(accountEnv(view.account)), pfile = view.mgr.progressFile(view.id);
 		// who pays (lib/spares.mjs): the profile's own login, or a spare's token over the same config folder (same tools)
 		chatEnv(env, view.pay); this.payer = isRemote(view.machine) && view.payKey ? view.payKey : view.pay?.login || view.account; // a remote chat is its machine's account's profile chat; an account no profile uses is tracked on its own (payKey) // a spare's credential outranks everything else; no OAuth token otherwise (lib/host-chat.mjs chatEnv)
 		this.local = isLocal(this.model) && startLocal(this, env, view); this.env = env; this.compact = startCompact(meta, this.mgr.compactPrefs, env); // compact: where this process compacts (lib/compaction.mjs, read once at start) // a local model: its own server, no Anthropic login (lib/local-llm.mjs). run_script's commands (lib/script.mjs) get the same env as Claude's own
