@@ -57,7 +57,7 @@ test('nameChat leaves out the board\'s note after the thought', async () => {
 test('titleCase: words capitalized, short joining words lower case, names and acronyms as written', () => {
 	assert.equal(titleCase('iPhone widgets for build'), 'iPhone Widgets for Build');
 	assert.equal(titleCase('build frozen on the Mac?'), 'Build Frozen on the Mac?');
-	assert.equal(titleCase('Lockheed 400V pack proposals in HA'), 'Lockheed 400V Pack Proposals in HA');
+	assert.equal(titleCase('Northwind 400V pack proposals in HA'), 'Northwind 400V Pack Proposals in HA');
 	assert.equal(titleCase('/rename auto-name'), '/rename Auto-Name');
 	assert.equal(titleCase("today's calendar"), "Today's Calendar");
 	assert.equal(titleCase('what to look for'), 'What to Look For');
@@ -76,12 +76,12 @@ test('cleanTitle tidies what the model says', () => {
 	assert.equal(cleanTitle(''), null);
 	// no "Topic: detail" or dash separators; times, URLs and hyphenated words stay
 	assert.equal(cleanTitle('Approval cards: Haiku check'), 'Approval Cards Haiku Check');
-	assert.equal(cleanTitle('Lockheed - proposal'), 'Lockheed Proposal');
+	assert.equal(cleanTitle('Northwind - proposal'), 'Northwind Proposal');
 	assert.equal(cleanTitle('Voice — echo fixes'), 'Voice Echo Fixes');
 	assert.equal(cleanTitle('Board fixes:'), 'Board Fixes');
 	assert.equal(cleanTitle('10:30 standup notes'), '10:30 Standup Notes');
 	assert.equal(cleanTitle('Wi-Fi Setup on the Pi'), 'Wi-Fi Setup on the Pi');
-	assert.equal(cleanTitle('Lockheed proposal update and pricing review'), 'Lockheed Proposal Update'); // no dangling "and"
+	assert.equal(cleanTitle('Northwind proposal update and pricing review'), 'Northwind Proposal Update'); // no dangling "and"
 	assert.equal(cleanTitle('Foo -'), 'Foo'); assert.equal(cleanTitle('- Foo'), 'Foo');
 	assert.equal(hasSeparator('Rename: Haiku'), true); assert.equal(hasSeparator('Wi-Fi 10:30'), false);
 	assert.ok(cleanTitle('word '.repeat(40)).length <= 80);

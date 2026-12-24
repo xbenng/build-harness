@@ -5,7 +5,7 @@
 //    {kind: 'group', key, label, rows, children, count, newest, problems, accounts}]  a folder with projects inside; rows = its own
 //   cards, count = the folders with memory inside it, problems and accounts = over the whole fold (its own cards too)
 // Paths inside the workspace (root) nest by their path there, Home's subfolders under Home (~), anything else stands alone at the top.
-// A folder with no memory of its own and one thing inside is folded into it ("projects/magnix"); siblings sort newest change first.
+// A folder with no memory of its own and one thing inside is folded into it ("projects/northwind"); siblings sort newest change first.
 const segsOf = (r, root, home) => {
 	const p = r.path;
 	if (!p) return [`\0${r.folder || r.name}`]; // folder unknown: its own top-level entry

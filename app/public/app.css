@@ -84,7 +84,7 @@ a { color: var(--accent); }
 .dot.unread { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .unread-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: auto; }
 @keyframes pulse { 50% { opacity: .35; } }
-.drawer-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--line); }
+.drawer-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px max(12px, calc(env(safe-area-inset-bottom) + 6px)); border-top: 1px solid var(--line); } /* 6 less over the home indicator, level with the composer's buttons (2026-12-23) */
 .link { color: var(--muted); font-size: var(--fs-14); text-decoration: none; padding: 12px 12px; }
 .empty { color: var(--muted); font-size: var(--fs-14); padding: 16px 12px; text-align: center; }
 
@@ -359,7 +359,7 @@ html.wide-tables .log .prose .tblbox.over > .tablewrap > table, html.wide-tables
 .jump { position: absolute; right: auto; left: 50%; transform: translateX(-50%); bottom: calc(var(--composer-h) + 12px); z-index: 5; width: 38px; height: 38px; border-radius: 50%; background: var(--surface); color: var(--accent); border: 2px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-soft, transparent), var(--shadow-2); font-size: var(--fs-18); } /* centred in the chat column, with an accent outline and a soft glow when something new lands below (Ben, 2026-11-16/17) */
 
 /* ---------- composer ---------- */
-#composer { padding: 6px 12px calc(env(safe-area-inset-bottom) + 8px); background: var(--bg); }
+#composer { padding: 6px 12px max(8px, calc(env(safe-area-inset-bottom) + 2px)); background: var(--bg); } /* 6 less over the home indicator, with the sidebar foot (Ben, 2026-12-23: "a modest trim") */
 html.kb #composer { padding-bottom: 8px; } /* the keyboard covers the home indicator */
 #composer > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 .box { display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-16); padding: 4px 6px; box-shadow: var(--shadow-1); }
@@ -464,6 +464,7 @@ html.kb #composer { padding-bottom: 8px; } /* the keyboard covers the home indic
 /* ---------- bottom sheet ---------- */
 #sheet-scrim { position: fixed; inset: 0 0 calc(-1 * var(--lost)) 0; z-index: var(--z-sheet-scrim); background: var(--scrim); }
 .sheet { position: fixed; z-index: var(--z-sheet); left: 0; right: 0; bottom: var(--floor); max-height: min(86vh, calc(var(--app-h) - 30px)); outline: 0; overflow-y: auto; background: var(--bg); border-radius: var(--r-16) var(--r-16) 0 0; padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); box-shadow: var(--shadow-up); }
+html.kb .sheet { padding-bottom: 16px; } /* on the keyboard: no home-indicator pad (Quick thought sat 50pt over the keys, 2026-12-23) */
 .sheet::before { content: ""; display: block; width: 38px; height: 4px; border-radius: var(--r-4); background: var(--line); margin: 4px auto 12px; }
 .sheet { transition: transform var(--dur-2) var(--ease-out); overscroll-behavior-y: none; } .sheet.dragging { transition: none; } /* swipe down: follows the finger, then slides out or snaps back */
 .sheet h2 { font-size: var(--fs-16); margin: 0 44px 8px 0; }
@@ -827,14 +828,23 @@ input, textarea, select { font-size: max(16px, 1em); }
 	.view-head > .vbtn:first-child { left: -8px; width: 34px; }
 	.view-head > .vclose { right: -8px; width: 38px; }
 	.view-head > .vsplitbtn { right: 30px; width: 36px; }
-	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) { flex-direction: column; }
-	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { position: relative; inset: auto; z-index: var(--z-sticky); order: -1; flex: 0 0 calc(var(--vsplit, .45) * 100%); min-height: min(150px, 35%); max-height: max(35%, calc(100% - 210px)); /* a few lines of chat and the message box always fit, keyboard up or not (a very short screen splits 35/65) */ border-bottom: 1px solid var(--line); box-shadow: var(--shadow-2); animation: vshade-in .24s cubic-bezier(.2, .8, .2, 1); }
-	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat { flex: 1 1 0; min-height: 0; }
-	html:not(.popout) #app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) #top { display: none; } /* Ben, 2026-11-30: "dont need chat header displayed": the shade sits right on the transcript */
+	#app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) { flex-direction: column; }
+	#app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { position: relative; inset: auto; z-index: var(--z-sticky); order: -1; flex: 0 0 calc(var(--vsplit, .45) * 100%); min-height: min(150px, 35%); max-height: max(35%, calc(100% - 210px)); /* a few lines of chat and the message box always fit, keyboard up or not (a very short screen splits 35/65) */ border-bottom: 1px solid var(--line); box-shadow: var(--shadow-2); animation: vshade-in .24s cubic-bezier(.2, .8, .2, 1); }
+	#app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat { flex: 1 1 0; min-height: 0; }
+	html:not(.popout) #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) #top { display: none; } /* Ben, 2026-11-30: "dont need chat header displayed": the shade sits right on the transcript */
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { padding-top: env(safe-area-inset-top, 0px); } /* no header in the shade: the file starts under the status bar */
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-head { display: none; } /* Ben, 2026-11-30: "just show the file at top, dont even show the file menu header bar" */
 	#app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip { position: relative; display: flex; align-items: center; gap: 2px; flex: none; height: 34px; padding: 0 6px; margin-top: -1px; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--line); }
 }
+/* the files pane pulled in by a finger while the split is on (Ben, 2026-12-23: "show the pane coming in from top/right and move the transcript
+   accordingly proportional to the gesture movement"): the layout stays as it was (the rules above skip .vpull) and the pane is drawn in
+   its docked box, which js/viewer-split.js initFilesPull moves in from the top right while the chat's header and transcript move by the
+   split's own shift; on the settle the split's layout takes over in the same frame. The box is the split's (same clamp as both layouts). */
+#app.vpull.vpsplit > .viewer { position: absolute; top: 0; left: 0; right: 0; bottom: auto; width: auto; height: clamp(min(150px, 35%), calc(var(--vsplit, .45) * 100%), max(35%, calc(100% - 210px))); z-index: var(--z-viewer); }
+@media (min-width: 900px) { html.wsplit #app.vpull.vpsplit:not(.side-hidden) > .viewer { left: var(--side-w, 320px); } }
+#app.vpsplit #top { will-change: transform; } /* not #log: a transform there makes it its blocks' offsetParent and moves the end js/transcript.js follows; it moves only when not at the end */
+#app.vpsplit #composer, #app.vpsplit #convo { position: relative; z-index: 1; } /* a moved transcript (scrolled up) slides under the message box, not over it */
+#app.vpset #log, #app.vpset #top { transition: transform var(--settle, var(--dur-2)) var(--ease-out); }
 /* a tablet in portrait (an iPad: 700-899 px wide and tall enough; Ben, 2026-12-23: "iPad can't scroll header buttons in portrait mode on side page",
    after split became the tablet default): the shade keeps the viewer's header, so all its buttons are there (a phone's shade has none, Ben's
    pick of 11-30); its foot is only the drag strip, its buttons being the header's */
@@ -855,9 +865,9 @@ input, textarea, select { font-size: max(16px, 1em); }
 	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > .viewer { grid-area: 1 / 2; width: auto; min-height: 0; border-left: 0; border-bottom: 1px solid var(--line); z-index: var(--z-sticky); animation: vshade-in .24s cubic-bezier(.2, .8, .2, 1); }
 	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat { grid-area: 2 / 2; min-height: 0; }
 	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat #top { padding-top: 6px; } html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) > #chat.dock-side .deskdock { padding-top: 0; } /* under the shade, not under the status bar */
-	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-resize { display: none; }
-	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip { position: relative; display: flex; align-items: center; flex: none; height: 34px; padding: 0 6px; margin-top: -1px; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--line); }
-	html.wsplit #app.vsplit.viewing:not(.vpull, .boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip .vsbtn { display: none; }
+	html.wsplit #app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .view-resize { display: none; }
+	html.wsplit #app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip { position: relative; display: flex; align-items: center; flex: none; height: 34px; padding: 0 6px; margin-top: -1px; cursor: row-resize; touch-action: none; background: var(--bg); border-top: 1px solid var(--line); }
+	html.wsplit #app.vsplit.viewing:not(.boarding, .jobsing, .terming, .vizing, .desking, .memming, .mtging, .wning) .vshade-grip .vsbtn { display: none; }
 }
 
 /* files pane (2026-11-17): the chat's files and its folder, inside the viewer */
@@ -1539,7 +1549,12 @@ html[data-theme="obsidian"] .pg-st .active i { --wk: var(--working); }
 .srow-wrap.projrun { margin-left: 0; } /* the header is a label now (2026-12-08): its chats sit flush, like Pinned's */
 .jobmore.projmore { margin-left: 24px; }
 /* a group's Show more / Show less (js/group-more.js; Pinned, pinned projects, sections): one line, the two links side by side */
-.grpmore { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 4px 24px; }
+.grpmore { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; margin: 0 0 0 24px; } /* z-index: its links' 44 px touch areas reach over the next header's top padding (it comes later, so it would take those taps) */
+/* a slim footer (Ben, 2026-12-22: "tighten up the vertical space used at footer of sections. still make sure there is a visual cue for
+   section separation"): 28 px tall on every device (31 with a Show more link) and no margin under it (it was the 44 px tap height on touch: 48 px from a group's last chat to the next header, now 28);
+   the touch targets keep 44 px through ::after (below, pointer: coarse). The cue: a hairline above a group header that follows an open
+   group (its chats, footer or empty hint), not between shut headers. */
+:is(.grpmore, .srow-wrap, .sect-empty) + :is(.secthead-wrap, .projhead-wrap)::before { content: ''; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: var(--line); pointer-events: none; }
 .grpmore > .jobmore { margin: 0; max-width: none; }
 /* the group's collapse button at its foot (2026-12-22): an up chevron, quiet like the links beside it */
 .grpmore > .gm-fold { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-8); background: none; color: var(--muted); cursor: pointer; }
@@ -3237,7 +3252,7 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 	.send::after, .jump::after, .sunread::after, .thumb button::after, .ftile .fhide::after, .ftile .fpin::after, .qdot::after, .mhue::after, .mchip::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--tap)) / 2)); }
 	.thumb { overflow: visible; } .thumb img { border-radius: inherit; }
 	.titlebox, .qmark, .optc, .bd-tabs button, .setsheet .chip-f, .sheet .chip-f, .fopen { min-height: var(--tap); }
-	.grpmore { gap: 8px; } .grpmore > .jobmore { min-height: var(--tap); } .grpmore > .gm-fold { width: var(--tap); height: var(--tap); } /* Show more / Show less: whole tap targets, apart (js/group-more.js) */
+	.grpmore { gap: 8px; } .grpmore > .jobmore, .grpmore > .gm-fold { position: relative; min-height: 28px; } .grpmore > .gm-fold { width: var(--tap); height: 28px; } .grpmore > :is(.jobmore, .gm-fold)::after { content: ''; position: absolute; inset: -8px 0; } /* Show more / Show less / collapse: 28 px tall to look at, 44 px to touch (js/group-more.js; 2026-12-22) */
 	.fopen { display: inline-flex; align-items: center; }
 	.linkish, .optc .kfill { position: relative; }
 	.prose .copy { position: absolute; }
@@ -3722,3 +3737,17 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .tag.prtag.failing { color: var(--bad); }
 /* the turn's checklist while the turn runs (js/turn-cards.js): docked above the message box, scrolling inside itself when long */
 .planbar .card.turnplan { margin: 0 0 6px; max-height: 32vh; overflow-y: auto; }
+
+/* Recent files (js/files-recent.js): the Pinned box's quieter sibling, a plain section under it. The heading folds it; Clear and the row × tidy it. */
+.fsec.frecent > .fsech { align-items: center; }
+.frfold { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.frfold::before { content: ''; align-self: center; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); transition: transform .15s ease; }
+.fsec.frecent.folded .frfold::before { transform: rotate(-45deg); }
+.fsec.frecent.folded > :not(.fsech) { display: none; }
+.frclear { margin-left: auto; padding: 2px 8px; border: 0; border-radius: var(--r-4); background: none; color: var(--muted); font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.frclear:hover, .frclear:focus-visible { background: var(--surface); color: var(--fg); outline: 0; }
+.frx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; border-radius: 5px; color: var(--muted); cursor: pointer; opacity: 0; }
+.frx:hover { background: var(--surface); color: var(--fg); }
+.frow:hover .frx, .frow:focus-visible .frx { opacity: 1; }
+@media (hover: none) { .frx { opacity: .8; } }
+@media (pointer: coarse) { .frx { width: 32px; height: 30px; } .frclear { padding: 6px 12px; } .frfold { min-height: 32px; } }

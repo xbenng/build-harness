@@ -6,7 +6,7 @@
 //
 // This is a remote shell as `sean`. It listens on 127.0.0.1 only, sits behind
 // Caddy on the tailnet, and additionally refuses every tailnet device that is
-// not on ALLOW_IPS (Sean, round 2: sean-book and his iPhone; Kristen's iPhone added 2026-10-13).
+// not on ALLOW_IPS (the original author's round 2: his laptop and phone; a second phone added 2026-10-13).
 
 import { Wakes } from './lib/wakes.mjs'; import { recordInterrupted, startRestartWakes } from './lib/restart-wakes.mjs';
 import { sessionsRoutes } from './routes/sessions.mjs'; import { machinesRoutes } from './routes/machines.mjs'; import { wireMachines } from './lib/machines-wire.mjs'; import { putNewMachine } from './lib/machine-projects.mjs'; import { putNewMode, newModeOf } from './lib/new-mode.mjs'; import { PrWatch } from './lib/pr-watch.mjs';

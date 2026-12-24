@@ -35,7 +35,7 @@ async function fakeSvc(words = (_b, i) => `heard ${i}`) {
 async function setup({ keep = true, cmd, svc } = {}) {
 	const dir = tmp(), audio = new AudioStore({ dir, cmd, log: { warn() {} } });
 	const meeting = new Meeting({ dir, svc, audio, keepDefault: () => keep });
-	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Komatsu sync', project: 'parlay-engine' }), gapMs: 60_000, renderMs: 3_600_000, relabelMs: 3_600_000, log: { warn() {} } });
+	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Acme sync', project: 'quartz-engine' }), gapMs: 60_000, renderMs: 3_600_000, relabelMs: 3_600_000, log: { warn() {} } });
 	await records.init();
 	return { dir, audio, meeting, records, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -169,13 +169,13 @@ test('re-transcribe: new words from the clips, n / at / spk / fingerprints untou
 		const [r] = await s.records.list(), before = readFileSync(path.join(s.dir, `${SID}.jsonl`), 'utf8').trim().split('\n').map((x) => JSON.parse(x)), embBefore = readFileSync(path.join(s.dir, `${SID}.emb.jsonl`), 'utf8');
 		await s.records.close(SID); await s.records.idle();
 		svc.seen.length = 0;
-		const rt = new Retranscriber({ meeting: s.meeting, records: s.records, audio: s.audio, svc: svc.url, batch: 2, prompt: () => 'Komatsu, Parlay' });
+		const rt = new Retranscriber({ meeting: s.meeting, records: s.records, audio: s.audio, svc: svc.url, batch: 2, prompt: () => 'Acme, Quartz' });
 		const first = await rt.start(r.mid); assert.equal(first.total, 5);
 		await assert.rejects(rt.start(r.mid), { status: 409 }, 'one job at a time');
 		while (rt.running(r.mid)) await new Promise((x) => setTimeout(x, 10));
 		await s.records.idle();
 		const st = rt.status(r.mid); assert.equal(st.state, 'done'); assert.equal(st.done, 5); assert.equal(st.changed, 5);
-		assert.ok(svc.seen.every((q) => q.prompt === 'Komatsu, Parlay' && q.size > 100));
+		assert.ok(svc.seen.every((q) => q.prompt === 'Acme, Quartz' && q.size > 100));
 		const after = readFileSync(path.join(s.dir, `${SID}.jsonl`), 'utf8').trim().split('\n').map((x) => JSON.parse(x));
 		assert.equal(after.length, 5);
 		after.forEach((l, i) => { assert.equal(l.n, before[i].n); assert.equal(l.at, before[i].at); assert.equal(l.spk, before[i].spk); assert.equal(l.who, before[i].who); assert.notEqual(l.text, before[i].text); assert.match(l.text, /^heard \d+$/); });
@@ -280,7 +280,7 @@ test('the panel is told when saving trouble starts (WAV fallback), once, and whe
 });
 
 test('re-transcribe: an answer that only repeats the spelling list keeps the old words', async () => {
-	const PROMPT = 'Ben Ng, Komatsu, PLC-4400, Zephyr, Ana Lopez';
+	const PROMPT = 'Ben Doe, Acme, QX-7731, Zephyr, Sam Doe';
 	let echo = false;
 	const svc = await fakeSvc((_b, i) => (echo && i % 2 ? `${PROMPT}.` : `heard ${i}`)), s = await setup({ svc: svc.url });
 	try {
@@ -295,7 +295,7 @@ test('re-transcribe: an answer that only repeats the spelling list keeps the old
 		await s.records.idle();
 		const st = rt.status(r.mid), after = readFileSync(path.join(s.dir, `${SID}.jsonl`), 'utf8').trim().split('\n').map((x) => JSON.parse(x).text);
 		assert.equal(st.state, 'done'); assert.equal(st.failed, 0);
-		assert.ok(after.every((t) => !t.includes('Komatsu')), 'the spelling list never became a line');
+		assert.ok(after.every((t) => !t.includes('Acme')), 'the spelling list never became a line');
 		const kept = after.filter((t, i) => t === before[i]).length;
 		assert.equal(kept, 2, 'the two echoed lines keep their old words'); assert.equal(st.changed, 2);
 	} finally { svc.close(); s.cleanup(); }

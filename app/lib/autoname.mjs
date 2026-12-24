@@ -74,7 +74,7 @@ export function cutTitle(t, max = TITLE_MAX) {
 	if (t.length <= max) return t;
 	const w = t.slice(0, max + 1).replace(/\s+\S*$/, '');
 	const cut = (w && w.length <= max ? w : t.slice(0, max)).replace(/[\s,;:\-–—(]+$/, '');
-	return cut.replace(/(?:[\s,]+(?:and|or|nor|but|for|of|to|in|on|at|by|with|the|a|an|from|into|onto|over|as|via|vs|per|&|\+))+$/i, '') || cut; // not "Lockheed proposal update and"
+	return cut.replace(/(?:[\s,]+(?:and|or|nor|but|for|of|to|in|on|at|by|with|the|a|an|from|into|onto|over|as|via|vs|per|&|\+))+$/i, '') || cut; // not "Northwind proposal update and"
 }
 // the title rules shared by the chat namer and the board's dispatcher ("short" field). Ben, 2026-12-08: titles name the topic or goal
 // of the whole chat, never its latest step or status, and never "Topic: detail" (no colon, no dash as a separator).
@@ -83,10 +83,10 @@ const SYS = `You name chat conversations between ${USER_NAME} and Claude (an AI 
 You are given how the chat started (${cap(USER_NAME)}'s first message) and a sample of the whole conversation from start to end, condensed.
 Write ONE short title that names the high-level topic or goal of the chat as a whole: what ${USER_NAME} wanted done or wanted to know. It must still fit when the chat is opened again weeks later.
 - Do NOT describe the latest step, the current status or the outcome: never "Doing X, waiting on Y", "X done", "X stopped", "X: none found", "No trades today", "11 events" and the like.
-- High level, but specific: keep the distinctive names that tell this chat apart from others (platform, device, product, app, company, person, part or model numbers, places: iOS, Mac, Lockheed, Home Assistant, CSB, AirPods). Drop generic filler words before you drop a distinctive name.
+- High level, but specific: keep the distinctive names that tell this chat apart from others (platform, device, product, app, company, person, part or model numbers, places: iOS, Mac, Northwind, Home Assistant, CSB, AirPods). Drop generic filler words before you drop a distinctive name.
 - The last messages are usually a status report: they are not the topic. A follow-up, a fix or a side question within the same goal does not change the topic. Only if the chat moved on for good to a different goal, name that goal.
 Rules: ${TITLE_RULES}; no "Chat about" / "Discussion of" lead-ins and no "chat" / "conversation" at the end.
-Bad -> good: "Hims chews research stopped" -> "Hims Chews Research"; "Meeting brief: none found" -> "Meeting Brief Prep"; "Tailwind order shipped, UPS" -> "Tailwind Order Tracking"; "Robinhood: no trades today" -> "Daily Robinhood Trades"; "Today's calendar: 11 events" -> "Today's Calendar"; "Desktop header: remove Shell" -> "Shell Button on Desktop Header"; "Lockheed: optioned system?" -> "Lockheed Optioned System"; "Widgets: iOS mockup and build" -> "iOS Widgets" (not "Widget Workshop": iOS is what sets it apart).
+Bad -> good: "Zesta chews research stopped" -> "Zesta Chews Research"; "Meeting brief: none found" -> "Meeting Brief Prep"; "Tailwind order shipped, UPS" -> "Tailwind Order Tracking"; "Robinhood: no trades today" -> "Daily Robinhood Trades"; "Today's calendar: 11 events" -> "Today's Calendar"; "Desktop header: remove Shell" -> "Shell Button on Desktop Header"; "Northwind: optioned system?" -> "Northwind Optioned System"; "Widgets: iOS mockup and build" -> "iOS Widgets" (not "Widget Workshop": iOS is what sets it apart).
 Answer with the title only, on one line.`;
 
 // the model's answer as a title (cut to TITLE_MAX at a word boundary, no second model call), or null

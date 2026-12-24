@@ -17,7 +17,7 @@ const tmp = () => mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), 'mshot-'
 const rd = (...p) => readFileSync(path.join(...p), 'utf8');
 async function setup(opts = {}) {
 	const dir = tmp(), meeting = new Meeting({ dir });
-	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Komatsu sync', project: 'parlay-engine' }), gapMs: 10_000, renderMs: 3_600_000, relabelMs: 3_600_000, log: { warn() {} }, ...opts });
+	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Acme sync', project: 'quartz-engine' }), gapMs: 10_000, renderMs: 3_600_000, relabelMs: 3_600_000, log: { warn() {} }, ...opts });
 	await records.init();
 	return { dir, meeting, records, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
