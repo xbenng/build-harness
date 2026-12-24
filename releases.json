@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.24-4",
+    "edge": "2026.12.24-5",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.24-5",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:1605afbd5dc6d392a482552303d0ce8e7f5438daf35dd438128b21bcda37bef8",
+          "sizeBytes": 4045271922
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:236e46525aea4905f2b738f10ec037a0b01d484cecc759188515571d9e535aa7",
+          "sizeBytes": 2682161935
+        }
+      },
+      "changes": [
+        "IPad app: chats and files can open in windows of their own, side by side, from the pop-out button, a long press or by dragging to the edge (needs the next version of the app)."
+      ]
+    },
     {
       "version": "2026.12.24-4",
       "date": "2026-12-24",

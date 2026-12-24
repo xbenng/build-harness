@@ -5,7 +5,7 @@
    opens it) and its state (finished, waiting for you, failed). Folded by default; it is a <details>, so a tap, a click, or Enter /
    Space on the focused row opens the full text, the same on every input (design guide §11). Built by js/transcript.js sysRow();
    the public share page draws the same markup from its own copy (public/share/share.js). Nothing runs at load. */
-import { h, trunc, SITE, api, fail } from '/js/core.js';
+import { h, trunc, SITE, api, fail, appWindows } from '/js/core.js';
 import { iconSvg } from '/js/icons.js';
 import { ICON, NOT_FROM, QT_LABEL, hintLabel } from '/js/injected.js';
 
@@ -43,7 +43,7 @@ export function sysRowEl(inj, o) {
 export function longPressMenu(el, openIt) {
 	let lp = 0, lx = 0, ly = 0, fired = false; const stopLp = () => { clearTimeout(lp); lp = 0; };
 	el.addEventListener('contextmenu', (e) => { if (String(getSelection()) || e.target.closest('a')) return; e.preventDefault(); openIt(); });
-	el.addEventListener('pointerdown', (e) => { fired = false; if (e.pointerType === 'mouse' || e.target.closest('a, button')) return; lx = e.clientX; ly = e.clientY; stopLp(); lp = setTimeout(() => { lp = 0; if (!String(getSelection())) { fired = true; navigator.vibrate?.(8); openIt(); } }, 600); });
+	el.addEventListener('pointerdown', (e) => { fired = false; if (e.pointerType === 'mouse' || e.target.closest(appWindows() ? 'a, button, [data-fp]' : 'a, button')) return; lx = e.clientX; ly = e.clientY; stopLp(); lp = setTimeout(() => { lp = 0; if (!String(getSelection())) { fired = true; navigator.vibrate?.(8); openIt(); } }, 600); });
 	el.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lx, e.clientY - ly) > 10) stopLp(); });
 	for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, stopLp);
 	el.addEventListener('click', (e) => { if (fired) { fired = false; e.preventDefault(); } }, true);

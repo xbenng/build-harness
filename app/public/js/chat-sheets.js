@@ -3,7 +3,7 @@
 // shortcuts list (the Archive search sheet was replaced by the sidebar's Archived fold, 2026-11-29). Moved verbatim out of app.js (Stage 5 of the architecture roadmap, 2026-11-27) like settings.js:
 // pure helpers come from core.js, the app-level pieces they need are handed in by app.js (ctx), and initChatSheets() hands back the sheets
 // app.js opens. The sheet framework itself (openSheet, keyList, radioList...) is js/sheets.js, passed in through ctx.
-import { h, $, api, ago, trunc, toast, fail, swipeUpSend } from '/js/core.js'; import { letter, layoutChar, kl } from '/js/keys.js';
+import { h, $, api, ago, trunc, toast, fail, swipeUpSend, appWindows } from '/js/core.js'; import { letter, layoutChar, kl } from '/js/keys.js';
 import { askConfirm } from '/js/confirm.js';
 import { identicon, identUrl, MARKS } from '/js/marks.js';
 import { discloseRow } from '/js/sheets.js';
@@ -425,7 +425,7 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 	openSheet(h('div', { class: 'setsheet' },
 		h('h2', null, 'This chat'),
 		// first in the list (Ben's task board, 2026-12-05); a computer's window only: a phone has no second window and a popped-out chat is one already
-		fine && !POPOUT ? h('div', { class: 'row popoutrow' }, h('button', { class: 'btn sm', type: 'button', id: 'sheet-popout', title: `Pop out this chat (${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌃' : 'Alt+'}O)`, onclick: () => { closeSheet(); popOut(st.id); } }, icon('popout', 18), 'Pop out into its own window')) : null,
+		(fine || appWindows()) && !POPOUT ? h('div', { class: 'row popoutrow' }, h('button', { class: 'btn sm', type: 'button', id: 'sheet-popout', title: `Pop out this chat (${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌃' : 'Alt+'}O)`, onclick: () => { closeSheet(); popOut(st.id); } }, icon('popout', 18), 'Pop out into its own window')) : null,
 		// the name field with Auto-rename beside it (Ben, 2026-12-02: no Rename button; Enter or leaving the field commits). Auto-rename is
 		// /rename with no words: Haiku names the chat from a summary of all of it (composer.js renameChat)
 		h('div', { class: 'namerow' }, title,

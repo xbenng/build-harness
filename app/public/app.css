@@ -2243,6 +2243,16 @@ html[data-theme="obsidian"] .drawer-foot #new.newbtn:hover { border-color: color
 @media (prefers-reduced-motion: reduce) { .drawer-foot #new.newbtn:hover::before { transform: none; } }
 #popwin svg { display: block; margin: auto; }
 #popwin[hidden] { display: none; }
+/* the iPad app's own windows (js/native-windows.js): a held chat or file link shows build's menu or is dragged to the edge, so not iOS's */
+@media (max-width: 500px) { html.appwindows #popwin { display: none; } }
+html.appwindows :is(a[href^="#/"], a[href^="/#/"], [data-route], [data-fp], .inl, .vpath, #titlebox, .srow) { -webkit-touch-callout: none; -webkit-user-drag: none; }
+/* iPadOS's window buttons sit over the page's top left corner while the window is not full screen; the app says how wide (--win-lights,
+   buildNative.lights): the same bars make room as in the Mac app (html.mac-app, below) */
+html.win-lights #drawer { padding-top: 40px; }
+@media (max-width: 899px) { html.win-lights :is(#top, .bd-top) { padding-left: var(--win-lights); } }
+@media (min-width: 900px) { html.win-lights #app.side-hidden :is(#top, .bd-top) { padding-left: var(--win-lights); } }
+html.win-lights.popout :is(#top, .bd-top), html.win-lights.standalone .view-head { padding-left: var(--win-lights); }
+html.appwindows .nwpress { -webkit-user-select: none; user-select: none; }
 
 /* ⌃F: find in the open chat (Ben, 2026-11-17). Matches are painted with the CSS Custom Highlight API, so the live transcript's DOM is never touched */
 .findbar { display: flex; align-items: center; gap: 4px; margin: 6px 12px 0; padding: 4px 4px 4px 6px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); }

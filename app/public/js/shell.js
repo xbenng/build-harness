@@ -6,7 +6,7 @@
 // inits). test/boot-stub.mjs checks that order. `stale` and `stuck` are `let`s that app.js owns, read and written through `app`. What
 // later inits return (meetDrop, meetBusy, saveDraft, connect) arrives as a wrapper; app.js's own function declarations (go, loadSessions,
 // feed) are hoisted, so they come by value.
-import { $, h, api, toast, fail, lsGet } from '/js/core.js'; import { letter, layoutChar } from '/js/keys.js';
+import { $, h, api, toast, fail, lsGet, appWindows } from '/js/core.js'; import { letter, layoutChar } from '/js/keys.js';
 import { askConfirm } from '/js/confirm.js';
 export function initShell(ctx) {
 const { app, S, $input, go, meetDrop, meetBusy, saveDraft, loadSessions, connect, feed, chatShown, beforePop, syncViewSel } = ctx; // beforePop(chat id?): the viewer hands its file and place to the window about to open
@@ -17,14 +17,13 @@ const { app, S, $input, go, meetDrop, meetBusy, saveDraft, loadSessions, connect
 const POPOUT = /(^|[?&])pop=1(&|$)/.test(location.search.slice(1));
 if (POPOUT) document.documentElement.classList.add('popout');
 const POPS = new Map();
-/* the whole app in a window of its own (Ben, 2026-11-17: "allow putting the whole app into a focus window. add a pop out
-   icon on the chat top bar"): App Settings' "Pop out the whole app" (#popapp) calls popWindow, which opens /?win=1#<this route>
-   as a tabless popup named build-app (sidebar and all, an ordinary main window otherwise); a second press focuses it and moves
-   it to this route. That button is left out in such a window, in a popped-out chat and on touch screens. The top bar's ↗
-   (#popwin) started as this window's button; it now pops out the open chat (popOut, below; app.js wires it). */
+/* the whole app in a window of its own (Ben, 2026-11-17): App Settings' "Pop out the whole app" (#popapp) opens /?win=1#<this route>, an
+   ordinary main window without tabs; a second press focuses it and moves it to this route. The top bar's ↗ (#popwin) is popOut's, below. */
 const APPWIN = /(^|[?&])win=1(&|$)/.test(location.search.slice(1));
 if (APPWIN) document.documentElement.classList.add('appwin');
 let appWin = null;
+// window.open, or in the iPad app a message: the app opens the window (js/native-windows.js)
+const winOpen = (url, name, features) => { if (!appWindows()) return window.open(url, name, features); window.webkit.messageHandlers.build.postMessage({ t: 'window', path: url }); return { closed: true, focus() {} }; };
 function popWindow() {
 	const route = location.hash || '#/';
 	const sid = /^#\/s\/([^/?]+)/.exec(route)?.[1];
@@ -33,7 +32,7 @@ function popWindow() {
 	const aw = (screen.availWidth || 1440), ah = (screen.availHeight || 900);
 	const w = Math.min(1440, Math.max(960, aw - 80)), hh = Math.min(1200, Math.max(600, ah - 60));
 	const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || w) - w) / 2)), top = Math.max(0, Math.round((window.screenY || 0) + 20));
-	const win = window.open('/?win=1' + route, 'build-app', `popup=yes,width=${w},height=${hh},left=${left},top=${top}`);
+	const win = winOpen('/?win=1' + route, 'build-app', `popup=yes,width=${w},height=${hh},left=${left},top=${top}`);
 	if (!win) { toast('The browser blocked the window: allow pop-ups for this site'); return; }
 	handoff(); appWin = win; try { win.focus(); } catch {}
 }
@@ -43,6 +42,7 @@ function popOut(id) {
 	const old = POPS.get(id); if (old && !old.closed) { try { if (old.location.hash !== `#/s/${id}`) old.location.replace(`#/s/${id}`); } catch {} old.focus(); handoff(); return; }
 	const w = Math.min(980, Math.max(480, (screen.availWidth || 1200) - 80)), hh = Math.min(1100, Math.max(400, (screen.availHeight || 900) - 80));
 	const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || w) - w) / 2 + 40)), top = Math.max(0, Math.round((window.screenY || 0) + 40));
+	if (appWindows()) { winOpen(`/?pop=1#/s/${id}`); handoff(); return; }
 	// by name with no URL first: a popup of this chat that another window opened (POPS is per window) is found, not reloaded
 	outOfEvent(() => {
 		const win = window.open('', `build-pop-${id}`, `popup=yes,width=${w},height=${hh},left=${left},top=${top}`);
@@ -61,7 +61,7 @@ function popNew() {
 	const w = Math.min(980, Math.max(480, (screen.availWidth || 1200) - 80)), hh = Math.min(1100, Math.max(400, (screen.availHeight || 900) - 80));
 	const k = ++newN % 6, left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || w) - w) / 2 + 40 + k * 24)), top = Math.max(0, Math.round((window.screenY || 0) + 40 + k * 24)); // cascade, so a second one is not hidden under the first
 	outOfEvent(() => {
-		const win = window.open('/?pop=1#/', `build-new-${Date.now().toString(36)}`, `popup=yes,width=${w},height=${hh},left=${left},top=${top}`);
+		const win = winOpen('/?pop=1#/', `build-new-${Date.now().toString(36)}`, `popup=yes,width=${w},height=${hh},left=${left},top=${top}`);
 		if (!win) { toast('The browser blocked the window: allow pop-ups for this site'); return; }
 		try { win.focus(); } catch {}
 	});
@@ -89,7 +89,7 @@ function popTarget(t) {
 	if (t?.url) { const f = winBox(1280) + ',noopener,noreferrer'; outOfEvent(() => window.open(t.url, '_blank', f)); return; } // noopener: always null back, so no blocked toast
 	const url = t?.fp ? '/#/view?p=' + encodeURIComponent(t.fp) : t?.route?.startsWith('#/view?p=') ? '/' + t.route : t?.route != null ? '/?win=1' + (t.route || '#/') : null;
 	if (!url) return; const f = winBox(t.fp || t.route.startsWith('#/view') ? 980 : 1440);
-	outOfEvent(() => { if (!window.open(url, '_blank', f)) toast('The browser blocked the window: allow pop-ups for this site'); });
+	outOfEvent(() => { if (!winOpen(url, '_blank', f)) toast('The browser blocked the window: allow pop-ups for this site'); });
 }
 // what a link opens, or null: not a link, or a control inside one (the Files pane's pin / copy / hide), or a link that is not a web page
 function linkTarget(el) {
@@ -104,11 +104,8 @@ function linkTarget(el) {
 	if (u.origin === location.origin && u.pathname === '/' && u.hash.startsWith('#/')) return { route: u.hash };
 	return { url: u.href };
 }
-/* An inline file preview opens the same way (Ben, 2026-12-09: "cmd click on inline previews should open in new window"): a picture, PDF
-   pages, a folded text or code row, a player, under a reply or in a Markdown file in the viewer (inlineFiles() in js/viewer.js keeps the
-   file on the holder as `_fp`, with its :line), and a tool step's thumbnail. ⌘-click on a Mac, ⌃-click elsewhere (⌃-click is a right-click on a
-   Mac), or a middle click (its autoscroll held back): the viewer alone in a window of its own, at the file's remembered place. A link inside a
-   preview (an excerpt's own links) stays that link's. Plain clicks and taps are unchanged. */
+/* An inline file preview opens the same way (Ben, 2026-12-09), and a tool step's thumbnail: ⌘-click on a Mac, ⌃-click elsewhere, or a middle
+   click. inlineFiles() in js/viewer.js keeps the file on the holder as `_fp`. A link inside a preview stays that link's. docs/features/file-viewer.md */
 function inlTarget(el) {
 	if (el?.closest?.('a[href], [data-fp]:not(.gthumb)')) return null;
 	const box = el?.closest?.('.inl'), fp = box?._fp || el?.closest?.('.gthumb[data-fp]')?.dataset.fp;
@@ -127,10 +124,8 @@ addEventListener('keydown', (e) => {
 	const t = linkTarget(el); if (!t) return;
 	e.preventDefault(); e.stopPropagation(); if (!e.repeat) popTarget(t);
 }, true);
-/* ⌃O (Mac) or ⌥O pops the open chat out, like the top bar's ↗ (Ben's task board, 2026-12-02: "add a keyboard shortcut to pop out build
-   chat window"). No build or browser shortcut uses them: Control+O is free in every Mac browser (only the text field's Cocoa "open line"),
-   but Open File on Windows/Linux, so there it is Alt+O alone (no Chrome/Firefox menu mnemonic is O). Keyed on e.code: ⌥O types ø on a Mac.
-   Desktop only, works from the message box; not with a sheet open, in the terminal or another view than chats; nothing in a popped-out window. The ↗ tooltip names the key. */
+/* ⌃O (Mac) or ⌥O pops the open chat out, like the top bar's ↗ (Ben, 2026-12-02; why these keys: docs/features/sidebar-and-keyboard.md). On
+   e.code: ⌥O types ø on a Mac. Not with a sheet open, in the terminal or another view than chats, or in a popped-out window. */
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 if (matchMedia('(pointer: fine)').matches && !POPOUT) {
 	$('popwin').title = `Pop out this chat (${MAC ? '⌃' : 'Alt+'}O)`;
@@ -141,6 +136,7 @@ if (matchMedia('(pointer: fine)').matches && !POPOUT) {
 		if (S.current) popOut(S.current); else toast('Open a chat to pop it out.');
 	});
 }
+if (appWindows()) import('/js/native-windows.js').then((m) => m.initNativeWindows({ S, POPOUT, popOut, popTarget, linkTarget, inlTarget, go, closeSheet: ctx.closeSheet, keyList: ctx.keyList }), fail);
 /* ---------- self-update ----------
    This page stays open on the phone for days. Streams announce the current build; if it is
    not ours, reload as soon as nothing unsent would be lost. */
