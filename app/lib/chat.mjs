@@ -32,7 +32,7 @@ import { Prompts, kindOf, kindsOf, msgModeNote, VIA } from './prompts.mjs';
 import { MEETING_REMINDER } from './meeting.mjs'; import { takeHeardNote } from './voice-heard.mjs';
 import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostStart, chatEnv, hostBuildctl, hostCtlEnd } from './host-chat.mjs'; import { noteStderr, onFailure, settleSent, keepsSent, giveBack } from './fresh-start.mjs';
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
-import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
+import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, workTasks, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
 import { baseEnv } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { transcriptFileOf } from './transcript-file.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
 import { DirCache, onNas } from './nas.mjs';
 import { SessionIndex } from './session-index.mjs';
@@ -1436,7 +1436,7 @@ export class ChatManager {
 			const l = v.live, why = [];
 			if (v.starting || l?.working) why.push('working');
 			if (l?.pending.size) why.push('waiting for an answer');
-			if (l && tasksRunning(l)) why.push(`${l.bgTasks.length || [...l.tasks.values()].filter((x) => x.background).length} background task(s)`);
+			const work = l ? workTasks(l).length : 0; if (work) why.push(`${work} background task(s)`); // not monitors: a deploy goes ahead and stops them (issue #127)
 			if (why.length) out.push({ id: v.id, title: v.status?.()?.title || null, why: why.join(', ') });
 		}
 		return RH.meetingsBusy(this, out); // and a meeting being recorded (a restart reloads its page: the capture stops)

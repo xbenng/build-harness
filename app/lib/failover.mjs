@@ -7,6 +7,12 @@ import { spareName, isSpare, limitWake, family, famName, scopedKey } from './spa
 import { isRemote } from './machine.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
 
 export function tasksRunning(l) { if (l.bgTasks.length) return true; if (l.tasks) for (const x of l.tasks.values()) if (x.background) return true; return false; }
+// Claude Code's Monitor (a background watcher whose output lines wake the chat): a deploy does not wait for one (issue #127); the
+// restart's wake-up tells the chat it stopped (lib/restart-wakes.mjs). bgTasks and tasks both carry the CLI's task_type as `type`.
+export const isMonitor = (t) => /^monitor/.test(t?.type || '');
+// the background tasks that are real work (not monitors), deduplicated across bgTasks and the task map: [{ id, type, description }]
+export function workTasks(l) { const m = new Map(); for (const t of l?.bgTasks || []) m.set(t.id, t); for (const x of l?.tasks?.values?.() || []) if (x.background && !m.has(x.id)) m.set(x.id, x); return [...m.values()].filter((t) => !isMonitor(t)); }
+export function monitors(l) { const m = new Map(); for (const t of l?.bgTasks || []) m.set(t.id, t); for (const x of l?.tasks?.values?.() || []) if (x.background && !m.has(x.id)) m.set(x.id, x); return [...m.values()].filter(isMonitor); }
 export const spareLabel = (SP, l) => (isSpare(l) ? `${SP.kindOf(l) === 'api' ? 'API key' : 'spare login'} "${spareName(l)}"` : `${l} login`);
 export const SPARE_KEEPS = 'same folder, conversation, memory and local tools; claude.ai connectors such as Gmail and Drive are off while on a spare';
 

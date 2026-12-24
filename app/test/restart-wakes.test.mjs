@@ -207,3 +207,28 @@ test('a self-heal restart the old server could still answer: recorded in the SIG
 		assert.doesNotMatch(R.mgr.delivered[0].text, /install a deploy/);
 	} finally { R.done(); }
 });
+
+// issue #127: a deploy does not wait for Claude Code's Monitor; the restart's wake-up says which monitor stopped
+test('a monitor does not hold up a deploy; other background tasks still do', () => {
+	const r = rig();
+	try {
+		r.add('mon', { live: live({ bgTasks: [{ id: 'm1', type: 'monitor', description: 'tail the build log' }] }) });
+		r.add('mcp', { live: live({ tasks: new Map([['m2', { id: 'm2', type: 'monitor_mcp', background: true }]]) }) });
+		r.add('bash', { live: live({ bgTasks: [{ id: 'b1', type: 'local_bash', description: 'npm test' }, { id: 'm3', type: 'monitor' }] }) });
+		const busy = r.mgr.busy();
+		assert.deepEqual(busy.map((b) => b.id), ['bash']);
+		assert.equal(busy[0].why, '1 background task(s)', 'the monitor beside it is not counted');
+	} finally { r.done(); }
+});
+test('a chat that was only watching with a monitor is woken to start it again', async () => {
+	const { message } = await import('../lib/restart-wakes.mjs');
+	const mgr = { views: new Map([['m', { id: 'm', live: live({ bgTasks: [{ id: 'm1', type: 'monitor', description: 'tail the build log' }] }), queued: [] }],
+		['w', { id: 'w', live: live({ working: true, bgTasks: [{ id: 'm2', type: 'monitor', description: 'wait for CI' }] }), queued: [] }]]) };
+	const got = Object.fromEntries(interruptedChats(mgr).map((c) => [c.id, c.why]));
+	assert.deepEqual(got.m, ['watching with a monitor (tail the build log)']);
+	assert.deepEqual(got.w, ['running a turn', 'watching with a monitor (wait for CI)']);
+	const only = message({ why: got.m, commit: COMMIT });
+	assert.match(only, /^Build restarted to install a deploy \(commit abcdef123\) and stopped this chat's monitor \(tail the build log\)\. Start it again/);
+	assert.doesNotMatch(only, /cut short/);
+	assert.match(message({ why: got.w, commit: COMMIT }), /^Your turn was cut short: build restarted.*a monitor stopped too/);
+});
