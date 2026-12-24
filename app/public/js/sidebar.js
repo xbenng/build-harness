@@ -364,22 +364,7 @@ function previewLine(s) {
 	if (pvObserver) requestAnimationFrame(() => el.isConnected && pvObserver.observe(el)); else { pvQueue.add(s.id); pvTimer ||= setTimeout(pvFlush, 120); }
 	return el;
 }
-/* Living marks (Ben, 2026-11-19, picked "G" on workspace/pages/build-ident-motion: "living pixels with frame and constellations", dots
-   "Files + calls"; then "we should be able to tell if it is stuck or thrashing visually. should make constellation and animation
-   elements switchable in settings"). A WORKING chat's sidebar mark comes alive, fed by GET /api/pulse (lib/pulse.mjs) every 2 s
-   while the sidebar is on screen and something is working:
-   - pattern: breathes while thinking; a call lights one mirrored pair of cells in its kind's colour (red when it failed); cells
-     twinkle faster with CPU; a lighter level rises in the tile with RAM; plan / progress lights the cells in reading order.
-   - frame: green trace = progress, a comet whose lap time is CPU (it replaces the spinner badge), glow and width = RAM, a tick per call.
-   - constellation: the last 90 s of calls as dots just outside the frame, grouped by kind, a running one pulsing; files further out
-     as hollow squares, direction = their folder, coloured by what was done, drifting out and fading; a line from a running call to
-     its file; subagents circle the mark.
-   - stuck (lib/pulse.mjs healthOf: no output for 1-4 min with nothing busy, or the API retrying): the comet slows to a stop, the
-     pattern greys, the frame turns grey with a slow blink; thrashing (many failed or repeated calls): the frame flickers coral and
-     the comet jerks back and forth. The row's "working" word says "slow", "stuck?" or "thrashing?", and the mark's title says why.
-   Each part is a switch in App Settings → Sidebar marks (this browser, localStorage `markFx`). Idle rows are untouched (a data:
-   background, as before); one animation loop draws only the working marks and stops when there are none. Reduce Motion slows it,
-   never freezes it (a still mark would look stuck). */
+// Living marks: docs/features/sidebar-and-keyboard.md "js/sidebar.js notes"
 const LM_KCOL = { read: '#8fb8f2', edit: '#f2c94c', write: '#f0956a', search: '#7fd0cf', command: '#a9cf8e', web: '#c4a7f5', agent: '#f59ac4', ask: '#f06a6a', plan: '#b8b2a7', other: '#8a857c', bash: '#a9cf8e' };
 const LM_KORD = ['read', 'search', 'edit', 'write', 'command', 'web', 'agent', 'plan', 'other', 'ask'];
 const LM_FX_KEYS = ['pattern', 'frame', 'orbit', 'health'];
@@ -633,24 +618,7 @@ async function archive(s) {
 	toast(`Archived "${trunc(s.title, 28)}"`, { label: 'Undo', run: async () => { await api('PATCH', `/api/sessions/${s.id}`, { archived: false }).catch(fail); S.archived = S.archived?.filter((x) => x.id !== s.id) || null; ARCH_FORCE = true; loadSessions(); } }); // never in Archived and Recent at once
 	return true;
 }
-/* Row gestures (2026-11-18, task board: "pinned chat order should be fixed, and able to be reordered by dragging. Pinning should be
-   doable on mobile by a press and hold that opens a menu ... The swipe to archive on mobile is a bit unresponsive").
-   One delegated handler on #sessions instead of pointer events on each row. What made the swipe feel dead: (1) every /api/feed
-   repaint could rebuild or move the row under the finger (a working chat changes its row every few seconds), which dropped the
-   pointer capture and ended the stroke, so paintSessions() now waits while a finger is on a row (RG.on) and repaints once at
-   the end; (2) the row moved on raw pointermove with a hard stop at 120 px, 80 px needed, so it felt stuck: it now follows the
-   finger one to one up to the threshold (a third of the row, 70-110 px) with a little rubber band past it, drawn once a frame,
-   the label and tint say when letting go will count, and a quick flick counts too; (3) the browser could claim the stroke as a
-   scroll before 12 px of sideways travel; the decision is now made at 8 px, sideways wins at 1.1x.
-   Two swipes to archive stay (his choice, 2026-11-16): the first arms the row (6 s), the second archives.
-   Press and hold (HOLD_MS, still) lifts the row; letting go opens rowMenu() (also right-click / the menu key on desktop).
-   A held PINNED row that then moves up or down is dragged: the other pinned rows make room, letting go drops it there
-   (PUT /api/pins). With a mouse a pinned row is dragged straight away (8 px vertical). Not while searching (no Pinned section).
-   An UNPINNED row dragged up into the Pinned section pins it there (task board, 2026-12-01: "Dragging up from the unpinned
-   section to the pinned section should pin the chats"): its drag list is the pinned rows plus itself at the end; once its top
-   is above the last pinned row's bottom (+ PIN_REACH) it shows .pinning, and letting go there pins it in that slot (PATCH
-   pinned, then PUT /api/pins). Let go below that and it slides back, unchanged. Only upward strokes start it, and only while
-   there is a Pinned section (the menu's Pin covers the rest). */
+// Row gestures: docs/features/sidebar-and-keyboard.md "js/sidebar.js notes"
 function rgDone(tok) { if (tok != null && tok !== RG.tok) return; RG.on = null; RG.lock = false; if (RG.repaint) { RG.repaint = false; paintSessions(); } }
 initRowMenuKey({ RG, rowMenu, headMenu: (hd) => (hd.classList.contains('secthead') ? SX.sectMenu(hd.dataset.section) : projMenu(hd.dataset.project)) }); /* js/row-menu-key.js: ⌥Enter / ⇧F10 / the menu key on a focused row */ const rowDrag = initRowDrag({ S, paintSessions, loadSessions }), { movePin } = rowDrag; /* js/row-drag.js */ const { dragStart, dragMove, dragEnd, rowDraggable, rowUp, moveItems } = initSidebarDrag({ S, RG, $, HOLD_MS, paintSessions, projOf, moveProject, pinProject, setProjFold, moveChat, projMenu, chipMenu, keyList, closeSheet, rowDrag, SX }); let RPM = null; const RP = { peekCard: (s) => (RPM ||= import('/js/row-peek.js').then((m) => m.initRowPeek({ fine }))).then((p) => p.peekCard(s), () => { RPM = null; }) }; initRowWheel({ S, RG, ARM_MS, list: $('sessions'), archive, toast, paintSessions }); app.SJ = initSidebarJump({ $, h }); // js/sidebar-drag.js: chip, header and chat drags onto the groups; js/row-peek.js: the held row's preview card (loaded the first time a row menu opens); js/row-wheel.js: the trackpad's swipe to archive (Taller rows, 2026-12-04)
 // the row's menu: press and hold on a phone, right-click or the menu key on desktop

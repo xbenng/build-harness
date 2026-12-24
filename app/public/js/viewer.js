@@ -291,7 +291,7 @@ const vscodeUrl = (d) => {
 	return `https://vscode.dev/tunnel/${SITE.vscodeTunnel}${encodeURI(folder)}`;
 };
 if (STANDALONE) document.documentElement.classList.add('standalone');
-const RECENT_SHOW = 10; let FRm = null, FRp = null; // Recent files (js/files-recent.js) load on first use, not with the page: the pane draws without them once, then again
+const RECENT_SHOW = 3, RECENT_MAX = 10; let FRm = null, FRp = null; // Recent files (js/files-recent.js) load on first use, not with the page: the pane draws without them once, then again
 const recentMod = () => (FRp ||= import('/js/files-recent.js').then((m) => (FRm = m), () => { FRp = null; return null; }));
 async function openViewer(p, { keep = false, back = false, src = null, shell = false } = {}) { if (!PS.loaded()) PS.ready(); // src: the element in the chat that opened it (the media overlay, OV). js/picture-steps.js starts loading on the first open; the part up to the first await stays synchronous (callers read V.el at once), and the paint waits for it
 	if (!$('sheet').hidden) closeSheet();
@@ -309,7 +309,7 @@ async function openViewer(p, { keep = false, back = false, src = null, shell = f
 	if (!PS.loaded()) await PS.ready(); if (gen !== V.gen) return;
 	if (res.status === 401 && data.error === 'locked') { showLock(); return; }
 	if (!res.ok) { paintViewer({ error: res.status === 404 ? 'Not found' : res.status === 403 ? `Not allowed (${data.error || 'forbidden'})` : data.error || `HTTP ${res.status}` }); if (res.status === 404 && (/^(?:\/|~\/)/.test(p) || liveRemote(p))) V.missing = p; return; } // only a full path: a relative one would be guessed again on every poll // a file not written yet opens once it is (livePoll)
-	viewerShow(data); if (data.path && !isPicUrl(data.path) && data.kind !== 'dir') recentMod().then((m) => { if (!m) return; m.recentAdd(data.path); if (filesShown()) chatSecRefresh(); }); if (data.path && !isPicUrl(data.path)) api('POST', '/api/recent-files', { path: data.path, name: data.name, kind: data.kind, session: S.current || null }).catch(() => {}); // ⌃G lists the files opened (lib/recent-files.mjs); a live refresh is not an open
+	viewerShow(data); if (data.path && !isPicUrl(data.path) && data.kind !== 'dir') { const chat = S.current; recentMod().then((m) => { if (!m) return; m.recentAdd(data.path, chat); if (filesShown()) chatSecRefresh(); }); } if (data.path && !isPicUrl(data.path)) api('POST', '/api/recent-files', { path: data.path, name: data.name, kind: data.kind, session: S.current || null }).catch(() => {}); // ⌃G lists the files opened (lib/recent-files.mjs); a live refresh is not an open
 }
 function viewerShow(data, quiet = false) {
 	V.cur = data.path; // the resolved path: ".." and relative links start from it
@@ -643,19 +643,21 @@ function filesHead() {
 // One section: the latest F_SHOW items, the rest behind "Show N more" (kept open per section until the chat changes; a filter
 // looks through all of them).
 function fSection(key, title, items, make, empty, cls) {
-	const over = items.length - F_SHOW, all = () => Boolean(V.fall?.has(key));
 	const kids = items.map((it, i) => { const el = make(it); if (i >= F_SHOW) el.classList.add('fover'); return el; });
-	const sec = h('div', { class: 'fsec' + (all() ? ' fall' : ''), 'data-sec': key }, h('div', { class: 'fsech' }, title, h('span', { class: 'sub' }, items.length ? String(items.length) : '')),
+	const sec = h('div', { class: 'fsec', 'data-sec': key }, h('div', { class: 'fsech' }, title, h('span', { class: 'sub' }, items.length ? String(items.length) : '')),
 		items.length ? h('div', { class: cls }, kids) : emptyState(empty, '', 'vmsg fnone'));
-	if (over > 0) {
-		const b = h('button', { class: 'fmore', type: 'button' }), label = () => { b.textContent = all() ? 'Show fewer' : 'Show ' + b._over + ' more'; b.setAttribute('aria-expanded', String(all())); b.hidden = b._over <= 0; };
-		b._over = over; b._label = label;
-		b.addEventListener('click', (e) => { (V.fall ||= new Set())[all() ? 'delete' : 'add'](key); sec.classList.toggle('fall', all()); label(); filesFilter(); if (all() && !e.detail) moreFocus(V.body, sec, F_SHOW); }); // Enter or Space (detail 0, a mouse click is 1+): on into the rows it revealed
-		label(); sec.append(b);
-	}
+	moreBtn(sec, key, F_SHOW, items.length - F_SHOW);
 	return sec;
 }
-function recentPart(cwd) { if (FRm) return FRm.recentSection((p) => fileRow({ path: p, how: new Set() }, cwd, null), chatSecRefresh); recentMod().then((m) => { if (m?.recentFiles().length && filesShown()) chatSecRefresh(); }); return null; }
+// "Show N more" under a section that keeps `shown` in view (kept open per section until the chat changes)
+function moreBtn(sec, key, shown, over) {
+	if (over <= 0) return;
+	const all = () => Boolean(V.fall?.has(key)), b = h('button', { class: 'fmore', type: 'button' }), label = () => { b.textContent = all() ? 'Show fewer' : 'Show ' + b._over + ' more'; b.setAttribute('aria-expanded', String(all())); b.hidden = b._over <= 0; };
+	b._over = over; b._label = label; sec.classList.toggle('fall', all());
+	b.addEventListener('click', (e) => { (V.fall ||= new Set())[all() ? 'delete' : 'add'](key); sec.classList.toggle('fall', all()); label(); filesFilter(); if (all() && !e.detail) moreFocus(V.body, sec, shown); }); // Enter or Space (detail 0, a mouse click is 1+): on into the rows it revealed
+	label(); sec.append(b);
+}
+function recentPart(cwd) { if (FRm) return FRm.recentSection(S.current, (p) => fileRow({ path: p, how: new Set() }, cwd, null), chatSecRefresh, (sec, over) => moreBtn(sec, 'recent', RECENT_SHOW, over)); recentMod().then((m) => { if (m?.recentFiles(S.current).length && filesShown()) chatSecRefresh(); }); return null; }
 function chatSection(refs = chatRefs()) {
 	const cwd = sessionCwd(), hid = hideSet(), shown = (kind, ref) => !hid.has(kind + '|' + ref);
 	const files = refs.files.filter((f) => shown('file', f.path)), links = refs.links.filter((l) => shown('link', l.href));
@@ -675,10 +677,10 @@ function filesRefold() {
 	V.body.classList.toggle('showmissing', vis);
 	for (const sec of V.body.querySelectorAll('.fsec[data-sec]')) {
 		const pins = sec.dataset.sec === 'pins', items = [...sec.querySelectorAll(pins ? ':scope > .vdir > .vrow' : ':scope > .vdir > .vrow, :scope > .fgrid > .ftile')];
-		const recent = sec.dataset.sec === 'recent', keep = items.filter((r) => (vis && !recent) || !r.classList.contains('missing')); // Recent never shows a file that is gone, and has no "Show more"
-		items.forEach((r) => r.classList.remove('fover')); keep.forEach((r, i) => { if (i >= (recent ? RECENT_SHOW : F_SHOW)) r.classList.add('fover'); });
-		const n = sec.querySelector('.fsech .sub'); sec.hidden = !pins && items.length > 0 && !keep.length; /* all missing: no bare heading (design review 2026-12-02) */ if (n && !pins) n.textContent = keep.length ? String(recent ? Math.min(keep.length, RECENT_SHOW) : keep.length) : '';
-		const b = sec.querySelector(':scope > .fmore'); if (b?._label) { b._over = keep.length - F_SHOW; b._label(); }
+		const recent = sec.dataset.sec === 'recent', keep = items.filter((r) => (vis && !recent) || !r.classList.contains('missing')); // Recent never shows a file that is gone
+		items.forEach((r) => r.classList.remove('fover')); keep.forEach((r, i) => { if (i >= (recent ? RECENT_SHOW : F_SHOW)) r.classList.add('fover'); if (recent) r.classList.toggle('fpast', i >= RECENT_MAX); });
+		const n = sec.querySelector('.fsech .sub'); sec.hidden = !pins && items.length > 0 && !keep.length; /* all missing: no bare heading (design review 2026-12-02) */ if (n && !pins) n.textContent = keep.length ? String(recent ? Math.min(keep.length, RECENT_MAX) : keep.length) : '';
+		const b = sec.querySelector(':scope > .fmore'); if (b?._label) { b._over = recent ? Math.min(keep.length, RECENT_MAX) - RECENT_SHOW : keep.length - F_SHOW; b._label(); }
 	}
 	const miss = V.chatSec?.isConnected ? new Set([...V.chatSec.querySelectorAll('.missing[data-fp]:not(.frecent *)')].map((e) => e.dataset.fp)).size : 0;
 	const t = V.body.querySelector('.fmisstog');
@@ -909,7 +911,7 @@ function pinMenu(el) {
 	document.addEventListener('click', (e) => { if (Date.now() < swallow && (target(e) || e.target.closest?.('#sheet'))) { e.preventDefault(); e.stopPropagation(); swallow = 0; } }, true); // the press that opened the menu is not also a tap (on the row, or on the menu item that opened under the finger)
 	document.addEventListener('contextmenu', (e) => { const el = target(e); if (!el || e.shiftKey) return; e.preventDefault(); /* ⇧right-click: the browser's own menu */ if (Date.now() < swallow) return; pinMenu(el); }, true);
 	document.addEventListener('keydown', (e) => {
-		if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && filesShown()) { const r = document.activeElement?.closest?.('.vfiles .frecent .frow'); if (r) { e.preventDefault(); const nx = [...V.body.querySelectorAll('.frecent .frow:not([hidden])')]; const i = nx.indexOf(r); FRm?.recentRemove(r.dataset.fp); chatSecRefresh(); (V.body.querySelectorAll('.frecent .frow:not([hidden])')[Math.min(i, nx.length - 2)] || V.body.querySelector('.ffilter'))?.focus({ preventScroll: true }); } return; }
+		if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && filesShown()) { const r = document.activeElement?.closest?.('.vfiles .frecent .frow'); if (r) { e.preventDefault(); const nx = [...V.body.querySelectorAll('.frecent .frow:not([hidden])')]; const i = nx.indexOf(r); FRm?.recentRemove(r.dataset.fp, S.current); chatSecRefresh(); (V.body.querySelectorAll('.frecent .frow:not([hidden])')[Math.min(i, nx.length - 2)] || V.body.querySelector('.ffilter'))?.focus({ preventScroll: true }); } return; }
 		const k = e.key.toLowerCase(); if (!'pch'.includes(k) || k.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
 		const el = filesShown() && document.activeElement?.closest?.('.vfiles .frow, .vfiles .ftile, .vfiles .fdir .vrow:not(.up)'), b = el && k !== 'p' && el.querySelector(k === 'c' ? '.fcopy' : '.fhide'); if (!el) return; if (k !== 'p') { if (b) { e.preventDefault(); b.click(); } return; } // C copies the link, H hides or unhides (Ben's task board, 2026-12-14: keyboard everywhere)
 		const p = pinOf(el); if (!p) return;

@@ -446,20 +446,7 @@ export function calmSwap(body, next, lh = 20) {
 	};
 }
 
-/* Inline previews in a Markdown file (Ben, 2026-12-09, task board: "can linked files be previewed inline in markdown viewer. make it
-   toggleable"). The viewer's rendered Markdown can show the files it links to right under the paragraph, list item or table that
-   names them, with the transcript's own inlineFiles() (viewer.js): pictures at the column's width, PDFs and Word/PowerPoint as their
-   first page (more on a tap), other Markdown, text and CSV as a folded excerpt, code as a folded snippet, audio and video players.
-   Here every mention counts, links and paths in code alike (the transcript previews a .md only from a real link), up to MAX of
-   each kind. Nothing heavy loads up front: pictures load lazily, a PDF only near the screen, a text row only when opened.
-   One header button (btn()) switches between plain links and previews, for every Markdown file in this browser
-   (localStorage md-inline, '1' on; default off: a long document stays as fast and as short as before); a viewer tab of its own
-   (the pop-out) follows the same switch, and repaints when another tab flips it (the storage event). Each preview folds and
-   opens by itself as in the transcript (its state kept per file, inl-fold.js), with its own fold kept apart from the
-   transcript's scroll keeping (F scrolls the viewer). Folded rows whose file is missing or not allowed are dropped after one
-   POST /api/files/check, so they stay plain links (pictures and PDFs already drop themselves when they fail to load). The
-   previews are blocks like any other for a live redraw (calmSwap keeps the unchanged ones, so pictures do not load again)
-   and the outline leaves headings inside them out (js/outline.js). Called by viewer.js's initViewer(); nothing at load. */
+// Inline previews in a Markdown file: docs/features/file-viewer.md "js/viewer-split.js notes"
 export function initMdInline({ V, inlineFiles, repaint, session }) {
 	const KEY = 'md-inline', MAX = 40;
 	let F = null, heard = false;

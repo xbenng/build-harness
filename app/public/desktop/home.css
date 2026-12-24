@@ -22,14 +22,31 @@ svg.i { display: block; flex: none; }
 .tab .dot { flex: none; margin: 0; } .tab .i { flex: none; } .tab .tb { margin: 0; }
 .tab.all { flex: none; position: sticky; left: 0; z-index: 1; background: var(--bg); }
 .tab.all.on { background: var(--surface); }
-html.dock .tab.all, html.pop .tab.all { display: none !important; }
+html.dock .tab.all, html.pop .tab.all, html.dock .tsep, html.pop .tsep { display: none !important; }
 html.athome #full, html.athome #add { display: none; }
+@media (pointer: coarse) { html:not(.dock) .tab { height: 36px; } }
+/* The tabs have a row of their own (Ben, 2026-12-24: "top bar too crowded. maybe put tabs on its own row"): above it the open desktop's name
+   and the controls. Open in a chat and Stop are in the ⋯ sheet. Not in the dock or a popped-out window (one desktop), and not on a
+   screen too short for two rows (a phone on its side), where the tabs share the row and the name is left out */
+#title { display: none; min-width: 0; align-items: baseline; gap: 8px; padding: 0 4px; overflow: hidden; white-space: nowrap; }
+#title b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-15); line-height: 20px; font-weight: 600; }
+#title span { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-13); line-height: 20px; }
+.tab.saved { border-style: dashed; } .tab.saved:disabled { opacity: .5; }
+.tsep { flex: none; align-self: center; width: 1px; height: 20px; margin: 0 4px; background: var(--line-strong); }
+html:not(.dock):not(.pop) #stop, html:not(.dock):not(.pop) #inchat { display: none; }
+@media (min-height: 481px) {
+	html:not(.dock):not(.pop) #title { display: flex; flex: 1 1 0; }
+	html:not(.dock):not(.pop) #bar { flex-wrap: wrap; row-gap: 6px; }
+	html:not(.dock):not(.pop) #tabs { order: 10; flex: 1 1 calc(100% - 40px); }
+	html:not(.dock):not(.pop) #add { order: 11; }
+}
 @media (max-width: 560px) {
-	html:not(.athome) .tab.all { padding: 0 6px; } html:not(.athome) .tab.all .tt { display: none; }
-	html:not(.athome) .tab.on { padding: 0 8px; } html:not(.athome) .tab.on .i { display: none; } /* the little room is for its name */
-	html:not(.athome) .tab:not(.on):not(.all) { display: none; } /* a phone switches through All */
-	html:not(.dock) #tabs { flex: 1 1 0; } /* ⋯ and ✕ at the right edge */
-	html:not(.dock) #stop, html:not(.dock) #inchat, html:not(.dock) #pip { display: none; } /* in the ⋯ sheet instead: All needs the room (without it ✕ was pushed off the edge) */
+	html:not(.dock) #pip { display: none; }
+	#title span { display: none; }
+	html:not(.dock):not(.pop) .tab { flex: none; max-width: 14em; }
+}
+@media (max-width: 560px) and (max-height: 480px) {
+	html:not(.dock) #tabs { flex: 1 1 0; }
 }
 
 /* the page */

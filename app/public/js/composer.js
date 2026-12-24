@@ -352,20 +352,7 @@ $('file').addEventListener('change', (e) => { addFiles([...e.target.files]); e.t
 $input.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); addFiles(files); } });
 $('chat').addEventListener('dragover', (e) => e.preventDefault());
 $('chat').addEventListener('drop', (e) => { e.preventDefault(); addFiles([...(e.dataTransfer?.files || [])]); });
-/* Phone: a swipe down on the message bar puts the keyboard away (Ben, 2026-11-16; made reliable 2026-12-05, task board: "swipe down on chat
-   text box doesnt reliably work", then "sometimes it jitters and doesnt end up closing. sometimes it is smooth"). Anywhere in #composer: the
-   text, the box's buttons, the padding round it, the chips above it. Measured on his iPhone (Safari and the iPhone app): with the keyboard up
-   iOS has the page scrolled by about the keyboard's height, and a stroke that starts off the text (＋, ↑, the padding) began to scroll it back
-   about 18 px in; fit() re-places #app a frame behind that scroll (the jitter). The old handler waited for 28 px and let go of a stroke that
-   went 40 px sideways or was not 1.5 times as far down as sideways, so a thumb's arc lost it and the page scrolled on with the keyboard up.
-   A stroke on the text, with no page scroll, was the smooth case. Now:
-   - a stroke that is mostly down (at least as far down as sideways) over its first 6 px is ours, and from then on the page does not move
-     under it (preventDefault while the moves are still cancelable): no jitter, and sideways drift after that does not matter;
-   - it closes once the finger is 20 px down, or on release after a quick flick (12 px or more, still moving down at 0.3 px/ms).
-   Left alone: a tap (cursor placement: nothing is prevented before the finger moves 6 px), a finger that rests 300 ms first (iOS long-press:
-   magnifier, caret drag, selection), a stroke on the text while some of it is selected (the selection's handles), an upward or sideways
-   stroke (swipe up to send; the sidebar), and a stroke that starts in something scrolled down that it would scroll back (a long draft,
-   the slash list): that scrolls it, and the next swipe from its top closes. Nothing runs while the keyboard is down (the box not focused). */
+// A swipe down on the message bar (js/composer.js): docs/features/sidebar-and-keyboard.md "js/sidebar.js notes"
 {
 	const area = $('composer'), SLOP = 6, LINE = 20, REST_MS = 300, FLICK = 12, FLICK_V = 0.3; // px, px, ms, px, px/ms
 	let g = null; // the stroke: { x0, y0, t0, moved, on (ours), done (closed), trail (js/gesture.js Trail: the last 100 ms) }

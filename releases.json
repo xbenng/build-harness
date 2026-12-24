@@ -1,9 +1,47 @@
 {
   "channels": {
-    "edge": "2026.12.24-2",
+    "edge": "2026.12.24-4",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.24-4",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:df6a5fd8a322bb7adbfb05f3088340c072178f43fbd28eddaf83892d867c9abc",
+          "sizeBytes": 4045266362
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:99f2a7a4d5f290469305245f9b64517c8d250041513721f3b05041a1c6b5118a",
+          "sizeBytes": 2682164061
+        }
+      },
+      "changes": [
+        "Chats: The sidebar now follows your finger or trackpad as you swipe it away or back, on the iPad and in the browser.",
+        "Files: Recent now lists only the files opened from that chat, three at a time with a Show more button.",
+        "Desktop: The tabs have a row of their own, and every computer you saved is a tab, so any machine is one tap away.",
+        "Desktop: Big remote screens, like a Mac with two displays, no longer make the desktop page hang, jump or reload on an iPad or phone, and stay sharp when you zoom in."
+      ]
+    },
     {
       "version": "2026.12.24-2",
       "date": "2026-12-24",

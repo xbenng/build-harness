@@ -86,12 +86,25 @@ try {
 	await f.locator('[data-k=new]').click(); await f.locator('.segbody input').first().fill('typing'); free(); await sleep(700);
 	ok(await f.locator('.segbody input').first().inputValue().catch(() => '') === 'typing' && await f.locator('.home').count() === 1 && /under Running/.test(await f.locator('#note').textContent()), 'a connect that finishes later closes nothing and says where it is');
 	await page.unroute('**/api/remote/*/connect'); await page.keyboard.press('Escape'); await sheetShut(f);
+	// from one machine to another in one click: the saved computers are tabs too
+	await page.route('**/api/remote/*/connect', async (r) => { sent = r.request().url(); await r.fulfill({ json: { ok: true, kind: 'remote', state: 'connected', desktop: { id: b } } }); }); sent = null;
+	await f.locator('.tab', { hasText: 'Trip page' }).click(); await f.waitForFunction(() => document.querySelector('#screen canvas')?.width > 0);
+	ok((await f.locator('#title').innerText()).startsWith('Trip page') && await f.locator('.tab.saved').count() === 3, 'an open desktop: its name above the tabs, and every saved computer is a tab');
+	await page.screenshot({ path: `${OUT}/home-live.png` });
+	const kept = await f.evaluate(() => { window.__t = document.querySelector('.tab.saved'); return true; }); await sleep(6000); ok(kept && await f.evaluate(() => window.__t.isConnected), 'polls that change nothing leave the tabs alone');
+	await f.locator('.tab.on').focus(); await page.keyboard.press('End'); await sleep(200); ok(!sent && await f.evaluate(() => document.activeElement.classList.contains('saved')), 'arrow keys reach a saved computer without connecting');
+	await f.locator('.tab.saved', { hasText: 'later' }).click(); await f.waitForFunction((n) => document.querySelector('.tab.on')?.textContent.includes(n), 'Hotels').then(() => ok(/later\/connect/.test(sent), 'its tab connects and opens it'), () => ok(false, 'its tab connects and opens it'));
+	await page.unroute('**/api/remote/*/connect'); await f.locator('.tab.all').click(); await card('Hotels').waitFor();
 	// Stop from the menu
 	page.once('dialog', (d) => d.accept());
 	await card('Hotels').locator('.cmore').click(); await f.locator('.cmenu button', { hasText: 'Stop' }).click();
 	await card('Hotels').waitFor({ state: 'detached' }).then(() => ok(true, 'Stop ends it and takes the card away'), () => ok(false, 'Stop ends it and takes the card away'));
 	// the chat link: the app goes to that chat
 	await card('Trip page').locator('.cchat').click(); await page.waitForFunction((c) => location.hash === `#/s/${c}`, chat, { timeout: 5000 }).then(() => ok(true, 'a card\'s chat link opens the chat'), () => ok(false, 'a card\'s chat link opens the chat'));
+
+	// a popped-out window whose desktop has ended shows the home page, computers included
+	const pop = await page.context().newPage(); await pop.goto(`${BASE}/desktop/?pop=1`);
+	await pop.waitForFunction(() => document.querySelectorAll('.home .comp').length === 3, null, { timeout: 6000 }).then(() => ok(true, 'a popped-out window with no desktop lists the computers'), () => ok(false, 'a popped-out window with no desktop lists the computers')); await pop.close();
 
 	// phone
 	for (const w of [390, 360]) {
@@ -106,8 +119,9 @@ try {
 			ok(await sheetShut(pf), 'swiping the sheet\'s title down closes it');
 		}
 		await pf.locator('.card .cpic').first().tap(); await pf.waitForFunction(() => document.querySelector('#screen canvas')?.width > 0);
-		const bar = await pf.evaluate(() => ({ right: Math.max(...[...document.querySelectorAll('#bar > *')].filter((e) => e.offsetWidth).map((e) => e.getBoundingClientRect().right)), tab: document.querySelector('.tab.on').getBoundingClientRect().width, all: document.querySelector('.tab.all').offsetWidth }));
-		ok(bar.right <= w && bar.tab >= 40 && bar.all >= 28, `${w} px: All, the open tab and every button fit the bar (${JSON.stringify(bar)})`);
+		const bar = await pf.evaluate(() => { const r = (q) => [...document.querySelectorAll(q)].filter((e) => e.offsetWidth).map((e) => e.getBoundingClientRect()), top = r('#bar > :not(#tabs)'); return { right: Math.max(...top.map((x) => x.right)), rows: new Set(top.map((x) => Math.round(x.top / 12))).size, tabs: r('#tabs')[0].top >= Math.max(...top.map((x) => x.bottom)) - 1, wide: r('#tabs')[0].width / innerWidth, title: r('#title')[0].width }; });
+		ok(bar.right <= w && bar.tabs && bar.wide > .9 && bar.title >= 40, `${w} px: the controls on one row, the tabs on their own below (${JSON.stringify(bar)})`);
+		ok(await pf.locator('.tab', { hasText: 'nowhere' }).isVisible() && await pf.locator('.tab').count() === 5, `${w} px: with one open, the other tabs are still there: All, the desktop, every saved computer`);
 		await p.screenshot({ path: `${OUT}/home-phone-live-${w}.png` });
 		await pf.locator('#more').tap();
 		ok(await pf.locator('.sh-box .btn', { hasText: 'Stop it' }).isVisible() && await pf.locator('.sh-box .btn', { hasText: 'Open in a chat…' }).isVisible(), `${w} px: ⋯ has Stop and Open in a chat`);

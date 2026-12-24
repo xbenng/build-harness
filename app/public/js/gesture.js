@@ -140,3 +140,35 @@ export function dragEdge(grip, { dir, width, set, snaps = () => [], reset, tap =
 		grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up); grip.addEventListener('lostpointercapture', up);
 	});
 }
+
+// The wide layout's sidebar following a finger or a trackpad, as the phone's drawer does; rules: docs/features/sidebar-and-keyboard.md "The wide sidebar follows the swipe"
+export function initSidePull({ $app, drawer, toggle }) {
+	let p = null, fin = null, finT = 0, wired = false;
+	const hidden = () => $app.classList.contains('side-hidden');
+	const clear = (q) => { cancelAnimationFrame(q.raf); for (const [el] of q.els) el.style.transform = ''; $app.classList.remove('sbpull', 'sbset', 'sbgo'); $app.style.removeProperty('--settle'); };
+	const at = (q) => { for (const [el, k] of q.els) el.style.transform = `translateX(${el === drawer ? q.s - q.w : (q.was ? q.s : q.s - q.w) * k}px)`; }; // s: px of the sidebar showing
+	const flush = () => { clearTimeout(finT); const f = fin; fin = null; f?.(); }; // a settle under way ends at once
+	const drop = () => { flush(); const q = p; p = null; if (q) clear(q); };
+	const lost = () => { if (p) api.end(performance.now(), false); };
+	const api = { flush, get on() { return p !== null; }, get full() { return p !== null && p.s === (p.was ? p.w : 0); },
+		begin(ts, still = false) { // still: the stroke is in a framed view, whose own coordinates would move with it
+			drop(); const was = hidden(), c = $app.classList, split = c.contains('vsplit'), cover = !was && c.contains('viewing') && !split && document.documentElement.classList.contains('wport');
+			if (!wired) { wired = true; addEventListener('blur', lost); addEventListener('pagehide', lost); document.addEventListener('visibilitychange', lost); addEventListener('resize', () => { if (p ? p.iw !== innerWidth : fin) drop(); }); }
+			c.add('sbpull'); const w = drawer.offsetWidth, els = [[drawer, 1]];
+			// the chat's centred column goes half as far (where the new width will centre it); left-aligned views go with the sidebar's edge; a pane on the right stays
+			for (const el of $app.querySelectorAll(':scope > #chat, :scope > section, :scope > .viewer')) { const k = el.id === 'chat' ? (cover ? 1 : 0.5) : el.matches('.viewer') ? Number(split) : Number(!still); if (k && el.offsetWidth) els.push([el, k]); }
+			const s = was ? 0 : w; p = { was, w, els, s, raf: 0, iw: innerWidth, trail: new Trail(s, ts) }; at(p);
+		},
+		move(dx, ts) { const q = p; if (!q) return; if (hidden() !== q.was) return drop(); q.s = Math.max(0, Math.min(q.w, (q.was ? 0 : q.w) + dx)); q.trail.push(q.s, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(q); }); },
+		end(ts, lifted, line = 56, flick = true) { // line: px that count as a swipe; a flick counts from 20 px, one back the other way undoes it
+			const q = p; if (!q) return; if (hidden() !== q.was) return drop();
+			p = null; const sg = q.was ? 1 : -1, go = q.was ? q.s : q.w - q.s, v = flick && q.trail.p.length > 2 ? q.trail.speed(ts) * sg : 0;
+			const yes = lifted && ((v > 0.5 && go > 20) || (go >= line && v > -0.5)), left = yes ? q.w - go : go;
+			fin = () => { if (yes && hidden() === q.was) toggle(!q.was); clear(q); };
+			if (reduceMotion() || left < 1) return flush();
+			const ms = Math.round(Math.max(90, Math.min(200, Math.abs(v) > 0.05 ? left / Math.abs(v) : 200)));
+			cancelAnimationFrame(q.raf); at(q); void drawer.offsetWidth; $app.style.setProperty('--settle', `${ms}ms`); $app.classList.add('sbset'); $app.classList.toggle('sbgo', yes); q.s = yes === q.was ? q.w : 0; at(q); finT = setTimeout(flush, ms + 20);
+		},
+	};
+	return api;
+}

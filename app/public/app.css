@@ -580,6 +580,11 @@ input, textarea, select { font-size: max(16px, 1em); }
 	.side-hide:hover { background: var(--surface); color: var(--fg); }
 	#app.side-hidden #drawer { display: none; }
 	#app.side-hidden #menu { display: inline-flex; }
+	/* a swipe moving the sidebar (js/gesture.js initSidePull): transforms only, laid out once when it settles; one coming back lies over the page until then */
+	#app.sbpull > :is(#drawer, #chat, section) { transition: none; will-change: transform; }
+	#app.side-hidden.sbpull #drawer { display: flex; position: absolute; }
+	#app:is(.side-hidden.sbpull, .sbgo) #drawer { pointer-events: none; } /* a touch or a wheel's tail does not land on a row passing under it */
+	#app.sbpull.sbset > :is(#drawer, #chat, section, .viewer) { transition: transform var(--settle, var(--dur-2)) var(--ease-out); }
 }
 
 /* context breakdown (2026-11-16) */
@@ -3755,6 +3760,7 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .frfold::before { content: ''; align-self: center; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); transition: transform .15s ease; }
 .fsec.frecent.folded .frfold::before { transform: rotate(-45deg); }
 .fsec.frecent.folded > :not(.fsech) { display: none; }
+.frecent .frow.fpast { display: none !important; } /* past the ten */
 .frclear { margin-left: auto; padding: 2px 8px; border: 0; border-radius: var(--r-4); background: none; color: var(--muted); font: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; cursor: pointer; }
 .frclear:hover, .frclear:focus-visible { background: var(--surface); color: var(--fg); outline: 0; }
 .frx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; border-radius: 5px; color: var(--muted); cursor: pointer; opacity: 0; }

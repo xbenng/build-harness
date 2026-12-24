@@ -13,25 +13,27 @@ export const dotEl = (h, k) => h('span', { class: `sdot ${k}`, 'aria-hidden': 't
 export const tWho = (t) => [t.osVersion || t.os, t.user && `user ${t.user}`, t.hostname && t.hostname, t.addr && `from ${t.addr}`, t.joined && `joined ${new Date(t.joined).toLocaleString()}`, t.ephemeral ? 'temporary tunnel' : 'installed'].filter(Boolean).join(' · ');
 export const newBadge = (h, d) => (d?.tunnel?.isNew ? h('span', { class: 'tb new', title: `Joined in the last 24 h${d.tunnel.addr ? ` from ${d.tunnel.addr}` : ''}: machines join with no approval, so check it is the one you mean` }, 'new', d.tunnel.addr ? h('span', { class: 'ta' }, ` · ${d.tunnel.addr}`) : null) : null);
 
-const GO = { show: 'Show', connect: 'Connect', password: 'Set password', open: 'Open' };
+export const GO = { show: 'Show', connect: 'Connect', password: 'Set password', open: 'Open' };
+// a computer's main button, and its tab (desk.js); b: the button, off while a connect runs (up to 30 s)
+export async function goComputer(ctx, c, b = null) {
+	const x = c.host;
+	// Show asks the server too: it answers the open session, or starts its client again when that has ended (a dead screen otherwise).
+	// With a login it would refuse to use, the session that is there is simply shown
+	if (c.go === 'show' && !['ok', 'saved', 'failed'].includes(x.login)) { ctx.closeSheet(); return ctx.open(c.session.id); }
+	if (c.go === 'password') return editSheet(ctx, x, { pw: true });
+	if (!x) { ctx.closeSheet(); return ctx.open(c.desk.id); }
+	if (b) b.disabled = true;
+	try { await connect(ctx, x, { rdp: c.go === 'show' }); } finally { if (b) b.disabled = false; }
+}
 export function computerRow(ctx, c) {
 	const { h } = ctx, x = c.host;
-	const go = async (e) => {
-		// Show asks the server too: it answers the open session, or starts its client again when that has ended (a dead screen otherwise).
-		// With a login it would refuse to use, the session that is there is simply shown
-		if (c.go === 'show' && !['ok', 'saved', 'failed'].includes(x.login)) { ctx.closeSheet(); return ctx.open(c.session.id); }
-		if (c.go === 'password') return editSheet(ctx, x, { pw: true });
-		if (!x) { ctx.closeSheet(); return ctx.open(c.desk.id); }
-		const b = e.currentTarget; b.disabled = true; // a connect can take 30 s: no second one from this button meanwhile
-		try { await connect(ctx, x, { rdp: c.go === 'show' }); } finally { b.disabled = false; }
-	};
 	const tip = [x ? [x.address + (x.port ? `:${x.port}` : ''), joinUser(x), x.via ? `via ${x.via}` : null].filter(Boolean).join(' · ') : null, x?.status?.msg ? `${x.status.msg}${x.status.at ? ` (${when(x.status.at)})` : ''}` : null, c.desk?.tunnel ? tWho(c.desk.tunnel) : null].filter(Boolean).join('\n');
 	return h('div', { class: 'comp', 'data-k': c.key, title: tip || null },
 		h('span', { class: `cic k-${c.icon}` }, icon(c.icon, 20)),
 		h('div', { class: 'cmain' }, h('div', { class: 'cname' }, h('b', null, c.name), newBadge(h, c.desk)),
 			h('div', { class: `cst ${c.state.dot}` }, dotEl(h, c.state.dot), h('span', { class: 'stx' }, c.state.text), h('span', { class: 'chow' }, ` · ${c.how}`)),
 			x?.loose ? h('div', { class: 'cst bad' }, 'Other users can read its login file') : null),
-		h('button', { class: 'btn cgo', type: 'button', 'data-k': `${c.key}:go`, onclick: go }, GO[c.go]),
+		h('button', { class: 'btn cgo', type: 'button', 'data-k': `${c.key}:go`, onclick: (e) => goComputer(ctx, c, e.currentTarget) }, GO[c.go]),
 		h('button', { class: 'ib cmore', type: 'button', 'data-k': `${c.key}:more`, 'aria-label': `Edit ${c.name}`, title: x ? 'Edit, test or remove' : 'About this machine', onclick: () => (x ? editSheet(ctx, x, { pw: c.go === 'password' }) : infoSheet(ctx, c)) }, icon('more')));
 }
 

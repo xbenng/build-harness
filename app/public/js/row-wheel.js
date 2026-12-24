@@ -4,7 +4,7 @@
 // 160 ms, momentum included) counts like a finger's release: past the line, the first swipe arms the row (ARM_MS) and the second
 // archives it. The same classes and words as the touch swipe (.sw, .past, .armed, the .under text), the same S.armId / S.armAt.
 // Known limit: with natural scrolling turned off (macOS), fingers to the right report deltaX above 0 and do not start a swipe.
-import { wheelK } from '/js/gesture.js';
+import { wheelK, GAP_MS } from '/js/gesture.js';
 const IDLE_MS = 160; // this swipe's own idle gap (swipe-away and swipeClose use gesture.js WHEEL_IDLE_MS, 140)
 export function initRowWheel({ S, RG, ARM_MS, list, archive, toast, paintSessions }) {
 	let W = null, quiet = 0;
@@ -50,7 +50,7 @@ export function initRowWheel({ S, RG, ARM_MS, list, archive, toast, paintSession
 		const row = e.target.closest?.('.srow'), s = row?._s;
 		if (!W) {
 			const busy = RG.on && performance.now() - (RG.at || 0) < 15000; // another gesture under way (a stale RG.on does not count)
-			if (!s || s.archivedRow || (busy && RG.on !== s.id) || e.deltaX >= 0) return; // only a swipe to the right starts one
+			if (!s || s.archivedRow || Date.now() - RG.side < GAP_MS || (busy && RG.on !== s.id) || e.deltaX >= 0) return; // only a swipe to the right starts one
 			const wrap = row.parentElement;
 			W = { s, row, wrap, under: wrap.querySelector('.under:not(.pin)'), dx: 0, w: row.getBoundingClientRect().width, tok: ++RG.tok };
 			RG.on = s.id; RG.lock = true; wrap.classList.add('sw'); row.style.transition = 'none';

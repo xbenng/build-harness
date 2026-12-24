@@ -37,6 +37,7 @@ html.embed .emb { display: inline-flex; }
 #screen > .stale.going { animation: none; opacity: 0; transition: opacity .2s; }
 @keyframes stale-dim { to { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { #screen > .stale { animation-duration: .01s; } #screen > .stale.going { transition: none; } }
+#screen > .bigdetail { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; } /* big-view.js: the part in view of a zoomed huge desktop, at full detail */
 #pad { position: absolute; inset: 0; z-index: 4; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #pcur { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; will-change: transform; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
 #pcur svg { display: block; fill: #fff; }

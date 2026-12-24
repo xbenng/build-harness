@@ -9,12 +9,12 @@
 import RFB from '/desktop/novnc/core/rfb.js';
 import KeyTable from '/desktop/novnc/core/input/keysym.js';
 import keysyms from '/desktop/novnc/core/input/keysymdef.js';
-import { remoteSheet, connect as connectHost, tWho, newBadge } from '/desktop/remote.js';
+import { remoteSheet, connect as connectHost, tWho, newBadge, goComputer, GO } from '/desktop/remote.js';
 import { addSheet } from '/desktop/add.js'; import { initHome } from '/desktop/home.js'; import { AGENT_LIVE_MS, agentLive, icon, isComputer, kindOf, nameOf } from '/desktop/look.js';
 import { paintPublic } from '/desktop/public-watch.js';
 import { initShare } from '/desktop/share.js';
 import { initFollow } from '/desktop/follow.js';
-import { initMouseZoom } from '/desktop/zoom.js'; import { shotView } from '/desktop/shot-view.js';
+import { initMouseZoom } from '/desktop/zoom.js'; import { shotView } from '/desktop/shot-view.js'; import { initBigView } from '/desktop/big-view.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, attrs, ...kids) => {
@@ -48,6 +48,7 @@ const nativeOpen = (url, name, features) => { try { if (parent !== window && /^(
 const toParent = (m) => { if (EMBED && !(DOCK && m.a === 'cur')) parent.postMessage({ t: 'desk', ...m }, location.origin); }; // a dock never moves the app's URL
 const curRec = () => D.list.find((d) => d.id === D.cur) || null;
 const share = initShare({ D, curRec, api, note, onChange: () => paint() }); // share my actions with the chat (share.js)
+const bigView = initBigView({ screen: $('screen'), touch: TOUCH, zoomed: () => Z.s > 1 }); // a huge desktop is drawn at the size it is shown (big-view.js)
 const label = (d) => `${d.display}${d.label ? ` ${d.label}` : ''}`;
 const isT = (d) => d?.kind === 'tunnel';
 const caps = (d) => d?.caps || {}; // what this desktop can do (Desktops.pub().caps)
@@ -79,19 +80,30 @@ function tabKeys(list, sel) {
 		const t = e.target.closest?.(sel), all = [...list.querySelectorAll(sel)], i = t ? all.indexOf(t) : -1;
 		if (i < 0) return;
 		const n = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length;
-		e.preventDefault(); e.stopPropagation(); all[n].click(); (list.querySelectorAll(sel)[n] || all[n]).focus();
+		e.preventDefault(); e.stopPropagation(); if (!all[n].matches('.saved')) all[n].click(); (list.querySelectorAll(sel)[n] || all[n]).focus();
 	});
 }
-let tabKeysOn = false;
+let tabKeysOn = false, tabShown, tabSig = '';
 function paint() {
-	const tabs = $('tabs'); if (!tabKeysOn) { tabKeysOn = true; tabKeys(tabs, '.tab'); }
-	const at = tabs.contains(document.activeElement) ? document.activeElement.dataset.id : null, off = tabs.scrollLeft; // a poll keeps the focus and the scroll place
+	const tabs = $('tabs'); if (!tabKeysOn) { tabKeysOn = true; tabKeys(tabs, '.tab'); tabs.addEventListener('wheel', (e) => { if (!e.deltaX && !e.ctrlKey && tabs.scrollWidth > tabs.clientWidth) { e.preventDefault(); tabs.scrollLeft += e.deltaY; } }, { passive: false }); } // a mouse wheel scrolls the row
 	const tab = (id, title, cls, ...kids) => h('button', { class: `tab${(id || null) === D.cur ? ' on' : ''}${cls}`, type: 'button', role: 'tab', 'data-id': id, 'aria-selected': String((id || null) === D.cur), tabindex: (id || null) === D.cur ? '0' : '-1', title, onclick: () => (id ? open(id) : goHome()) }, kids);
 	document.documentElement.classList.toggle('athome', !D.cur);
-	tabs.replaceChildren(tab('', 'All desktops and computers', ' all', icon('grid', 16), h('span', { class: 'tt' }, 'All')), ...[...D.list].sort((a, b) => isComputer(a) - isComputer(b)).map((d) => tab(d.id, isT(d) ? `${d.display}: tunnel machine (${tWho(d.tunnel)})` : `${label(d)} · ${kindOf(d).word}${d.session ? ' (a chat\'s desktop)' : ''}`, isT(d) && d.tunnel.isNew ? ' tnew' : '',
-		icon(kindOf(d).icon, 16), h('span', { class: 'tt' }, nameOf(d)), agentLive(d) ? h('span', { class: 'dot', 'aria-hidden': 'true' }) : null, tBadges(d))));
-	tabs.scrollLeft = off; if (at != null) tabs.querySelector(`[data-id="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
-	const d = curRec(), c = caps(d), canResize = Boolean(c.resize);
+	/* All, what runs, then every one of his computers once (Ben, 2026-12-24: "still difficult to reach different machines"): a tunnel machine
+	   opens; a saved RDP/VNC computer that is not open connects, as its Connect button does (a session that is open is a tab of its own) */
+	const desk = (d) => tab(d.id, isT(d) ? `${d.display}: tunnel machine (${tWho(d.tunnel)})` : `${label(d)} · ${kindOf(d).word}${d.session ? ' (a chat\'s desktop)' : ''}`, isT(d) && d.tunnel.isNew ? ' tnew' : '',
+		icon(kindOf(d).icon, 16), h('span', { class: 'tt' }, nameOf(d)), agentLive(d) ? h('span', { class: 'dot', 'aria-hidden': 'true' }) : null, tBadges(d));
+	const comps = home.computers().filter((c) => c.desk || !c.session).map((c) => (c.desk ? desk(c.desk) : h('button', { class: 'tab saved', type: 'button', 'data-id': c.key, tabindex: '-1', title: `${GO[c.go]}: ${c.name} (${c.how}). ${c.state.text}`, onclick: (e) => goComputer(UI, D.tabComps.get(c.key) || c, e.currentTarget) }, icon(c.icon, 16), h('span', { class: 'tt' }, c.name))));
+	const row = [tab('', 'All desktops and computers', ' all', icon('grid', 16), h('span', { class: 'tt' }, 'All')), ...D.list.filter((d) => !isComputer(d)).map(desk), ...(comps.length ? [h('span', { class: 'tsep', 'aria-hidden': 'true' })] : []), ...comps];
+	const sig = row.map((el) => el.outerHTML).join(''); // redrawn only when it changed: a poll never takes a tab from under a finger or stops a scroll
+	D.tabComps = new Map(home.computers().map((c) => [c.key, c])); // a tab's click reads the newest state
+	if (sig !== tabSig) {
+		tabSig = sig; const at = tabs.contains(document.activeElement) ? document.activeElement.dataset.id : null, off = tabs.scrollLeft;
+		tabs.replaceChildren(...row); tabs.scrollLeft = off;
+		if (at != null) tabs.querySelector(`[data-id="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+	}
+	if (tabShown !== D.cur) { tabShown = D.cur; tabs.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } // the open one in sight when it changes; his own scrolling is kept after that
+	const d = curRec(), c = caps(d), canResize = Boolean(c.resize), sid = d && (d.session || d.chats?.[0]);
+	if (!DOCK && !POP) { $('title').hidden = false; $('title').replaceChildren(h('b', null, d ? nameOf(d) : 'Desktops'), d ? h('span', null, [kindOf(d).word, sid ? UI.title(sid) : null].filter(Boolean).join(' · ')) : ''); $('title').title = d ? label(d) : ''; }
 	if (POP) document.title = !d ? 'Desktop · Build' : isT(d) ? `${d.display} · Desktop` : d.label ? `${d.label} · Desktop ${d.id}` : `Desktop ${d.id} · Build`; // its name first, as in the page (pageTitle() in js/core.js)
 	for (const id of ['ctl', 'fit', 'stop']) $(id).hidden = !d;
 	$('stop').hidden ||= !c.stop; // a tunnel machine: not build's to stop
@@ -119,6 +131,7 @@ function paint() {
 	const a = $('agent');
 	const live = d?.agentAt && Date.now() - d.agentAt < AGENT_LIVE_MS;
 	a.hidden = !live; if (live) { a.textContent = `Claude: ${d.agentDid || 'working'}`; a.title = `Claude ${d.agentDid || 'acted'} ${ago(d.agentAt)}`; }
+	if ((!DOCK && !POP) || !d) home.keep(); // his saved computers, for the tabs and the home page (which a dock or a popped-out window shows once its desktop has ended)
 	if (!d) { if (D.rfb || D.shots) disconnect(); home.paint(); } else { home.close(); document.querySelector('#screen > .empty')?.remove(); }
 	paintPublic(d, { $, h, api, sheet, note, reload: () => load() }); // on a chat's public link: who is watching (public-watch.js)
 	touchShow(); paintSound(); fol.paint();
@@ -145,7 +158,7 @@ async function attach(display) { try { const j = await api('POST', '/api/desktop
 function disconnect(keep = false) {
 	endGesture(); soundStop(); share.leave(); D.shots?.stop(); D.shots = null;
 	const r = D.rfb, el = D.rfbEl, drew = drawn(); D.rfb = null; D.rfbEl = null; D.rfbAt = 0;
-	if (r) { try { r.disconnect(); } catch {} }
+	bigView.leave(); if (r) { try { r.disconnect(); } catch {} }
 	if (!keep) staleDrop();
 	else if (el && drew) staleKeep(el, D.cur); // a stream that never drew leaves the older picture in place
 }
@@ -186,7 +199,7 @@ async function connect(id) {
 	const rfb = new RFB($('screen'), url, { wsProtocols: ['binary'], shared: true });
 	D.rfb = rfb; D.rfbEl = $('screen').lastElementChild; D.rfbAt = 0; // noVNC's container, appended just now
 	if (STALE.el) $('screen').append(STALE.el); // after the new one: the live canvas is the first in #screen, the stale one stays on top
-	share.attach(rfb); fol.attach(rfb); // Follow wraps Share's outlet: a filtered move reaches neither
+	bigView.attach(rfb); share.attach(rfb); fol.attach(rfb); // Follow wraps Share's outlet: a filtered move reaches neither
 	rfb.showDotCursor = true; rfb.focusOnClick = !TOUCH;
 	setQuality(localStorage.getItem('desk-quality') || 'auto');
 	rfb.background = '#0e0e0d';
@@ -625,7 +638,7 @@ function zoomApply() {
 	Z.s = Math.max(1, Math.min(6, Z.s));
 	Z.tx = Math.min(0, Math.max(r.width - r.width * Z.s, Z.tx)); Z.ty = Math.min(0, Math.max(r.height - r.height * Z.s, Z.ty));
 	if (v) { v.style.transformOrigin = '0 0'; v.style.transform = Z.s === 1 ? '' : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.s})`; }
-	$('zoomchip').hidden = !(zoomable() && Z.s > 1.02); $('zoomchip').textContent = `${Z.s.toFixed(1)}×`;
+	bigView.view(); $('zoomchip').hidden = !(zoomable() && Z.s > 1.02); $('zoomchip').textContent = `${Z.s.toFixed(1)}×`;
 	if (PAD.on && D.control && live()) drawCur();
 }
 function zoomTo(s, ax, ay) { // ax/ay: the point (client) that stays put
@@ -853,10 +866,10 @@ function moreSheet() {
 		h('div', { class: 'row' },
 			d && D.control && caps(d).upload ? h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, isT(d) ? `Send a file to ${d.display}…` : 'Send a file to the desktop…') : null,
 			Z.s > 1 ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { zoomTo(1); close(); } }, 'Reset zoom') : null,
-			// a phone's bar has no room for these (desk.css, home.css)
+			// not in the bar (home.css): Open in a chat and Stop at any size, the rest where a phone has no room
+			d && !DOCK ? [$('inchat').hidden ? null : h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); openInChat(d); } }, 'Open in a chat…'), $('stop').hidden ? null : h('button', { class: 'btn danger', type: 'button', onclick: () => { close(); stopDesk(d); } }, caps(d).stop === 'end' ? 'Stop it' : 'Stop watching')] : null,
 			matchMedia('(max-width: 560px)').matches ? [h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); newSheet(); } }, 'Start a desktop…'),
-				d && !DOCK ? [$('inchat').hidden ? null : h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); openInChat(d); } }, 'Open in a chat…'), $('pip').hidden ? null : h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); $('pip').click(); } }, 'Float over the chat'),
-					$('stop').hidden ? null : h('button', { class: 'btn danger', type: 'button', onclick: () => { close(); stopDesk(d); } }, caps(d).stop === 'end' ? 'Stop it' : 'Stop watching')] : null] : null,
+				d && !DOCK && !$('pip').hidden ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); $('pip').click(); } }, 'Float over the chat') : null] : null,
 			h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); remotes(); } }, 'Remote computers…'),
 			h('button', { class: 'btn quiet', type: 'button', onclick: () => { close(); setFull(!document.documentElement.classList.contains('full')); } }, document.documentElement.classList.contains('full') ? 'Show the bar' : 'Full screen'),
 			h('button', { class: 'btn quiet', type: 'button', onclick: () => close() }, 'Done')),
