@@ -4,7 +4,7 @@
 // the architecture roadmap, wave 2) like composer.js: pure helpers come from core.js, the chat marks from marks.js, the app-level
 // pieces it needs are handed in by app.js (ctx). `BD` and `CTRL` (declared further down in app.js) are read through `app` getters, and
 // `ACCENT_OVER` (a `let` app.js reassigns) is set through its setter. The global keyboard map stays in app.js and calls in through what initSidebar returns.
-import { $, h, api, ago, trunc, toast, fail, splitJobHits, jobHitsLine } from '/js/core.js'; import { initSidebarJump } from '/js/sidebar-jump.js'; import { kl } from '/js/keys.js';
+import { $, h, api, ago, trunc, toast, fail, splitJobHits, jobHitsLine, appWindows } from '/js/core.js'; import { initSidebarJump } from '/js/sidebar-jump.js'; import { kl } from '/js/keys.js';
 import { payerMark, apiBit } from '/js/apicost.js';
 import { initRowDrag } from '/js/row-drag.js'; import { initRowMenuKey } from '/js/row-menu-key.js'; import { initMoveChat, moveWord } from '/js/move-chat.js';
 import { rowParts, machineTag, machineSig } from '/js/row-parts.js'; import { iconSvg } from '/js/icons.js'; import { inlineMd } from '/js/inline-md.js'; import { initPinnedProjects } from '/js/pinned-projects.js'; import { initSidebarDrag } from '/js/sidebar-drag.js'; import { initCalmOrder } from '/js/calm-order.js'; import { initRowWheel } from '/js/row-wheel.js'; import { initFoldMotion, foldChev } from '/js/fold-motion.js'; import { initSections } from '/js/sections.js'; import { wakeBit, wakeSig, wakeMenuItem } from '/js/wake-marks.js';
@@ -636,7 +636,7 @@ function rowMenu(s) {
 		s.pinned && !searching && pi >= 0 && pi < pins.length - 1 ? { name: 'Move down', desc: 'Or hold and drag it', run: () => movePin(s, 1) } : null,
 		{ name: 'Rename', run: () => renameSheet(s) }, { name: 'Auto-rename', desc: 'Name it from what the chat is about', run: () => renameChat(s.id, '') }, // Auto-rename (Ben, 2026-12-04): the Haiku naming of /rename with no name (composer.js renameChat)
 		s.pendingMove ? { name: 'Cancel move', desc: moveWord(s).slice(2), run: () => cancelMove(s) } : null, s.unread ? { name: 'Mark as read', run: async () => { try { await api('POST', `/api/sessions/${s.id}/seen`, {}); loadSessions(); } catch (e) { fail(e); } } } : null,
-		wakeMenuItem(s, { openSheet, closeSheet, go, current: S.current }), fine && !POPOUT ? { name: 'Open in a new window', run: () => popOut(s.id) } : null, // wakeMenuItem: Wake-ups, when it has any (js/wake-marks.js)
+		wakeMenuItem(s, { openSheet, closeSheet, go, current: S.current }), (fine || appWindows()) && !POPOUT ? { name: 'Open in a new window', run: () => popOut(s.id) } : null, // wakeMenuItem: Wake-ups, when it has any (js/wake-marks.js)
 		{ name: 'Archive', desc: 'Hide it from the list (Undo in the toast)', run: () => archive(s) },
 	].filter(Boolean);
 	keyList({ title: trunc(s.title, 60), items, onPick: (it) => { closeSheet(); it.run(); }, cls: 'rowmenu' })?.then?.(() => RP.peekCard(s)); // then the held row's whole preview above the sheet (js/row-peek.js; keyList opens the sheet once its module is in)
@@ -811,7 +811,7 @@ async function archiveCurrent() {
 	const rows = S.visible || [], i = rows.findIndex((s) => s.id === S.current);
 	const s = rows[i] || S.sessions.find((x) => x.id === S.current); if (!s) return toast('This chat is not in the list yet.');
 	const next = i >= 0 ? (rows[i + 1] || rows[i - 1])?.id : rows[0]?.id; // outside the filtered list: the list's first row
-	if (POPOUT) { if (await archive(s)) window.close(); return; } // archiving a popped-out chat closes its window
+	if (POPOUT) { if (await archive(s)) { if (appWindows()) window.webkit.messageHandlers.build.postMessage({ t: 'closewindow' }); else window.close(); } return; } // archiving a popped-out chat closes its window
 	if (await archive(s) && next) openById(next);
 }
 function stepSession(d) {

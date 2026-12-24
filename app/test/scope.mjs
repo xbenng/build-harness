@@ -53,7 +53,8 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/theme\.js$/, ['theme-md-stub']],
 	[/^app\/public\/js\/(history|scroll-memory|session|model-label|view-history)\.js$/, ['session-*', 'e2e-glide', 'transcript-stub', 'header-fit-stub', 'typing-jitter-stub']], // typing-jitter-stub: the suggestion editor (session.js) and following the end (scroll-memory.js)
 	[/^app\/public\/js\/(marks|session|sysmsg|notices|transcript|markdown)\.js$/, ['marks-title-stub']], // the header's colour and title, marks the list does not name (GET /api/marks, 2026-12-21)
-	[/^app\/public\/js\/(find|shell)\.js$/, ['shell-*', 'popout-chat-stub']],
+	[/^app\/public\/js\/(find|shell)\.js$/, ['shell-*', 'popout-chat-stub', 'native-windows-stub']],
+	[/^app\/(public\/js\/(native-windows|sidebar|viewer|chat-sheets)\.js|test\/native-windows-stub\.mjs)$/, ['native-windows-stub']], // windows in the iPad app: active only inside it (the app's side is checked on the simulator, workspace/ios-voice)
 	[/^app\/public\/js\/focus\.js$/, ['focus-return-stub', 'sheets-stub', 'e2e-shortcuts']],
 	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'swipe-send-stub', 'thought-fly-stub', 'move-stub', 'e2e-default-folder', 'swipe-close-stub', 'effort-slider-stub']],
 	[/^app\/public\/js\/folder-pick\.js$/, ['e2e-default-folder', 'sheets-stub', 'sheets-more-stub', 'move-stub']],

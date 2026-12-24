@@ -3,7 +3,7 @@
 // architecture roadmap, 2026-11-26) like settings.js: pure helpers come from core.js, the app-level pieces it needs are handed in by
 // app.js (ctx), and it hands back what app.js calls. `R` and `stuck` are `let`s that app.js reassigns, so they are read and written
 // through `st` (accessors defined in app.js), never copied. STANDALONE (a file in a tab of its own) stays in app.js; pop-outs: js/shell.js.
-import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
+import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc, appWindows } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { initInlFold } from '/js/inl-fold.js';
 import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initWideFilesSwipe, initFilesPull, lazyPictureSteps, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js'; import { dragEdge } from '/js/gesture.js';
 export function initViewer(ctx) {
@@ -889,7 +889,7 @@ function pinMenu(el) {
 		{ name: on ? 'Unpin' : 'Pin to this chat', run: () => setPin(p.kind, p.ref, !on, extra) },
 		p.kind === 'msg' ? { name: 'Show in the chat', run: () => jumpToMsg(p.ref) } : null,
 		p.kind !== 'msg' ? { name: p.kind === 'link' ? 'Copy link' : 'Copy path', run: () => { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(p.ref).then(() => toast('Copied'), () => toast(p.ref)); else toast(p.ref); } } : null,
-		open ? { name: 'Open in a new tab', run: () => window.open(open, '_blank', 'noopener') } : null,
+		p.kind === 'file' && appWindows() ? { name: 'Open in a new window', run: () => popTarget({ fp: p.ref }) } : open ? { name: 'Open in a new tab', run: () => window.open(open, '_blank', 'noopener') } : null,
 		p.kind === 'file' && !/^[\w.-]+:[/~\\]/.test(p.ref) ? { name: 'Share publicly\u2026', desc: 'A public link to this file alone, checked for secrets first', run: () => document.dispatchEvent(new CustomEvent('share-item', { detail: { kind: 'file', path: p.ref } })) } : null,
 		p.kind !== 'msg' && !el.closest('.fpins, .fdir, .frecent') ? (isHidden(p.kind, p.ref) ? { name: 'Unhide', run: () => setHidden(p.kind, p.ref, false, extra) } : { name: 'Hide from this list', run: () => setHidden(p.kind, p.ref, true, extra) }) : null,
 	].filter(Boolean);

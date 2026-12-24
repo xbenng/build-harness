@@ -38,6 +38,8 @@ export { OWN_SWIPE, ownsSwipe };
 // scroll behaviour for script-driven scrolls: Reduce Motion (Ben runs it on his Mac) means jump, not glide (2026-12-02 design review)
 export const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 export const hooks = { locked: () => {} };
+// the iPad app, which opens windows of its own (js/native-windows.js)
+export const appWindows = () => Boolean(window.buildNative?.windows && window.webkit?.messageHandlers?.build);
 
 export function h(tag, attrs, ...kids) {
 	const el = document.createElement(tag);

@@ -30,7 +30,7 @@ import { initNotices } from '/js/notices.js';
 import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
-import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
+import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe, appWindows } from '/js/core.js';
 import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge, followTouch, initSidePull, WHEEL_IDLE_MS, GAP_MS } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
@@ -62,7 +62,7 @@ let R = null; // render state of the open session
 // off screen. Only an upward gesture un-sticks; only arriving at the bottom (or the ↓ button) re-sticks.
 let stuck = true, held = false; let HINTS = null; // held: his finger is on the chat and has moved, so nothing follows the end under it (below) // gesture hints (js/hints.js), made once the chat views exist
 const { POPOUT, APPWIN, popWindow, popOut, popNew, popTarget, checkVersion, reloadApp, WA, showLock, unlock, lockedOut, deviceName, routeWn, wnBack, wnSettings } = initShell({ app: { get stale() { return stale; }, set stale(v) { stale = v; }, get stuck() { return stuck; } }, S, $input,
-	go, meetDrop: (...a) => meetDrop(...a), meetBusy: (...a) => meetBusy(...a), saveDraft: (...a) => saveDraft(...a), loadSessions, connect: (...a) => connect(...a), feed, chatShown: () => chatShown(), beforePop: (...a) => beforePop(...a), syncViewSel });
+	go, meetDrop: (...a) => meetDrop(...a), meetBusy: (...a) => meetBusy(...a), saveDraft: (...a) => saveDraft(...a), loadSessions, connect: (...a) => connect(...a), feed, chatShown: () => chatShown(), beforePop: (...a) => beforePop(...a), syncViewSel, closeSheet: (...a) => closeSheet(...a), keyList: (...a) => keyList(...a) });
 const fine = matchMedia('(pointer: fine)').matches;
 const wide = matchMedia('(min-width: 900px)'); // was further down: the viewer module is handed it here
 // the sheet framework (js/sheets.js): the viewer and the cards are handed closeSheet and keyList; SH.owner and SH.gen are its state
@@ -313,7 +313,7 @@ new ResizeObserver(() => { if (stuck && !held) { $log.scrollTop = endTop(); endM
 new ResizeObserver(() => document.documentElement.style.setProperty('--composer-h', `${$('composer').offsetHeight}px`)).observe($('composer'));
 initCoastTap({ el: $('jump'), run: ({ touch }) => { scrollDown(true); if (touch || !fine) stopCoast($log, () => scrollDown(true)); } }); // ↓ works mid-coast on a phone (js/gesture.js)
 $('popwin').addEventListener('click', () => { if (S.current) popOut(S.current); }); // the top bar's ↗ pops out this chat (Ben, 2026-11-17)
-function syncPopwin() { $('popwin').hidden = POPOUT || !fine || !S.current; } // nothing to pop out on the home screen
+function syncPopwin() { $('popwin').hidden = POPOUT || !(fine || appWindows()) || !S.current; } // nothing to pop out on the home screen
 syncPopwin();
 // the glow class must go once it has played: a hidden button that is shown again would otherwise replay it with nothing new
 $('jump').addEventListener('animationend', e => { if (e.animationName === 'jumpglow') e.currentTarget.classList.remove('glow'); });
