@@ -1,19 +1,11 @@
-// update_plan's list (lib/turntools.mjs) and the pull request watcher (lib/pr-watch.mjs) against a fake GitHub.
+// The turn tools (lib/turntools.mjs: no update_plan since issue #99, the card is the chat's own task list) and the pull request watcher (lib/pr-watch.mjs) against a fake GitHub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextPlan, planResult } from '../lib/turntools.mjs';
+import { TURN_TOOLS } from '../lib/turntools.mjs';
 import { PrWatch, parsePrUrl, checksOf, changeOf } from '../lib/pr-watch.mjs';
 
-test('update_plan: a list replaces the plan, intro alone changes the line, advance completes the current item and starts the next', () => {
-	let p = nextPlan(null, { intro: 'Fixing it', items: [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'pending' }, { content: 'c', status: 'weird' }] });
-	assert.deepEqual(p.items.map((x) => x.status), ['in_progress', 'pending', 'pending']);
-	p = nextPlan(p, { advance: true });
-	assert.deepEqual(p.items.map((x) => x.status), ['completed', 'in_progress', 'pending']);
-	p = nextPlan(p, { intro: 'Almost there' }); assert.equal(p.intro, 'Almost there'); assert.equal(p.items.length, 3);
-	p = nextPlan(nextPlan(p, { advance: true }), { advance: true });
-	assert.deepEqual(p.items.map((x) => x.status), ['completed', 'completed', 'completed']);
-	assert.match(planResult(p), /^Plan updated: 3 of 3 done\.\n<plan>\{.*\}<\/plan>$/);
-	assert.deepEqual(JSON.parse(/<plan>(.*)<\/plan>/.exec(planResult(p))[1]), p);
+test('update_plan is gone: the checklist card comes from TodoWrite and the task tools (issue #99)', () => {
+	assert.ok(!TURN_TOOLS.includes('mcp__build__update_plan')); assert.ok(TURN_TOOLS.includes('mcp__build__wrap_up'));
 });
 
 test('pull request URLs, checks and what counts as a change', () => {
