@@ -13,7 +13,8 @@ import { USER_NAME } from './site.mjs';
 export const JOB_TOOLS = ['mcp__build__jobs_list', 'mcp__build__job_get', 'mcp__build__job_save'];
 const text = (s, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text', text: s }] });
 const out = (permissionDecision, permissionDecisionReason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
-const ASKED_KEPT = 50, TOML_MAX = 100_000;
+// TOML_MAX stays under the card's 20,000-character clip of the raw input (chat.mjs clipDeep), so the whole file is always on the card
+const ASKED_KEPT = 50, TOML_MAX = 16_000;
 const when = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null);
 const sched = (j) => (j.schedule?.length ? j.schedule.join(' + ') : j.manual ? 'manual only' : '?');
 
@@ -24,9 +25,14 @@ export function jobLine(j) {
 }
 // what the Approve card says: new or changed, and what the job will do
 export function saveReason(name, job, known) {
-	const what = job.type === 'claude' ? `starts a Claude chat${job.model ? ` (${job.model})` : ''}` : `runs the command: ${String(job.command || '').slice(0, 200)}`;
+	// whitespace runs collapsed, so padding cannot push the real tail of a command or prompt out of sight; a long one says it was cut
+	const flat = (v, n) => { const t = String(v || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}… (${t.length} characters in all: read the whole job.toml on this card)` : t; };
+	const env = job.env && typeof job.env === 'object' ? Object.keys(job.env) : [], tools = Array.isArray(job.allowed_tools) ? job.allowed_tools : [];
+	const what = job.type === 'claude'
+		? `starts a Claude chat${job.model ? ` (${job.model})` : ''}${job.account ? ` as profile ${job.account}` : ''}${job.permission_mode ? ` in ${job.permission_mode} mode` : ''}${job.untrusted_input === true ? ', guarded (untrusted input: only its allowed tools)' : job.untrusted_input === false ? ', NOT guarded (untrusted_input = false)' : ''}${job.prompt ? `, prompt: "${flat(job.prompt, 400)}"` : ''}${tools.length ? `; allowed tools ${tools.join(', ')}` : ''}`
+		: `runs the command: ${flat(job.command, 600)}`;
 	const s = Array.isArray(job.schedule) ? job.schedule.join(' + ') : job.schedule || 'manual only';
-	return `${known ? 'Change' : 'Create'} scheduled job "${name}": ${what}; schedule ${s}${job.cwd ? `; in ${job.cwd}` : ''}${job.machine ? `; on ${job.machine}` : ''}${job.enabled === false ? '; disabled' : ''}.`;
+	return `${known ? 'Change' : 'Create'} scheduled job "${name}": ${what}; schedule ${s}${job.cwd ? `; in ${job.cwd}` : ''}${job.machine ? `; on ${job.machine}` : ''}${env.length ? `; env ${env.join(', ')}` : ''}${job.enabled === false ? '; disabled' : ''}.`;
 }
 
 export async function jobHook(live, input) {
