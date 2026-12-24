@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.23-4",
+    "edge": "2026.12.23-5",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.23-5",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.23-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:d6f0484a23b85402d44f799dfbd404c5f7e22bb2ffc38c0ee5bfbbcd5c07c541",
+          "sizeBytes": 4041683192
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.23-5",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:6ba72c32ab57f0f04bc26dd97a7884bd110a801399fdbed6cdaaaef2b0c9fd4f",
+          "sizeBytes": 2682174235
+        }
+      },
+      "changes": [
+        "Fixed: Swiping up on the message bar to send now works when your finger starts on the text, and a curved thumb swipe counts too."
+      ]
+    },
     {
       "version": "2026.12.23-4",
       "date": "2026-12-23",

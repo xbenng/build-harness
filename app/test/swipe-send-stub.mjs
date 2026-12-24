@@ -3,7 +3,8 @@
 // quick thought box to two lines."): the Quick thought sheet's box starts one line tall and grows; a swipe up on it (and on the board's
 // capture box) sends like ↑; a short swipe, a swipe after a long rest, and an empty box send nothing. Its strokes use the same helper
 // (synthetic event times) as the chat box.
-// (Ben, 2026-11-28, "Approve as proposed"; less throw 2026-11-30: the line is 32 px, and a quick flick of 16 px or more sends). Real touch input over CDP on the message box row. It sends what is in the box like
+// (Ben, 2026-11-28, "Approve as proposed"; less throw 2026-11-30: the line is 32 px, and a quick flick of 16 px or more sends;
+// 2026-12-23: a late first move already far up counts, and a stroke at least as far up as sideways counts). Real touch input over CDP on the message box row. It sends what is in the box like
 // tapping ↑; it does nothing with an empty box (never Stop, also while Claude works), with the keyboard down, with text selected,
 // after a long-press, with the slash list open, for a short, sideways or dragged-back stroke, or in a long draft that can still
 // scroll down. While the stroke is on, ↑ rises with the finger and is lit past the line; no click on ↑ follows a stroke.
@@ -98,6 +99,27 @@ try {
 		const [x, y] = await centre('#input'); let T = Date.now() / 1000;
 		await touch('touchStart', x, y, T); await touch('touchMove', x, y - 20, (T += 0.01)); await sleep(16); await touch('touchMove', x - 50, y - 26, (T += 0.01)); await sleep(16);
 		await touch('touchEnd', 0, 0, (T += 0.004)); await sleep(250); });
+	// 2026-12-23 (Ben: "doesn't work if tapping over text"): iOS 27 holds a stroke's first moves back over the text, so the first touchmove
+	// can come after the 300 ms rest, already far up. That is a swipe, not a long-press; a late first move that has barely moved still is one.
+	await typeIn('held back'); m = stub.calls.length;
+	{ const [x, y] = await centre('#input'); let T = Date.now() / 1000;
+		await touch('touchStart', x, y, T); await sleep(16); await touch('touchMove', x, y - 40, (T += 0.35)); await sleep(16); await touch('touchMove', x, y - 48, (T += 0.016)); await sleep(16);
+		await touch('touchEnd', 0, 0, (T += 0.004)); await sleep(250); }
+	check('a first move held back past 300 ms but already 40 px up sends', posts(m).length === 1, String(posts(m).length));
+	const raw = async (moves, endAfter = 0.004) => { const [x, y] = await centre('#input'); let T = Date.now() / 1000; await touch('touchStart', x, y, T);
+		for (const [dt, dx, dy] of moves) { await sleep(16); await touch('touchMove', x + dx, y + dy, (T += dt)); } await sleep(16); await touch('touchEnd', 0, 0, (T += endAfter)); await sleep(250); };
+	await typeIn('short held flick'); m = stub.calls.length;
+	await raw([[0.2, 0, -28]], 0.01); // held back 200 ms (under the rest), 28 px, lifted at once: under the 32 px line, so only a flick sends it
+	check('a held-back first move of 28 px lifted at once sends (the flick is timed from that move)', posts(m).length === 1, String(posts(m).length));
+	await typeIn('not yet');
+	await none('a late first move only 20 px away is still a long-press', async () => raw([[0.35, 0, -20], [0.016, 0, -40], [0.016, 0, -60]]));
+	await none('a late first move more sideways than up sends nothing', async () => raw([[0.35, -40, -30], [0.016, -50, -40]]));
+	await none('just past 1:1 sideways (60 up, 70 across) sends nothing', async () => stroke(await centre('#input'), -70, -60));
+	await typeIn('thumb arc'); m = stub.calls.length;
+	await stroke(await centre('#input'), 60, -78);
+	check('a thumb\'s arc (78 px up, 60 px sideways) sends', posts(m).length === 1, String(posts(m).length));
+	await typeIn('not yet');
+	await none('a mostly sideways stroke (44 px up, 100 px sideways) sends nothing', async () => stroke(await centre('#input'), -100, -44));
 	await none('a quick flick of 12 px (under 16) sends nothing', async () => stroke(await centre('#input'), 0, -12, { step: 12, ms: 8 }));
 	await none('dragged past the line and back sends nothing', async () => stroke(await centre('#input'), 0, -90, { back: 60 }));
 	await none('a sideways stroke sends nothing', async () => stroke(await centre('#input'), -90, -40)); // leftward: a rightward one anywhere opens the sidebar

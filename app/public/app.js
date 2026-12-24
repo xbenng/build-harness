@@ -145,9 +145,9 @@ const { paintTasks, contextView, subagentSheet, taskOutputSheet } = initActivity
 // Phone: a swipe up that starts on the message box row sends the message, like tapping ↑ (Ben, 2026-11-28, "Approve as proposed").
 // Only while the box has focus (a flick up to read newer messages that starts on the bar never sends), only with something to
 // send (an empty box does nothing: never Stop, never the queue), not while the slash list is open (a half-typed /command), not
-// with text selected, not when the finger rests 300 ms before moving (iOS long-press: magnifier, caret drag, selection), and not
+// with text selected, not when the finger rests 300 ms and barely moves (iOS long-press: magnifier, caret drag, selection), and not
 // when it starts in a draft that can still scroll down (that stroke scrolls the draft). A stroke counts once it is clearly
-// upward (8 px, twice as far up as sideways); from then on the page does not scroll under it, ↑ rises with the finger and
+// upward (8 px, at least as far up as sideways); from then on the page does not scroll under it, ↑ rises with the finger and
 // lights up past 32 px; it sends on release past that line, or on a quick flick (16 px or more, still moving up at 0.3 px/ms or
 // faster when it lifts; 2026-11-30, Ben: less throw, was 56 px and no flick); dragging back below the line, or a cancelled touch, sends nothing.
 (() => {
