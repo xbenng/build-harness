@@ -119,7 +119,7 @@ test('a chat stays in the Claude folder its transcript is in; the list, history 
 		assert.ok(!got.file.includes('@work'), 'the cache keeps one layout for the SDK');
 		// a fork made here is written back beside it, in the work folder
 		const D = '3f6d2a10-1b2c-4d3e-8f40-5a6b7c8d9e04';
-		await w.m.sdk('work', w.work, async () => { await fsp.writeFile(path.join(path.dirname(got.file), `${D}.jsonl`), lines(D, w.work, 'fork')); }, A);
+		await w.m.sdk('work', w.work, async () => { await fsp.writeFile(path.join(path.dirname(got.file), `${D}.jsonl`), lines(D, w.work, 'fork')); return { sessionId: D }; }, A); // as forkSession answers: only the transcript it names is sent
 		assert.match(await fsp.readFile(path.join(inWork, `${D}.jsonl`), 'utf8'), /fork/);
 		await assert.rejects(fsp.access(path.join(inOwn, `${D}.jsonl`)));
 		// a rel naming a folder that is not a profile key is refused

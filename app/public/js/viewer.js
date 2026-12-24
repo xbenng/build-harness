@@ -205,7 +205,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.fp && e.target.tagName === 'CODE') { e.preventDefault(); openViewer(e.target.dataset.fp, { keep: Boolean(e.target.closest('#viewer')), src: e.target }); } });
 
-const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), FPL = initFilesPull({ V, $app, wide, open: () => { V.fq = ''; openViewer(FILES, { shell: true }); filesFor = S.current + '|' + sessionCwd(); V.head.replaceChildren(...filesHead().filter(Boolean)); if (!(V.body.classList.contains('vfiles') && V.fallFor === S.current && V.folder?.cwd === sessionCwd() && !V.body.querySelector('.ffilter')?.value && !V.scrolledFiles)) { V.body.className = 'view-body vfiles'; V.body.replaceChildren(h('div', { class: 'vmsg' }, 'Loading…')); } }, fill: () => paintFiles(), warm: () => viewerEl(), close: () => closeViewer() }), WFS = STANDALONE ? null : initWideFilesSwipe({ wide, pull: FPL, can: (el) => Boolean(S.current && el.closest('#chat') && !document.querySelector('.viewer:not([hidden])')) }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = lazyPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js, loaded with the first file opened: js/viewer-split.js lazyPictureSteps); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
+const V = { el: null, body: null, head: null, stack: [], cur: null, gen: 0, mode: 'rendered', from: null }, SP = initViewerSplit({ $app, wide, STANDALONE, V, closeViewer: () => closeViewer(), back: () => viewerBack(), openViewer: (...a) => openViewer(...a), FILES: '@files' }), FPL = initFilesPull({ V, $app, wide, open: () => { V.fq = ''; openViewer(FILES, { shell: true }); filesFor = S.current + '|' + sessionCwd(); V.head.replaceChildren(...filesHead().filter(Boolean)); if (!(V.body.classList.contains('vfiles') && V.fallFor === S.current && V.folder?.cwd === sessionCwd() && !V.body.querySelector('.ffilter')?.value && !V.scrolledFiles)) { V.body.className = 'view-body vfiles'; V.body.replaceChildren(h('div', { class: 'vmsg' }, 'Loading…')); } }, fill: () => paintFiles(), warm: () => viewerEl(), close: () => closeViewer(), split: () => SP.on() }), WFS = STANDALONE ? null : initWideFilesSwipe({ wide, pull: FPL, can: (el) => Boolean(S.current && el.closest('#chat') && !document.querySelector('.viewer:not([hidden])')) }), zoom = initViewZoom({ V, SP, STANDALONE, wide }), CV = initCanvasHook({ V, repaint: () => paintViewer({ data: V.data }), md: (...a) => md(...a), dirOf: (p) => dirOf(p) }), FP = initFilePlaces({ V }), OV = initOverlayHook({ V, $app, wide, fine, STANDALONE, closeViewer: () => closeViewer(), openViewer: (...a) => openViewer(...a) }), MI = initMdInline({ V, inlineFiles, repaint: (o) => paintViewer({ data: V.data, ...o }), session: () => S.current || '' }), PS = lazyPictureSteps({ V, openViewer: (...a) => openViewer(...a) }); // PS: from one picture of the chat to the next (js/picture-steps.js, loaded with the first file opened: js/viewer-split.js lazyPictureSteps); MI: linked files previewed under their links in rendered Markdown, a header switch (js/viewer-split.js); FP: each file's place, put back when it is opened again (js/file-places.js); CV: the edit mode, the Markdown canvas (js/viewer-split.js, js/canvas.js); the phone's split screen; the viewer per chat (SP.follow); a preview's own font size (js/md-zoom.js)
 const LH = 20; // px per line in the source view
 const vSize = (n) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 function viewerEl() {
@@ -223,14 +223,14 @@ function viewerEl() {
 	const el = V.el; V.unswipe = swipeClose(el, { on: (e) => !STANDALONE && !OV.on && !(window.visualViewport?.scale > 1.02) && !e.target.closest?.('.zpic.zoomed, .zdoc.zoomed, .m3d-cv, .vshade-grip, .view-resize, .tblrz, .otgrip') && !(e.target.closest?.('.cv-ed, .cv-md') && getSelection()?.isCollapsed === false), right: () => !PS.on(), quick: (t) => t.closest?.('.cv-ed, .cv-md'), down: (t) => (!wide.matches || SP.covers()) && !SP.on() && Boolean(t.closest?.('.view-head') || atTop(t, el)), close: () => closeViewer(), gen: () => V.gen });
 	$app.append(V.el); PS.wire();
 	const MIN = 300, KEY = 'viewer-width', DEF = 560;
-	const side = () => ($app.classList.contains('side-hidden') ? 0 : parseInt(document.documentElement.style.getPropertyValue('--side-w')) || 320); // a hidden sidebar leaves the room to the pane
+	const side = () => ($app.classList.contains('side-hidden') ? 0 : parseInt(document.documentElement.style.getPropertyValue('--side-w')) || 320);
 	const max = () => Math.max(MIN, innerWidth - side() - 340);
 	const set = (w, save) => { w = Math.round(Math.min(max(), Math.max(MIN, w))); document.documentElement.style.setProperty('--view-w', w + 'px'); if (save) try { localStorage.setItem(KEY, String(w)); } catch {} return w; };
 	let saved = DEF; try { saved = Number(localStorage.getItem(KEY)) || DEF; } catch {}
 	set(saved, false);
 	addEventListener('resize', () => set(saved, false));
-	let sideGone = $app.classList.contains('side-hidden'); new MutationObserver(() => { const g = $app.classList.contains('side-hidden'); if (g !== sideGone) { sideGone = g; set(saved, false); } }).observe($app, { attributes: true, attributeFilter: ['class'] }); /* the sidebar hidden or back: the pane's room changed (the chat keeps its least width) */
-	dragEdge(grip, { dir: -1, width: () => V.el.getBoundingClientRect().width, set: (w, keep) => { if (w > max() + 48 && wide.matches && !$app.classList.contains('side-hidden') && matchMedia('(pointer: coarse)').matches) ctx.hideSide?.(); return (saved = set(w, keep)); }, snaps: () => [Math.round((innerWidth - side()) / 2), max()], reset: () => { saved = set(DEF, true); } }); // shared with the sidebar's edge (js/gesture.js): touch, snaps to half and widest, double tap resets; on a touch screen a drag well past the widest pushes the sidebar away
+	let sideGone = $app.classList.contains('side-hidden'); new MutationObserver(() => { const g = $app.classList.contains('side-hidden'); if (g !== sideGone) { sideGone = g; set(saved, false); } }).observe($app, { attributes: true, attributeFilter: ['class'] });
+	dragEdge(grip, { dir: -1, width: () => V.el.getBoundingClientRect().width, set: (w, keep) => { if (w > max() + 48 && wide.matches && !$app.classList.contains('side-hidden') && matchMedia('(pointer: coarse)').matches) ctx.hideSide?.(); return (saved = set(w, keep)); }, snaps: () => [Math.round((innerWidth - side()) / 2), max()], reset: () => { saved = set(DEF, true); } });
 	grip.addEventListener('keydown', (e) => { const d = e.key === 'ArrowLeft' ? 16 : e.key === 'ArrowRight' ? -16 : 0; if (d) { e.preventDefault(); saved = set(saved + d, true); } });
 	V.el.addEventListener('keydown', (e) => {
 		if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'ArrowLeft') { e.preventDefault(); viewerBack(); return; }
@@ -291,6 +291,8 @@ const vscodeUrl = (d) => {
 	return `https://vscode.dev/tunnel/${SITE.vscodeTunnel}${encodeURI(folder)}`;
 };
 if (STANDALONE) document.documentElement.classList.add('standalone');
+const RECENT_SHOW = 10; let FRm = null, FRp = null; // Recent files (js/files-recent.js) load on first use, not with the page: the pane draws without them once, then again
+const recentMod = () => (FRp ||= import('/js/files-recent.js').then((m) => (FRm = m), () => { FRp = null; return null; }));
 async function openViewer(p, { keep = false, back = false, src = null, shell = false } = {}) { if (!PS.loaded()) PS.ready(); // src: the element in the chat that opened it (the media overlay, OV). js/picture-steps.js starts loading on the first open; the part up to the first await stays synchronous (callers read V.el at once), and the paint waits for it
 	if (!$('sheet').hidden) closeSheet();
 	viewerEl(); PS.opened(p, src); FP.save(); CV.leave(); // the place of what is shown kept (js/file-places.js); the editor saves at once before another file opens
@@ -307,7 +309,7 @@ async function openViewer(p, { keep = false, back = false, src = null, shell = f
 	if (!PS.loaded()) await PS.ready(); if (gen !== V.gen) return;
 	if (res.status === 401 && data.error === 'locked') { showLock(); return; }
 	if (!res.ok) { paintViewer({ error: res.status === 404 ? 'Not found' : res.status === 403 ? `Not allowed (${data.error || 'forbidden'})` : data.error || `HTTP ${res.status}` }); if (res.status === 404 && (/^(?:\/|~\/)/.test(p) || liveRemote(p))) V.missing = p; return; } // only a full path: a relative one would be guessed again on every poll // a file not written yet opens once it is (livePoll)
-	viewerShow(data); if (data.path && !isPicUrl(data.path)) api('POST', '/api/recent-files', { path: data.path, name: data.name, kind: data.kind, session: S.current || null }).catch(() => {}); // ⌃G lists the files opened (lib/recent-files.mjs); a live refresh is not an open
+	viewerShow(data); if (data.path && !isPicUrl(data.path) && data.kind !== 'dir') recentMod().then((m) => { if (!m) return; m.recentAdd(data.path); if (filesShown()) chatSecRefresh(); }); if (data.path && !isPicUrl(data.path)) api('POST', '/api/recent-files', { path: data.path, name: data.name, kind: data.kind, session: S.current || null }).catch(() => {}); // ⌃G lists the files opened (lib/recent-files.mjs); a live refresh is not an open
 }
 function viewerShow(data, quiet = false) {
 	V.cur = data.path; // the resolved path: ".." and relative links start from it
@@ -621,10 +623,11 @@ function hiddenSection(cwd, refs = chatRefs()) {
 // the pane's chat parts again (pins, hides or the chat changed): the sections at the top and the Hidden one at the bottom
 function chatSecRefresh() {
 	if (!filesShown() || !V.chatSec?.isConnected) return; if (V.el.classList.contains('vpulling')) return filesSoon();
-	const refs = chatRefs(), a = document.activeElement, k = V.body.contains(a) && rowKey(V.body, a.closest('.vrow, .fmore')); // the selected row stays selected (it was redrawn away, so the arrow keys started over at the top)
+	const refs = chatRefs(), a = document.activeElement, k = V.body.contains(a) && rowKey(V.body, a.closest('.vrow, .fmore')), rh = V.body.contains(a) && a.closest('.frfold') ? '.frfold' : null; // rh: the Recent heading's fold button keeps focus too // the selected row stays selected (it was redrawn away, so the arrow keys started over at the top)
 	V.chatSec.replaceWith(V.chatSec = chatSection(refs));
 	if (V.hidSec?.isConnected) V.hidSec.replaceWith(V.hidSec = hiddenSection(sessionCwd(), refs));
 	markKnown(); filesFilter(); if (k && !a.isConnected) findRow(V.body, k, true)?.focus({ preventScroll: true });
+	else if (rh && !a.isConnected) V.body.querySelector(rh)?.focus({ preventScroll: true });
 }
 // rows drawn again take the state already known for them at once (else a missing one shows for a moment until the check)
 function markKnown() {
@@ -652,11 +655,12 @@ function fSection(key, title, items, make, empty, cls) {
 	}
 	return sec;
 }
+function recentPart(cwd) { if (FRm) return FRm.recentSection((p) => fileRow({ path: p, how: new Set() }, cwd, null), chatSecRefresh); recentMod().then((m) => { if (m?.recentFiles().length && filesShown()) chatSecRefresh(); }); return null; }
 function chatSection(refs = chatRefs()) {
 	const cwd = sessionCwd(), hid = hideSet(), shown = (kind, ref) => !hid.has(kind + '|' + ref);
 	const files = refs.files.filter((f) => shown('file', f.path)), links = refs.links.filter((l) => shown('link', l.href));
 	const media = refs.media.filter((m) => m.src ? shown('media', m.src) : shown('file', m.path));
-	return h('div', { class: 'fchat' }, pinSection(cwd), followSection(), FM.section(), FSD.section(),
+	return h('div', { class: 'fchat' }, pinSection(cwd), recentPart(cwd), followSection(), FM.section(), FSD.section(),
 		fSection('files', 'In this chat', files, (f) => fileRow(f, cwd), S.current ? 'No files linked, read or edited in this chat yet.' : 'Open a chat first.', 'vdir'),
 		fSection('links', 'Links', links, linkRow, 'No web links in this chat yet.', 'vdir'),
 		fSection('media', 'Media', media, mediaTile, 'No pictures, PDFs, audio or video in this chat yet.', 'fgrid'));
@@ -671,12 +675,12 @@ function filesRefold() {
 	V.body.classList.toggle('showmissing', vis);
 	for (const sec of V.body.querySelectorAll('.fsec[data-sec]')) {
 		const pins = sec.dataset.sec === 'pins', items = [...sec.querySelectorAll(pins ? ':scope > .vdir > .vrow' : ':scope > .vdir > .vrow, :scope > .fgrid > .ftile')];
-		const keep = items.filter((r) => vis || !r.classList.contains('missing'));
-		items.forEach((r) => r.classList.remove('fover')); keep.forEach((r, i) => { if (i >= F_SHOW) r.classList.add('fover'); });
-		const n = sec.querySelector('.fsech .sub'); sec.hidden = !pins && items.length > 0 && !keep.length; /* all missing: no bare heading (design review 2026-12-02) */ if (n && !pins) n.textContent = keep.length ? String(keep.length) : '';
+		const recent = sec.dataset.sec === 'recent', keep = items.filter((r) => (vis && !recent) || !r.classList.contains('missing')); // Recent never shows a file that is gone, and has no "Show more"
+		items.forEach((r) => r.classList.remove('fover')); keep.forEach((r, i) => { if (i >= (recent ? RECENT_SHOW : F_SHOW)) r.classList.add('fover'); });
+		const n = sec.querySelector('.fsech .sub'); sec.hidden = !pins && items.length > 0 && !keep.length; /* all missing: no bare heading (design review 2026-12-02) */ if (n && !pins) n.textContent = keep.length ? String(recent ? Math.min(keep.length, RECENT_SHOW) : keep.length) : '';
 		const b = sec.querySelector(':scope > .fmore'); if (b?._label) { b._over = keep.length - F_SHOW; b._label(); }
 	}
-	const miss = V.chatSec?.isConnected ? new Set([...V.chatSec.querySelectorAll('.missing[data-fp]')].map((e) => e.dataset.fp)).size : 0;
+	const miss = V.chatSec?.isConnected ? new Set([...V.chatSec.querySelectorAll('.missing[data-fp]:not(.frecent *)')].map((e) => e.dataset.fp)).size : 0;
 	const t = V.body.querySelector('.fmisstog');
 	if (t) { t.hidden = !miss; t.textContent = vis ? `Hide ${miss} missing file${miss === 1 ? '' : 's'}` : `Show ${miss} missing file${miss === 1 ? '' : 's'}`; t.setAttribute('aria-pressed', String(vis)); }
 }
@@ -687,7 +691,7 @@ function filesFilter() {
 	const vis = showMissing();
 	for (const r of V.body.querySelectorAll('.vrow[data-fp], .ftile[data-fp], [data-q]')) {
 		if (r.classList.contains('up')) continue;
-		r.hidden = (!vis && r.classList.contains('missing')) || (t ? !(r.dataset.q || r.dataset.fp).toLowerCase().includes(t) : r.classList.contains('fover') && !r.closest('.fsec')?.classList.contains('fall'));
+		r.hidden = ((!vis || r.closest('.frecent')) && r.classList.contains('missing')) || (t ? !(r.dataset.q || r.dataset.fp).toLowerCase().includes(t) : r.classList.contains('fover') && !r.closest('.fsec')?.classList.contains('fall'));
 	}
 	filesCheckSoon();
 }
@@ -885,7 +889,7 @@ function pinMenu(el) {
 		p.kind !== 'msg' ? { name: p.kind === 'link' ? 'Copy link' : 'Copy path', run: () => { if (navigator.clipboard?.writeText) navigator.clipboard.writeText(p.ref).then(() => toast('Copied'), () => toast(p.ref)); else toast(p.ref); } } : null,
 		open ? { name: 'Open in a new tab', run: () => window.open(open, '_blank', 'noopener') } : null,
 		p.kind === 'file' && !/^[\w.-]+:[/~\\]/.test(p.ref) ? { name: 'Share publicly\u2026', desc: 'A public link to this file alone, checked for secrets first', run: () => document.dispatchEvent(new CustomEvent('share-item', { detail: { kind: 'file', path: p.ref } })) } : null,
-		p.kind !== 'msg' && !el.closest('.fpins, .fdir') ? (isHidden(p.kind, p.ref) ? { name: 'Unhide', run: () => setHidden(p.kind, p.ref, false, extra) } : { name: 'Hide from this list', run: () => setHidden(p.kind, p.ref, true, extra) }) : null,
+		p.kind !== 'msg' && !el.closest('.fpins, .fdir, .frecent') ? (isHidden(p.kind, p.ref) ? { name: 'Unhide', run: () => setHidden(p.kind, p.ref, false, extra) } : { name: 'Hide from this list', run: () => setHidden(p.kind, p.ref, true, extra) }) : null,
 	].filter(Boolean);
 	keyList({ title: p.kind === 'msg' ? trunc(p.label || 'Message', 60) : trunc(p.label || p.ref.split(/[\\/]/).pop() || p.ref, 60), items, onPick: (it) => { closeSheet(); it.run(); } });
 }
@@ -896,7 +900,7 @@ function pinMenu(el) {
 	const stop = () => { clearTimeout(t); t = 0; };
 	document.addEventListener('pointerdown', (e) => {
 		stop(); if (e.pointerType === 'mouse') return;
-		const el = target(e); if (!el || e.target.closest('.fpin, .fcopy, .fhide')) return;
+		const el = target(e); if (!el || e.target.closest('.fpin, .fcopy, .fhide, .frx')) return;
 		x = e.clientX; y = e.clientY;
 		t = setTimeout(() => { t = 0; swallow = Date.now() + 800; navigator.vibrate?.(8); pinMenu(el); }, 500);
 	}, true);
@@ -905,6 +909,7 @@ function pinMenu(el) {
 	document.addEventListener('click', (e) => { if (Date.now() < swallow && (target(e) || e.target.closest?.('#sheet'))) { e.preventDefault(); e.stopPropagation(); swallow = 0; } }, true); // the press that opened the menu is not also a tap (on the row, or on the menu item that opened under the finger)
 	document.addEventListener('contextmenu', (e) => { const el = target(e); if (!el || e.shiftKey) return; e.preventDefault(); /* ⇧right-click: the browser's own menu */ if (Date.now() < swallow) return; pinMenu(el); }, true);
 	document.addEventListener('keydown', (e) => {
+		if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && filesShown()) { const r = document.activeElement?.closest?.('.vfiles .frecent .frow'); if (r) { e.preventDefault(); const nx = [...V.body.querySelectorAll('.frecent .frow:not([hidden])')]; const i = nx.indexOf(r); FRm?.recentRemove(r.dataset.fp); chatSecRefresh(); (V.body.querySelectorAll('.frecent .frow:not([hidden])')[Math.min(i, nx.length - 2)] || V.body.querySelector('.ffilter'))?.focus({ preventScroll: true }); } return; }
 		const k = e.key.toLowerCase(); if (!'pch'.includes(k) || k.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
 		const el = filesShown() && document.activeElement?.closest?.('.vfiles .frow, .vfiles .ftile, .vfiles .fdir .vrow:not(.up)'), b = el && k !== 'p' && el.querySelector(k === 'c' ? '.fcopy' : '.fhide'); if (!el) return; if (k !== 'p') { if (b) { e.preventDefault(); b.click(); } return; } // C copies the link, H hides or unhides (Ben's task board, 2026-12-14: keyboard everywhere)
 		const p = pinOf(el); if (!p) return;

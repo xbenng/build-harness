@@ -1,21 +1,6 @@
-// Swipe a toast away: right, left or down (Ben, 2026-12-04: "make the in-app toast notifications dismissible by swiping them to the right.
-// Support touch, and trackpad and mouse drag ... Keep the X. Keep tapping the toast to open the chat. Don't break text selection. Respect
-// Reduce Motion."; then 2026-12-18: "toasts should be able to swiped down and both left / right"). swipeAway(el, onGone) wires one card
-// (the notices in js/notices.js and the bottom toast in js/core.js); onGone() removes it (the same as its X).
-//  - touch and mouse/trackpad-click drags (pointer events): once the stroke is clearly one way (10 px, 1.2 times the other axis) the card
-//    takes it: sideways (either way) or down; it then follows the finger on that axis only. An upward start is left alone, as is a drag
-//    already holding a selection inside the card (the user selecting). touch-action: none on the card keeps the browser out of it. The click
-//    that ends any drag is swallowed (no opening the chat by accident); a plain tap still opens it.
-//  - a two-finger trackpad swipe (wheel events; with macOS natural scrolling the card goes the way the fingers go): sideways either way,
-//    or down (fingers down = deltaY < 0, only a gesture that starts on the card: one that starts elsewhere and drifts onto it is not; a
-//    fingers-down gesture begun over a card cannot be told from scrolling the page under it, and is the card's). A mouse wheel
-//    (line mode, or a first step of 40 px or more) never pulls it down. preventDefault
-//    keeps the browser's swipe-to-go-back out of it, momentum included.
-//  - let go past 35% of its width sideways, or past 60% of its height (at least 48 px) down, or with a quick flick that way, and it slides
-//    off in that direction and goes; short of that it springs back.
-//  - Reduce Motion: the card still tracks the finger (direct manipulation), but it goes at once instead of flying off and snaps back at once.
-// No state at load: everything lives on the element it wires.
-import { reduceMotion as reduce, selectionIn, along, wheelK, wheelStroke, WHEEL_IDLE_MS } from './gesture.js'; // relative: core.js imports this in Node unit tests
+// Swipe a toast away (swipeAway) and a sheet or the viewer (swipeClose): the rules, from these comments, are in
+// docs/features/sidebar-and-keyboard.md "js/swipe-away.js". No state at load: everything lives on the element it wires.
+import { reduceMotion as reduce, selectionIn, along, wheelK, wheelStroke, WHEEL_IDLE_MS, followTouch } from './gesture.js'; // relative: core.js imports this in Node unit tests
 const START = 10, FLICK = 0.5, RATIO = 1.2; // px before a drag counts; px/ms that dismisses at any distance past 30 px (20 down); axis ratio
 
 export function swipeAway(el, onGone) {
@@ -110,26 +95,9 @@ export function swipeAway(el, onGone) {
 	return () => { flingOff?.(); clearTimeout(backT); clearTimeout(wheelT); if (wheeling) wheelEnd(); gone = false; p = null; ax = null; x = 0; y = 0; el.classList.remove('swiping', 'swiped', 'swipeback'); el.style.transform = ''; el.style.opacity = ''; };
 }
 
-/* Swipe a sheet, dialog or the file viewer away: swipeClose(el, o) (Ben, 2026-12-05, task board: "In build's file viewer and file explorer
-   on phone, a swipe down when the sheet is fully expanded should close it, the same way the chat sheet gestures do. Also make those phone
-   sheet gestures work in the web browser (desktop Safari or Chrome with a touch screen or trackpad) ... Keep scroll inside the content from
-   triggering the close unless the content is at the top"; on the card he picked "Desktop layout too": the centred dialog and the viewer's
-   side pane take the same gestures). Shared by the bottom sheet (js/sheets.js) and the viewer (js/viewer.js). The caller says, per gesture:
-     o.on(e)          may this gesture move el at all (a touchstart or the first wheel event of a trackpad gesture)
-     o.down(target)   may a pull down start now, from target (usually atTop(target, el): everything under it scrolled to the top)
-     o.right(target)  may a swipe right start from target (never over something already scrolled sideways)
-     o.quick(target)  only a touch that starts moving within 350 ms (a held press is iOS selecting text, in the editor)
-     o.close()        el has slid out; o.gen() names the opening it belongs to (a newer opening cancels the close); o.moving(on) is told
-                      while el follows the finger (the sheet's .dragging)
-   It returns reset(), for the caller's open: el back in place at once, even mid slide-out.
-   Touch: decided on every move, not once at touchstart, so one stroke that scrolls the content back to the top carries on into pulling it
-   down, counted from that point so nothing jumps; a clearly sideways start leaves the touch to the browser. Past 90 px, or a flick, it slides
-   out; short of that it springs back. A trackpad (wheel events): only a gesture that STARTS with the content at the top (after 200 ms with no
-   wheel events) pulls it, so a scroll or its momentum reaching the top never does; the fingers lifting (140 ms idle, momentum included) lets
-   go: past 90 px it goes, at 220 px it goes at once; the rest of that gesture's momentum is swallowed, not scrolled into what is behind.
-   A mouse wheel (line mode, or a first step of 40 px or more) and ⌃/⌘+wheel (pinch and zoom) are never ours. The CSS `translate` property
-   moves el, so a transform of its own (the centred dialog's) is kept. */
+// swipeClose(el, o): swipe a sheet, dialog or the file viewer away; o's hooks and the rules: docs/features/sidebar-and-keyboard.md "js/swipe-away.js".
 const within = (t, el, f) => { for (let n = t?.nodeType === 1 ? t : t?.parentElement; n; n = n.parentElement) { if (f(n)) return true; if (n === el) break; } return false; };
+const SLIDER = '[role=slider], input[type=range]'; // controls that take a sideways drag
 export const atTop = (t, el) => !within(t, el, (n) => n.scrollTop > 0);
 const sideways = (t, el) => within(t, el, (n) => n.scrollLeft > 0);
 export function swipeClose(el, o) {
@@ -147,31 +115,51 @@ export function swipeClose(el, o) {
 	}
 	function clean() { clearTimeout(animT); el.style.transition = 'none'; el.style.translate = ''; el.style.opacity = ''; requestAnimationFrame(() => { if (!mode) el.style.transition = ''; }); }
 	// touch
-	let tx = null, ty = 0, t0 = 0, lastY = 0, rightOk = false, side = false, quick = false;
+	let tx = null, ty = 0, t0 = 0, lastY = 0, rightOk = false, side = false, quick = false, slide = false;
 	el.addEventListener('touchstart', (e) => {
 		if (mode) finish(false); // a second finger mid-swipe (a pinch): back into place
 		tx = null;
 		if (e.touches.length !== 1 || !o.on(e)) return;
 		const t = e.touches[0]; tx = t.clientX; ty = lastY = t.clientY; t0 = lastT = e.timeStamp; side = false;
 		rightOk = Boolean(o.right?.(e.target)) && !sideways(e.target, el); quick = Boolean(o.quick?.(e.target));
+		slide = Boolean(e.target.closest?.(SLIDER)); // a slider (the model sheet's effort): its own rule in touchmove
+		followTouch(e, tmove, end); lostWatch();
 	}, { passive: true });
-	el.addEventListener('touchmove', (e) => {
+	// a lift never heard (iOS took the touch for a system gesture): the next touch elsewhere with no other finger down (a palm or the other
+	// hand while the swiping finger is still on is not), the page hidden, or the window losing focus to another app (not to a frame inside
+	// it: document.hasFocus() stays true) springs it back. Wired at the first touch, never at load
+	let watching = false;
+	const lostWatch = () => {
+		if (watching) return; watching = true;
+		const lost = (e) => { if (!mode || wheeling || tx == null) return; if (e.type === 'touchstart' && (el.contains(e.target) || e.touches.length > 1)) return; if (e.type === 'blur' && document.hasFocus()) return; if (e.type === 'visibilitychange' && !document.hidden) return; tx = null; finish(false); };
+		document.addEventListener('touchstart', lost, { capture: true, passive: true }); addEventListener('blur', lost); addEventListener('pagehide', lost); document.addEventListener('visibilitychange', lost);
+	};
+	const tmove = (e) => {
 		if (tx == null || side) return;
 		const t = e.touches[0];
+		if (!mode && slide) { // on a slider, the slider's own rule (js/chat-sheets.js, audit DPGE-1): after 8 px, mostly sideways is the slider's; vertical is a scroll, or a pull down once at the top
+			const dx = t.clientX - tx, dy = t.clientY - ty;
+			if (Math.hypot(dx, dy) < 8) { lastY = t.clientY; lastT = e.timeStamp; return; }
+			if (Math.abs(dx) >= Math.abs(dy)) { side = true; return; } // sideways: the slider's
+			if (!(t.clientY > lastY && o.down?.(e.target))) { lastY = t.clientY; lastT = e.timeStamp; return; } // a scroll: it may still turn into a pull at the top
+			grab('down', lastY);
+		}
 		if (!mode) {
 			const dx = t.clientX - tx, dy = t.clientY - ty;
 			if (quick && e.timeStamp - t0 > 350) { tx = null; return; } // not started within 350 ms: a held press, iOS selecting text
 			if (Math.abs(dy) > 12) rightOk = false; // a vertical scroll began: no swipe right in this touch
 			if (rightOk && along(dx, dy, 14, 1.5)) grab('right', tx);
-			else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) { side = true; return; } // sideways: the browser's
-			else if (t.clientY > lastY && o.down?.(e.target)) grab('down', lastY);
+			else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2 && !(rightOk && dx > 0)) { side = true; return; } // sideways: the browser's. Not a right sweep still
+			// on its way to 14 px: iOS reports every pixel, and a finger's slow start used to land here at 11-14 px and never close (Ben, 12-23)
+			else if (t.clientY > lastY && !(rightOk && dx > Math.abs(dy)) && o.down?.(e.target)) grab('down', lastY); // not a right sweep drifting down a pixel
 			else { lastY = t.clientY; lastT = e.timeStamp; return; }
 		}
 		if (e.cancelable) e.preventDefault();
 		const p = mode === 'right' ? t.clientX : t.clientY, dt = e.timeStamp - lastT;
 		if (dt > 0) v = (p - lastP) / dt; lastP = p; lastT = e.timeStamp; // px/ms, latest movement only
 		put(p - base);
-	}, { passive: false });
+	};
+	el.addEventListener('touchmove', tmove, { passive: false });
 	const end = (e) => {
 		if (tx == null) return; tx = null;
 		if (mode && !wheeling) finish(e.type === 'touchend' && (d > 90 || (v > 0.5 && d > 20 && e.timeStamp - lastT < 100)));
@@ -184,7 +172,7 @@ export function swipeClose(el, o) {
 	// title; lower down a mouse drag selects text) pulls el down, or right where o.right allows; a finger's thresholds and flick decide.
 	let mp = null, clickOff = false;
 	el.addEventListener('pointerdown', (e) => {
-		if (e.pointerType !== 'mouse' || e.button !== 0 || mode || !o.on(e) || e.target.closest?.('input, textarea, select, button, a, [contenteditable="true"]')) return;
+		if (e.pointerType !== 'mouse' || e.button !== 0 || mode || !o.on(e) || e.target.closest?.('input, textarea, select, button, a, [contenteditable="true"], ' + SLIDER)) return;
 		if (e.clientY - el.getBoundingClientRect().top > 56 || [...e.target.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return; // on text: a drag selects it
 		mp = { id: e.pointerId, x0: e.clientX, y0: e.clientY, right: Boolean(o.right?.(e.target)) && !sideways(e.target, el), down: Boolean(o.down?.(e.target)) }; lastT = e.timeStamp;
 	});

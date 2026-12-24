@@ -125,7 +125,9 @@ spctl -a -t open --context context:primary-signature -v "$OUT/Build-$V.dmg" 2>&1
 SP=$(find build/dd/SourcePackages/artifacts -type f -name generate_appcast -path '*/bin/*' 2>/dev/null | head -1)
 if [ -n "$SP" ] && [ -n "$(setting SPARKLE_PUBLIC_KEY)" ]; then
 	FEED=${FEED_BASE:-$(setting BUILD_DEFAULT_SERVER)/app/mac/}
-	"$SP" --download-url-prefix "$FEED" -o "$OUT/appcast.xml" "$OUT" > build/appcast.log 2>&1 || { tail -5 build/appcast.log; fail "generate_appcast"; }
+	# from a folder holding only the zip: Sparkle refuses two archives of one version ("Duplicate updates"), and the DMG is one too
+	rm -rf build/appcast-in; mkdir -p build/appcast-in; cp "$OUT/Build-$V.zip" build/appcast-in/
+	"$SP" --download-url-prefix "$FEED" -o "$OUT/appcast.xml" build/appcast-in > build/appcast.log 2>&1 || { tail -5 build/appcast.log; fail "generate_appcast"; }
 else
 	say "no Sparkle key set (Config SPARKLE_PUBLIC_KEY): no appcast"
 fi

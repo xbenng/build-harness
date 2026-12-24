@@ -13,6 +13,10 @@
 // Which remotes: every one that is not a folder on this machine, except those whose URL matches `git config build.pushGuardExempt`
 // (a regular expression: your private remotes). `git push . HEAD:x` or a push to a bare repo in a folder is not a publication.
 // Anything else is taken as one, an ssh alias (`gh:owner/repo`) and a remote helper (`ext::...`) included.
+// History that must never be published: `git config --add build.pushGuardNever <ref or commit>` (as many as needed). A push is refused
+// when it would give the remote a commit it lacks that is part of that history, whatever the commit says: a branch cut from a private
+// trunk, say, after the repo's trunk moved to a public history. Checked by ancestry, with or without a list; a name that is no commit
+// here refuses the push (a deleted ref must not switch the check off).
 // BUILD_PUSH_GUARD_ALL=1 reads those too (tests). `git push --no-verify` skips every pre-push check: say so to the owner when you use it.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -26,7 +30,10 @@ const MAX_SHOWN = 30;
 // did not run, and .githooks/pre-push decides (a push that stays on this machine or goes to an exempt remote is not held up).
 const REFUSED = 3;
 
-const git = (args, opts = {}) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, ...opts });
+// History is read as it is stored, which is what a push sends: replace refs (`git replace`, a graft made with it) and an old-style
+// grafts file change what git shows, not what leaves, so a commit made to look like a root would hide the history behind it.
+const ASIS = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null' };
+const git = (args, opts = {}) => spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30, env: ASIS, ...opts });
 const out = (args) => { const r = git(args); return r.status === 0 ? r.stdout.trim() : ''; };
 
 // a remote on this machine: file://, a path written as one (., /x, ./x, ../x, ~/x) or a folder that exists. Everything else is a
@@ -138,17 +145,24 @@ export function run({ remote, url, stdin }) {
 	const names = readList('BUILD_PRIVATE_NAMES_FILE', 'build.privateNamesFile', '');
 	for (const l of [words, names]) if (l.error) { say(`${l.error}; ${unread}`); return REFUSED; }
 	let re; try { re = buildMatcher({ words: words.text, names: names.text }); } catch (e) { say(`the private list is not a valid expression (${e.message}); ${unread}`); return REFUSED; }
-	if (!re) {
-		if (out(['config', '--get', 'build.pushGuard']) !== 'required') return 0;
-		say(`this repo must have a private list (git config build.pushGuard required) and none is found: set git config build.privateWordsFile; ${unread}`); return REFUSED;
+	// history that must never be published (see the top): each name resolved now, so a name that is gone refuses the push
+	const never = [];
+	for (const name of out(['config', '--get-all', 'build.pushGuardNever']).split('\n').map((x) => x.trim()).filter(Boolean)) {
+		const sha = out(['rev-parse', '-q', '--verify', `${name}^{commit}`]);
+		if (!sha) { say(`git config build.pushGuardNever names ${name}, which is no commit in this repo, so the history it stood for cannot be told apart; ${unread} Put the ref back (it must point at the tip of that history); only when that history is truly gone from this repo: git config --unset-all build.pushGuardNever.`); return REFUSED; }
+		never.push({ name, sha });
 	}
-	const shas = new Set(), hits = [];
+	if (!re) {
+		if (out(['config', '--get', 'build.pushGuard']) === 'required') { say(`this repo must have a private list (git config build.pushGuard required) and none is found: set git config build.privateWordsFile; ${unread}`); return REFUSED; }
+		if (!never.length) return 0;
+	}
+	const shas = new Set(), hits = [], barred = [];
 	for (const l of stdin.split('\n')) {
 		const [, lsha, rref = '', rsha] = l.trim().split(/\s+/);
 		if (!lsha || ZERO.test(lsha)) continue;   // a delete publishes nothing
-		const m = re.exec(rref); if (m) hits.push({ sha: lsha, where: 'the name pushed', text: rref, word: m[0] });
+		const m = re && re.exec(rref); if (m) hits.push({ sha: lsha, where: 'the name pushed', text: rref, word: m[0] });
 		// an annotated tag is an object of its own: its name, tagger and message are published with it
-		for (let o = lsha, i = 0; i < 8 && out(['cat-file', '-t', o]) === 'tag'; i++) {
+		for (let o = lsha, i = 0; re && i < 8 && out(['cat-file', '-t', o]) === 'tag'; i++) {
 			const r = git(['cat-file', 'tag', o]); if (r.status !== 0) { say(`could not read the tag ${o.slice(0, 9)}; ${unread}`); return REFUSED; }
 			for (const tl of r.stdout.split('\n')) { if (/^(object|type) /.test(tl)) continue; const tm = re.exec(tl.replace(/\r$/, '')); if (tm) hits.push({ sha: o, where: 'tag', text: tl.trim().slice(0, 140), word: tm[0] }); }
 			o = (/^object ([0-9a-f]+)$/m.exec(r.stdout) || [])[1] || '';
@@ -156,8 +170,25 @@ export function run({ remote, url, stdin }) {
 		const list = newCommits(remote, url, lsha, rsha);
 		if (!list) { say(`could not list the commits of this push (${lsha.slice(0, 9)}); ${unread}`); return REFUSED; }
 		for (const s of list) shas.add(s);
+		// A commit both this push and a barred history reach, that the remote lacks, is that history leaving. Every such commit is an
+		// ancestor of one of the two tips' merge bases, and a base the remote holds brings all its ancestors with it: so the bases are enough.
+		if (never.length && list.length) {
+			const fresh = new Set(list);
+			for (const nv of never) {
+				const mb = git(['merge-base', '--all', lsha, nv.sha]);   // exit 1 and nothing printed: no history in common
+				if (mb.status !== 0 && mb.status !== 1) { say(`could not compare ${lsha.slice(0, 9)} with ${nv.name} (${(mb.stderr || '').trim().split('\n')[0]}); ${unread}`); return REFUSED; }
+				const base = mb.stdout.split('\n').filter(Boolean).find((b) => fresh.has(b));
+				if (base) barred.push({ ref: rref, tip: lsha, name: nv.name, base });
+			}
+		}
 	}
-	if (shas.size) {
+	if (barred.length) {
+		say(`NOT pushed to ${url}: this push carries history that must never be published (git config build.pushGuardNever). This remote is public: what is pushed cannot be withdrawn.`);
+		for (const b of barred.slice(0, MAX_SHOWN)) process.stderr.write(`  ${b.ref || b.tip.slice(0, 9)}: shares commits with ${b.name} that ${url} does not have (${b.base.slice(0, 9)} and what is before it)\n`);
+		say('a branch cut from that history cannot be pushed here as it is: make the change again on a branch cut from the public trunk (its commits picked over one by one, or carried as a patch).');
+		return REFUSED;
+	}
+	if (shas.size && re) {
 		const M = `\x01${crypto.randomBytes(16).toString('hex')}`, input = [...shas].join('\n') + '\n';
 		const common = ['-c', 'core.quotepath=false', 'log', '--no-walk=unsorted', '--stdin', '--no-color', '--no-ext-diff', '--no-textconv'];
 		// a merge is read against its first parent: what the side branch brought is in that branch's own commits, which are in the list too

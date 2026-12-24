@@ -1,9 +1,73 @@
 {
   "channels": {
-    "edge": "2026.12.23-5",
+    "edge": "2026.12.24-1",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.24-1",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:f982754af4da958d26f53a25062f4221fa0e8a43617229463a9ddd3e602dafe3",
+          "sizeBytes": 4045224228
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:a0b5b1beeb7b4257803f1d99aff1693294b573962a2088bde2b3822005453080",
+          "sizeBytes": 2682161296
+        }
+      },
+      "changes": [
+        "Fixed: The file pane no longer gets stuck part way when you swipe it while the chat is busy updating.",
+        "Fixed: On the iPad, the file viewer opens covering the chat upright and beside it turned, unless you split it there yourself.",
+        "Fixed: On the iPad, the sidebar's and the viewer's resize handles sit at the middle of the divider and are solid grey.",
+        "Fixed: In the Mac app, links in the Terminal, meeting sources and the Agents view open in your browser again.",
+        "Fixed: Markdown task lists (- [ ] and - [x]) show their checkboxes again in chat replies, file previews and shared pages, not only in edit mode.",
+        "Fixed: Build now leaves every one of its saved files untouched when it cannot read one at start, instead of starting empty and saving over it, and Settings, Restart build names any such file until the next restart.",
+        "Desktop: The Desktop page has a home page showing every running desktop and all your computers by name, with an All tab to get back to it and one simpler Add sheet.",
+        "Chats: The model picker now offers Opus 5.6 and Sonnet 5.6 (Claude Code 2.1.357).",
+        "Chats: The chat settings sheet shows turns, time worked and cost under Context, and Fork sits with Files and Terminal.",
+        "Settings: Every usage bar now shows its pace tick, not only the one you hover or tap.",
+        "Removing a paired machine now also deletes build's cached copies of its chats, and those caches are no longer included in build's hourly backups (they are fetched again from the machine).",
+        "Chats on paired machines no longer get doubled lines, or a failed history load, fork or rename, when build is copying their transcripts for search at the same moment.",
+        "The effort slider in a chat's model sheet no longer changes the effort when you scroll or swipe the sheet starting on it, and a save that fails puts it back.",
+        "Install: Release notes now list every fix first and end with how many changes were left out when a release has more than fit.",
+        "Files: Sweeping the file viewer or a sheet to the right now works at a slow, natural pace on the iPad and iPhone, not only as a quick flick.",
+        "Files: Pulling the file in with a swipe while the split is on now brings it down from the top right into place, the chat moving with it.",
+        "Files: The files pane has a Recent section under Pinned with the files you opened last on this device.",
+        "Sidebar: each project and section now ends in a slimmer footer with a thin line before the next one, so more chats fit on screen.",
+        "On the iPhone the message box and Quick thought sit right on the keyboard again, and the message box and sidebar buttons sit a little lower when the keyboard is closed.",
+        "Run_script under auto mode: the classifier's verdict on the script stands for its calls (#96) (#146) (by Ben Ng)",
+        "Job save card shows what the job really does: whole commands and prompts, profile, mode, guard, tools, env; job.toml capped under the card's clip (#142) (by Ben Ng)",
+        "Chats can list, read and save scheduled jobs; saving asks on a card (#94) (#141) (by Ben Ng)",
+        "Feat(watch_pr): a check result or merge wakes an idle chat (#140) (by Ben Ng)",
+        "Fix(activity): a wake-up's \"in 7 min\" counts down (#139) (by Ben Ng)",
+        "Feat(chats): a deploy does not wait for a Monitor; the restart's wake-up says it stopped (#138) (by Ben Ng)",
+        "Fix(agent install): copy tools/ too, so a fresh install reports its bundle id (#137) (by Ben Ng)",
+        "Fix(meeting insights): no forced tool on the last research turn; current list prices (#136) (by Ben Ng)",
+        "Chore: Agent SDK 0.3.356; Sonnet/Opus defaults to 5.6 (#135) (by Ben Ng)",
+        "Progress card from the chat's own TodoWrite / task list; update_plan removed (#99) (#134) (by Ben Ng)",
+        "Five flaky tests: port clash, triage wait, stale reload, late timer, .part race (#133) (by Ben Ng)"
+      ]
+    },
     {
       "version": "2026.12.23-5",
       "date": "2026-12-24",

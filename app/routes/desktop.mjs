@@ -65,18 +65,21 @@ export function desktopRoutes({ desktops, chat, UUID, ID_RE, downloads = process
 		if (!STAGE) { STAGE = await fsp.mkdtemp(path.join(os.tmpdir(), 'build-upload-')); return; } // mkdtemp makes it 0700
 		await fsp.rm(STAGE, { recursive: true, force: true }); await fsp.mkdir(STAGE, { recursive: true, mode: 0o700 }); await fsp.chmod(STAGE, 0o700);
 	})().catch((e) => { staged = null; throw e; }));
+	// the names of the chats the desktops belong to, for the page's cards (the store is in memory)
+	const titles = (list) => Object.fromEntries([...new Set(list.flatMap((d) => [d.session, ...(d.chats || [])]))].filter(Boolean).map((id) => [id, chat.store.session(id)?.title || null]));
 	return [
-		['GET', '/api/desktop', async ({ res }) => json(res, 200, { ok: desktops.available(), max: desktops.max, running: desktops.usage().running, desktops: desktops.list(), displays: desktops.displays().filter((d) => !d.attached), tunnel: desktops.tunnelInfo() })],
+		['GET', '/api/desktop', async ({ res }) => { const list = desktops.pageList(); return json(res, 200, { ok: desktops.available(), max: desktops.max, running: desktops.usage().running, desktops: list, titles: titles(list), displays: desktops.displays().filter((d) => !d.attached), tunnel: desktops.tunnelInfo() }); }],
 		['POST', '/api/desktop', async ({ req, res }) => {
 			need();
 			const b = await body(req);
 			const session = UUID.test(b.session || '') ? b.session : null;
 			const d = await desktops.start({ label: typeof b.label === 'string' ? b.label : null, session, by: 'user', width: b.width, height: b.height });
 			ping(session);
-			return json(res, 201, { desktop: d, desktops: desktops.list() });
+			return json(res, 201, { desktop: d, desktops: desktops.pageList() });
 		}],
-		['POST', '/api/desktop/attach', async ({ req, res }) => { need(); const b = await body(req); const d = await desktops.attach(String(b.display ?? '').replace(/^:/, '')); return json(res, 201, { desktop: d, desktops: desktops.list() }); }],
-		['DELETE', '/api/desktop/:id', async ({ res, params }) => { const d = await desktops.stop(params.id, 'stopped from the page'); ping(d.session); return json(res, 200, { desktops: desktops.list() }); }, { where }],
+		['POST', '/api/desktop/attach', async ({ req, res }) => { need(); const b = await body(req); const d = await desktops.attach(String(b.display ?? '').replace(/^:/, '')); return json(res, 201, { desktop: d, desktops: desktops.pageList() }); }],
+		['DELETE', '/api/desktop/:id', async ({ res, params }) => { const d = await desktops.stop(params.id, 'stopped from the page'); ping(d.session); return json(res, 200, { desktops: desktops.pageList() }); }, { where }],
+		['POST', '/api/desktop/:id/label', async ({ req, res, params }) => { const b = await body(req); if (b.label != null && typeof b.label !== 'string') throw new HttpError(400, 'label: text'); const d = desktops.rename(params.id, b.label); ping(d.session); return json(res, 200, { desktop: d, desktops: desktops.pageList() }); }, { where }],
 		// a one-time ticket for the WebSocket, and what the page needs to open it the right way
 		['POST', '/api/desktop/:id/ticket', async ({ res, params }) => {
 			await desktops.ensure(params.id);

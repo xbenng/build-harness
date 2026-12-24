@@ -145,10 +145,10 @@ function paceData(r, account, where = 'row') {
 // else the old level rule (75 / 90 %)
 const rowLvl = (r, P) => { const t = P?.textLevel(P.heatOf(r).level); return t != null ? (t ? ` ht-${t}` : '') : r.percent >= 90 ? ' bad' : r.percent >= 75 ? ' warn' : ''; };
 function paceBar(cls, r, P) {
-	const ht = P?.heatOf(r), pct = Math.min(100, r.percent);
+	const ht = P?.heatOf(r), pct = Math.min(100, r.percent), at = P?.tickOf(r);
 	return h('div', { class: 'upace' + (ht ? ` heat-${ht.level}` : '') }, h('div', { class: cls },
 		h('i', { class: ht?.color ? 'heat' : null, style: `width:${pct}%${ht?.color ? `;--heat:${ht.color}` : ''}` }),
-		ht?.over ? h('b', { class: 'pover', 'aria-hidden': 'true', style: `left:${ht.over.left}%;width:${ht.over.width}%` }) : null));
+		ht?.over ? h('b', { class: 'pover', 'aria-hidden': 'true', style: `left:${ht.over.left}%;width:${ht.over.width}%` }) : null), at != null ? h('span', { class: 'ptick', 'aria-hidden': 'true', style: `left:${at}%` }) : null); // + the pace tick on every bar (Ben 2026-12-23)
 }
 // the detail pane opens on a click or tap only (Ben, 2026-11-16: on hover "it gets in the way too often"); a click outside, Esc
 // or a second click closes it, and "Open settings" inside it goes where a click used to
@@ -394,7 +394,7 @@ async function appSettingsSheet(o) {
 	const usage = h('div', { id: 'claude-usage' }, h('div', { class: 'sub' }, 'Checking…'));
 	const resets = (ts) => { const d = new Date(ts); return `Resets ${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} at ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
 	Promise.all([api('GET', `/api/usage?account=${encodeURIComponent(S.status?.account || S.defaultAccount || '')}`), paceMod()]).then(([u, P]) => usage.replaceChildren(h('div', null, u.rows.length
-		? [...u.rows.map((r) => h('div', { class: 'use' + rowLvl(r, P), tabindex: '0', role: 'group', 'aria-label': `${r.label}: ${r.percent}% used`, ...paceData(r, S.status?.account || S.defaultAccount || '', 'settings') }, h('div', { class: 'use-top' }, h('b', null, r.label), h('span', null, `${r.percent}% used`)), paceBar('bar', r, P), r.resetsAt ? h('div', { class: 'sub' }, resets(r.resetsAt)) : null)),
+		? [...u.rows.map((r) => h('div', { class: 'use' + rowLvl(r, P), tabindex: '0', role: 'group', 'aria-label': `${r.label}: ${r.percent}% used${P?.tickOf(r) != null ? `, ${Math.round(P.tickOf(r))}% of the window gone` : ''}`, ...paceData(r, S.status?.account || S.defaultAccount || '', 'settings') }, h('div', { class: 'use-top' }, h('b', null, r.label), h('span', null, `${r.percent}% used`)), paceBar('bar', r, P), r.resetsAt ? h('div', { class: 'sub' }, resets(r.resetsAt)) : null)),
 			h('div', { class: 'sub uleg' }, 'Bar colour is pace: its usual colour on or under pace; amber past 5 points ahead of the time gone, orange past 15, red past 30 (the part past the pace mark is dashed; early in a window a gap counts for less). Hover, focus or tap a bar for its numbers.')]
 		: h('div', { class: 'sub' }, u.why))),
 	(e) => { if (e.message !== 'Locked') usage.replaceChildren(h('div', { class: 'sub' }, `Could not check: ${e.message}`)); });
@@ -547,7 +547,7 @@ async function appSettingsSheet(o) {
 	const mediaOpenPref = () => { const pane = localStorage.getItem('media-open') === 'pane'; return [h('h3', null, 'Open media from the chat (this browser)'), radioList('Open media from the chat', [{ value: 'overlay', name: 'Overlay', desc: 'Over the chat, sized to the picture or page; Open in file pane moves it beside the chat.', on: !pane }, { value: 'pane', name: 'File pane', desc: 'Straight into the pane beside the chat, as before.', on: pane }], (it) => { localStorage.setItem('media-open', it.value); toast(it.value === 'pane' ? 'Media opens in the file pane.' : 'Media opens in an overlay.'); })]; };
 	const restartNow = [h('h3', null, 'Restart build'),
 		h('div', { class: 'sub mb-3' }, rsInfo?.going ? 'Restarting right now.' : rsInfo?.pending ? `An update is waiting to restart build once the running work finishes${rsBusy ? ` (${rsBusy === 1 ? '1 chat' : `${rsBusy} chats`} still busy)` : ''}. This stops everything mid-way and restarts now; the update installs first.` : 'Stops every chat mid-way (running turns, open questions, background tasks) and restarts build. Messages sent meanwhile go out after it.'),
-		h('div', { class: 'row' }, h('button', { class: 'btn warn', id: 'restart-now', type: 'button', disabled: Boolean(rsInfo?.going), onclick: () => restartNowAsk() }, 'Halt everything and restart now'))];
+		rsInfo?.unsaved?.length ? h('div', { class: 'sub mb-3', id: 'rs-unsaved' }, `Not saved until build restarts: ${rsInfo.unsaved.join(', ')}. ${rsInfo.unsaved.length === 1 ? 'It' : 'They'} could not be read when build started, so build left ${rsInfo.unsaved.length === 1 ? 'it' : 'them'} untouched; changes since then are kept only until the next restart.`) : null, h('div', { class: 'row' }, h('button', { class: 'btn warn', id: 'restart-now', type: 'button', disabled: Boolean(rsInfo?.going), onclick: () => restartNowAsk() }, 'Halt everything and restart now'))];
 	const keys = fine ? [h('h3', null, 'Keyboard shortcuts'), h('div', { class: 'sub mb-3' }, 'Every key this page answers to. ? opens the same list from anywhere, as does /shortcuts in the message box.'),
 		h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', id: 'show-keys', onclick: keysSheet }, 'Show shortcuts'))] : null;
 	// one prompt for every profile (Ben, 2026-11-19; lib/shared-prompt.mjs): each profile's CLAUDE.md imports this file, so terminal

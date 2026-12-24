@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { promises as fsp } from 'node:fs';
+import { loadState } from './store.mjs';
 import { ensureIdentity, newPairing, checkPairMac, issueCert, checkCert, publicKeyOf, fingerprint } from './mesh/keys.mjs';
 import { login, nextText } from './mesh/relay-client.mjs';
 import { initiate } from './mesh/channel.mjs';
@@ -61,18 +62,17 @@ export class Machines extends EventEmitter {
 
 	async start() {
 		this.identity = await ensureIdentity(path.join(this.dir, 'identity.json'));
-		try {
-			const d = JSON.parse(await fsp.readFile(path.join(this.dir, 'machines.json'), 'utf8'));
-			for (const m of d.machines || []) this.machines.set(m.id, m);
-			for (const id of d.revoked || []) this.revoked.add(id);
-			for (const id of d.unsent || []) this.unsent.add(id);
-		} catch (e) { if (e.code !== 'ENOENT') throw e; }
+		const st = await loadState(path.join(this.dir, 'machines.json'), () => ({})), d = st.data; this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		for (const m of Array.isArray(d.machines) ? d.machines : []) if (m?.id) this.machines.set(m.id, m);
+		for (const id of Array.isArray(d.revoked) ? d.revoked : []) this.revoked.add(id);
+		for (const id of Array.isArray(d.unsent) ? d.unsent : []) this.unsent.add(id);
 		if (this.enabled) void this._controlLoop();
 		return this;
 	}
 	stop() { this.stopped = true; for (const id of [...this.deaf.keys()]) this._hears(id); this.control?.close('stopping'); for (const l of this.links.values()) l.then((m) => m.close('stopping'), () => {}); clearTimeout(this._sleep); this._wake?.(); }
 
 	_save() {
+		if (this.readOnly) return this._write;
 		const body = JSON.stringify({ v: 1, machines: [...this.machines.values()], revoked: [...this.revoked], unsent: [...this.unsent] }, null, '\t') + '\n';
 		this._write = this._write.then(async () => {
 			await fsp.mkdir(this.dir, { recursive: true, mode: 0o700 });

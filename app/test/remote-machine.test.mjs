@@ -166,6 +166,71 @@ test('transcripts are read on demand, only what grew is fetched, and renames and
 	} finally { await w.done(); }
 });
 
+test('copies fetched while an SDK call runs are not sent back to the machine (audit DMST-3): no doubled lines, no failed create', async () => {
+	const w = await world();
+	try {
+		const cwd = WIN ? 'C:\\Users\\lab\\proj' : '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+		await fsp.mkdir(folder, { recursive: true });
+		const Y = '33333333-4444-4555-8666-777777777777', Z = '44444444-5555-4666-8777-888888888888';
+		const file = (id) => path.join(folder, `${id}.jsonl`);
+		await fsp.writeFile(file(SID), userLine('u1', null, 'mine', cwd) + botLine('a1', 'u1', 'answer', cwd));
+		await fsp.writeFile(file(Y), userLine('y1', null, 'another chat', cwd));
+		await w.m.cache.pull(Y); // a search copy from an earlier pass
+		// on the machine meanwhile: Y grows, Z is new, and this chat grows too
+		await fsp.appendFile(file(Y), botLine('y2', 'y1', 'its answer', cwd));
+		await fsp.writeFile(file(Z), userLine('z1', null, 'a new chat', cwd));
+		await fsp.appendFile(file(SID), userLine('u2', 'a1', 'more', cwd));
+		const writes = []; const orig = w.m.call.bind(w.m); w.m.call = (method, p, o) => { if (method === 'session.create' || method === 'session.append') writes.push(`${method} ${p.rel}`); return orig(method, p, o); };
+		// the background search pass fetches inside the reader's window (as copies.warm does on a list refresh)
+		let late = null;
+		const msgs = await w.m.sdk('personal', cwd, async (o) => { await w.m.cache.pull(Y); await w.m.cache.pull(Z); late = w.m.cache.pull(SID); return getSessionMessages(SID, o); }, SID);
+		assert.equal(msgs.length, 3, 'the read sees the chat as it is on the machine');
+		await late;
+		assert.deepEqual(writes, [], 'a read writes nothing back');
+		const lines = (f) => fsp.readFile(f, 'utf8').then((t) => t.trim().split('\n').length);
+		assert.equal(await lines(file(Y)), 2, 'the grown copy was not appended to the machine a second time');
+		assert.equal(await lines(file(SID)), 3);
+		// a rename still reaches the machine, and only its own line; a search copy landing meanwhile is not sent
+		await fsp.appendFile(file(Y), userLine('y3', 'y2', 'and more', cwd));
+		await w.m.sdk('personal', cwd, async (o) => { await w.m.cache.pull(Y); return renameSession(SID, 'Renamed during a copy', o); }, SID);
+		assert.equal(writes.length, 1, JSON.stringify(writes)); assert.match(writes[0], /^session\.append /); assert.ok(writes[0].endsWith(`${SID}.jsonl`), writes[0]);
+		assert.equal((await fsp.readFile(file(SID), 'utf8')).match(/Renamed during a copy/g)?.length, 1);
+		assert.equal(await lines(file(Y)), 3);
+		w.m.call = orig;
+	} finally { await w.done(); }
+});
+
+test('removing a machine deletes its copies here; the cache folder is tagged so backups leave it out', async () => {
+	const w = await world();
+	try {
+		const cacheRoot = path.join(w.root, 'server', 'cache');
+		assert.match(await fsp.readFile(path.join(cacheRoot, 'CACHEDIR.TAG'), 'utf8'), /^Signature: 8a477f597d28d172789f06886806bc55\n/, 'borg --exclude-caches skips a folder with this tag');
+		const cwd = WIN ? 'C:\\Users\\lab\\proj' : '/home/lab/proj';
+		const folder = path.join(w.claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+		await fsp.mkdir(folder, { recursive: true });
+		await fsp.writeFile(path.join(folder, `${SID}.jsonl`), userLine('u1', null, 'kept here', cwd));
+		const found = await w.m.cache.pull(SID);
+		const mine = path.join(cacheRoot, w.st.machine);
+		assert.ok(found.file.startsWith(mine + path.sep), found.file);
+		await fsp.mkdir(path.join(cacheRoot, 'other-machine'), { recursive: true }); // another machine's folder stays
+		const m = w.m, gone = once(w.machines, 'removed');
+		await w.machines.remove(w.st.machine); await gone;
+		await until(() => fsp.stat(mine).then(() => false, () => true), 5000, 'its folder removed');
+		// a list refresh or a projects refresh that was under way and saves afterwards does not make the folder again
+		await m.keptRows.save([{ sessionId: SID, late: true }]);
+		assert.equal(w.chat.machineProjects.keptOf(w.st.machine), null, 'no kept projects file for a removed machine');
+		assert.ok(await fsp.stat(mine).then(() => false, () => true), 'a late save wrote nothing');
+		// at start, folders of machines no longer paired go; a paired one's stays
+		await fsp.mkdir(path.join(cacheRoot, 'gone-machine', 'projects'), { recursive: true });
+		assert.deepEqual(await w.chat.paired.sweep(new Set(['other-machine'])), ['gone-machine']);
+		assert.ok(await fsp.stat(path.join(cacheRoot, 'other-machine')).then(() => true, () => false), 'only that machine\'s folder goes');
+		assert.ok(await fsp.stat(path.join(cacheRoot, 'CACHEDIR.TAG')).then(() => true, () => false));
+		assert.equal(await w.chat.paired.forget('..'), false, 'never a folder above a machine\'s own');
+		assert.ok(await fsp.stat(cacheRoot).then(() => true, () => false));
+	} finally { await w.done(); }
+});
+
 test('attachments land on the machine; build\'s control tools reach build with the chat\'s token only', async () => {
 	let seen = null;
 	const w = await world({ handle: (req, res, mesh) => { const g = mesh.door.gate(req); if (g?.status) { res.writeHead(g.status); return res.end(g.msg); } seen = { url: req.url, chat: req.ctlChat }; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); } });

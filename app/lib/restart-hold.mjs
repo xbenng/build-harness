@@ -16,7 +16,7 @@ export const UNSENT = { after: 'after', slot: 'slot', held: 'held', restart: 're
 export function watchRestart(mgr) {
 	const file = path.join(mgr.dataDir, 'restart-pending.json');
 	const read = () => {
-		let r = null; try { r = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+		let r = null; try { r = JSON.parse(readFileSync(file, 'utf8')); } catch {} // state-ok: a restart marker, read only here
 		const sig = (x) => JSON.stringify(x ? [x.since, x.going, x.now] : null), changed = sig(r) !== sig(mgr.restart);
 		mgr.restart = r; mgr.restartHeld(); if (changed) mgr.restartPing();
 	};
@@ -38,7 +38,7 @@ export function restartBlocks(mgr, v = null) { if (!mgr.restartHeld()) return fa
 export function setRestartHold(mgr, on) { const was = mgr.restartHold !== false; mgr.restartHold = Boolean(on); if (was && !on && mgr.restartHeld() && !mgr.restartGoing()) mgr.releaseRestart(); }
 // the deploy has stopped waiting and is installing; read from the file itself, the watcher can be a second behind
 // (or "restart now" was pressed: the deploy stops waiting within a second, so a turn started now would be cut too)
-export function restartGoing(mgr) { if (mgr.halting) return true; try { const r = JSON.parse(readFileSync(path.join(mgr.dataDir, 'restart-pending.json'), 'utf8')); return Boolean(r.going || r.now); } catch { return false; } }
+export function restartGoing(mgr) { if (mgr.halting) return true; try { const r = JSON.parse(readFileSync(path.join(mgr.dataDir, 'restart-pending.json'), 'utf8')); return Boolean(r.going || r.now); } catch { return false; } } // state-ok: a restart marker, read only
 // every open page redraws its restart bar (GET /api/restart)
 export function restartPing(mgr) { mgr.feed.restart(); }
 // what the page shows: a deploy waiting (or installing), who asked for it, and what it waits for
@@ -53,7 +53,7 @@ export function restartInfo(mgr) {
    process ends nothing new starts (`halting` makes restartHeld() true), so messages sent meanwhile wait as restart chips and go out
    after it. A deploy started by an older deploy.sh does not know `now`: if it has not moved on in 40 s, build restarts itself. */
 export async function restartNow(mgr, run) {
-	const file = path.join(mgr.dataDir, 'restart-pending.json'), readIt = () => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+	const file = path.join(mgr.dataDir, 'restart-pending.json'), readIt = () => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } }; // state-ok: a restart marker, read only here
 	// a file whose deploy is gone (killed before its trap ran) must not outlive this restart, or the next server holds every message
 	const drop = () => { try { unlinkSync(file); } catch {} mgr.restart = null; };
 	if (mgr.halting) return { how: 'going' };

@@ -319,7 +319,7 @@ function paintDetail() {
 async function glossarySheet(project) {
 	let d; try { d = await api('GET', `/api/meetings/glossary/${encodeURIComponent(project)}`); } catch (e) { return fail(e); }
 	const ta = h('textarea', { id: 'gl-text', class: 'field gl-text', rows: 10, spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', 'aria-label': `Glossary for ${project}`,
-		placeholder: '## Terms\nKomatsu\nPLC-4400 — the part number\n\n## Learned' });
+		placeholder: '## Terms\nAcme\nQX-7731 — the part number\n\n## Learned' });
 	ta.value = d.text || '';
 	const list = (title, items, id) => h('div', { class: 'gl-ro', id }, h('div', { class: 'sub' }, `${title} (${items.length})`), items.length ? h('div', { class: 'gl-chips' }, items.map((t) => h('span', { class: 'gl-chip' }, t))) : h('div', { class: 'sub' }, 'None yet.'));
 	const url = `/api/meetings/glossary/${encodeURIComponent(project)}`, box = h('div', { id: 'gl-conflict', class: 'gl-conflict', hidden: true });

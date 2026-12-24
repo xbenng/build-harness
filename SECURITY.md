@@ -41,4 +41,14 @@ like SSH access to the account it runs as.
 
 ## Reporting
 
-Please open a private security advisory on the GitHub repository instead of a public issue.
+Please report a security problem privately, not in a public issue, pull request or discussion.
+
+1. On the repository's **Security** tab, choose **Report a vulnerability**
+   ([direct link](https://github.com/xbenng/build-harness/security/advisories/new)). You need to be signed in to GitHub.
+2. Describe what you found, which release you run, and the steps to reproduce it.
+
+What happens next:
+
+- The report is visible only to you, the maintainer and anyone the maintainer adds to help with the fix. Replies and questions go in that report.
+- The fix is worked on privately, and the maintainer publishes no details of the problem until a release with the fix is available.
+- After that release, the maintainer publishes the advisory and offers you credit in it (you can decline).

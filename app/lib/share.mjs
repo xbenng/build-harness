@@ -32,7 +32,8 @@ import { injected, NOT_FROM, quickThought } from '../public/js/injected.js';
 import { USER_NAME } from './site.mjs';
 import { load3d, FILES as FILES3D } from './vendor3d.mjs';
 import { MIME as ITEM_MIME } from './share-items.mjs';
-import { readFileSync, readdirSync, writeFileSync, renameSync, promises as fs } from 'node:fs';
+import { readdirSync, writeFileSync, renameSync, promises as fs } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 import path from 'node:path';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -43,7 +44,7 @@ export const TOKEN = /^[0-9a-f]{32}$/;
 export class Shares {
 	constructor({ file }) {
 		this.file = file;
-		let s = {}; try { s = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+		const r = loadStateSync(file, () => ({})), s = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		this.enabled = s.enabled === true; // off unless he turned it on
 		this.links = new Map();
 		for (const [id, l] of Object.entries(s.links || {})) if (l && TOKEN.test(l.token)) this.links.set(id, { token: l.token, at: Number(l.at) || 0, ...(l.suggest === true ? { suggest: true } : {}), ...deskOf(l) });
@@ -51,8 +52,7 @@ export class Shares {
 	}
 	save() {
 		const tmp = this.file + '.tmp';
-		writeFileSync(tmp, JSON.stringify({ enabled: this.enabled, links: Object.fromEntries(this.links) }, null, 1), { mode: 0o600 });
-		renameSync(tmp, this.file);
+		if (!this.readOnly) { writeFileSync(tmp, JSON.stringify({ enabled: this.enabled, links: Object.fromEntries(this.links) }, null, 1), { mode: 0o600 }); renameSync(tmp, this.file); }
 		try { this.onChange?.(); } catch (e) { console.error('[share] onChange', e.message); } // lib/share-desk.mjs re-judges every desktop stream
 	}
 	setEnabled(on) { const was = this.enabled; this.enabled = Boolean(on); this.save(); if (was !== this.enabled) this.audit?.note({ ev: this.enabled ? 'switch on' : 'switch off' }); }
@@ -105,13 +105,14 @@ export function hiddenText(s) {
 export class Suggestions {
 	constructor({ file }) {
 		this.file = file;
-		let s = {}; try { s = JSON.parse(readFileSync(file, 'utf8')); } catch {}
-		this.by = new Map(Object.entries(s && typeof s === 'object' && !Array.isArray(s) ? s : {}).filter(([, v]) => Array.isArray(v)));
+		const r = loadStateSync(file, () => ({})), s = r.data; this.readOnly = !r.writable;
+		this.by = new Map(Object.entries(s).filter(([, v]) => Array.isArray(v)));
 		for (const list of this.by.values()) for (const x of list) if (x.state === 'sending') x.state = 'pending'; // a send cut off by a restart
 	}
 	save() {
 		const tmp = this.file + '.tmp', week = Date.now() - 7 * 86400_000;
 		for (const [id, list] of this.by) { const keep = list.filter((x) => x.state === 'pending' || (x.done || x.at) > week).slice(-100); if (keep.length) this.by.set(id, keep); else this.by.delete(id); }
+		if (this.readOnly) return; // unreadable at start: left as it is (lib/store.mjs)
 		// "sending" lives only in memory: on disk it is still pending, so a crash mid-send leaves a card he can act on
 		writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.by), (k, v) => (k === 'state' && v === 'sending' ? 'pending' : v), 1), { mode: 0o600 });
 		renameSync(tmp, this.file);

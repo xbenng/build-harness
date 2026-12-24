@@ -49,13 +49,13 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/btw\.js$/, ['composer-stub', 'btw-shade-stub']], // /btw side chat: btw-shade-stub the bottom shade (drag, keys, hide/show, files pane); e2e-sidechat-ui (real claude) the rest
 	[/^app\/(public\/js\/chat-sheets\.js|test\/btw-shade-stub\.mjs)$/, ['btw-shade-stub']], // the files pane's Side chats Show / Hide
 	[/^app\/public\/js\/(injected|sysmsg)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'session-*']],
-	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-guess', 'session-*']],
+	[/^app\/public\/js\/(transcript|markdown)\.js$/, ['e2e-md-tasks', 'e2e-not-from-ben', 'transcript-stub', 'stream-scroll-stub', 'theme-md-stub', 'e2e-glide', 'e2e-inline', 'e2e-link-rclick', 'e2e-applinks', 'e2e-file-guess', 'session-*']],
 	[/^app\/public\/js\/theme\.js$/, ['theme-md-stub']],
 	[/^app\/public\/js\/(history|scroll-memory|session|model-label|view-history)\.js$/, ['session-*', 'e2e-glide', 'transcript-stub', 'header-fit-stub', 'typing-jitter-stub']], // typing-jitter-stub: the suggestion editor (session.js) and following the end (scroll-memory.js)
 	[/^app\/public\/js\/(marks|session|sysmsg|notices|transcript|markdown)\.js$/, ['marks-title-stub']], // the header's colour and title, marks the list does not name (GET /api/marks, 2026-12-21)
 	[/^app\/public\/js\/(find|shell)\.js$/, ['shell-*', 'popout-chat-stub']],
 	[/^app\/public\/js\/focus\.js$/, ['focus-return-stub', 'sheets-stub', 'e2e-shortcuts']],
-	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'swipe-send-stub', 'thought-fly-stub', 'move-stub', 'e2e-default-folder', 'swipe-close-stub']],
+	[/^app\/public\/js\/(sheets|chat-sheets|keylist|thought-fly)\.js$/, ['e2e-quick-find', 'sheets-stub', 'composer-scroll-stub', 'sheets-more-stub', 'swipe-send-stub', 'thought-fly-stub', 'move-stub', 'e2e-default-folder', 'swipe-close-stub', 'effort-slider-stub']],
 	[/^app\/public\/js\/folder-pick\.js$/, ['e2e-default-folder', 'sheets-stub', 'sheets-more-stub', 'move-stub']],
 	[/^app\/(lib\/default-folder\.mjs|routes\/projects\.mjs)$/, ['e2e-default-folder']], // server code the check runs for real (it starts its own instance)
 	[/^app\/public\/js\/activity\.js$/, ['activity-stub', 'workflow-stub']],
@@ -64,10 +64,11 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/cards\.js$/, ['cards-stub', 'e2e-questions', 'e2e-questions-scroll', 'e2e-card-drafts']],
 	[/^app\/lib\/card-drafts\.mjs$/, ['e2e-card-drafts']], // the check runs it for real in its scripted /api/prefs
 	[/^app\/public\/js\/file-guess\.js$/, ['e2e-file-guess', 'e2e-inline', 'e2e-link-rclick']],
-	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-guess', 'e2e-md-inline', 'e2e-media-overlay', 'popout-chat-stub', 'e2e-csv', 'ipad-stub', 'pull-interrupt-stub']],
+	[/^app\/public\/js\/(viewer|viewer-split)\.js$/, ['viewer-stub', 'viewer-split-stub', 'viewer-follow-stub', 'files-arrows-stub', 'files-sort-stub', 'e2e-zoom', 'e2e-inline', 'e2e-link-rclick', 'e2e-office', 'e2e-md-zoom', 'e2e-live-keep', 'e2e-outline', 'swipe-close-stub', 'e2e-file-places', 'e2e-file-guess', 'e2e-md-inline', 'e2e-media-overlay', 'popout-chat-stub', 'e2e-csv', 'ipad-stub', 'pull-interrupt-stub', 'split-pull-stub']],
 	[/^app\/public\/js\/csv-[a-z]+\.js$/, ['e2e-csv', 'e2e-file-places']], // the CSV table, its worker, parser and charts
 	[/^app\/(public\/js\/model-view\.js|lib\/vendor3d\.mjs)$/, ['e2e-model-view']], // 3D models in the viewer (starts its own instance)
 	[/^app\/public\/(js\/(dbc-[a-z]+|can-formats)\.js|dbc-view\.css)$/, ['e2e-dbc-view']], // CAN databases in the viewer (starts its own instance)
+	[/^app\/public\/js\/files-recent\.js$/, ['viewer-stub', 'files-arrows-stub', 'files-sort-stub', 'ipad-stub']], // the files pane's Recent section (the e2e-files-recent.mjs check is run by hand, like e2e-pins)
 	[/^app\/public\/js\/file-places\.js$/, ['e2e-file-places', 'e2e-live-keep', 'viewer-follow-stub', 'popout-chat-stub']], // each file's place in the viewer
 	[/^app\/public\/js\/media-overlay\.js$/, ['e2e-media-overlay', 'e2e-md-inline', 'viewer-stub']], // the media overlay (desktop)
 	[/^app\/public\/js\/md-zoom\.js$/, ['e2e-md-zoom', 'viewer-stub', 'e2e-live-keep']],
@@ -95,8 +96,9 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/(share-sheet|item-links|reply-text)\.js$/, ['sheets-stub', 'sheets-more-stub']], // public links: the chat sheet's rows, links to one item, one reply or file (loaded on first use); by hand with an instance that has SHARE_PORT: e2e-share-links.mjs, e2e-share-items.mjs
 	[/^app\/public\/js\/vault-page\.js$/, ['vault-page-stub', 'sheets-more-stub']], // the Vault page (opened from App Settings)
 	[/^app\/test\/lib\/(fake-vault|authenticator)\.mjs$/, []], // the fake vault daemon (vault.test.mjs, e2e-vault.mjs) and the test passkey: no smoke check loads them
-	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub', 'ipad-stub']],
-	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub', 'pull-interrupt-stub', 'pane-edges-stub']], // the iPad layout: the files pane's swipe and its header under the status bar (2026-12-22)
+	[/^app\/public\/js\/swipe-away\.js$/, ['notice-swipe-stub', 'swipe-close-stub', 'sheets-stub', 'viewer-stub', 'gesture-conflicts-stub', 'ipad-stub', 'effort-slider-stub']],
+	[/^app\/public\/js\/(gesture|viewer)\.js$/, ['ipad-stub', 'pull-interrupt-stub', 'pane-edges-stub', 'split-pull-stub']],
+	[/^app\/public\/js\/(swipe-away|viewer)\.js$/, ['pane-sweep-stub']], // a sweep at a finger's pace (every pixel, as iOS reports it) closes the files pane from all over it (2026-12-23)
 	// pages of their own, outside the main page: no smoke check loads them (they have their own e2e scripts)
 	[/^app\/public\/(terminal\/term|viz\/viz)\.js$/, ['e2e-frame-open']], // their nativeOpen(): windows through build's page in the apps
 	[/^app\/public\/(voice|desktop|terminal|viz|concepts|share|fonts)\//, []],

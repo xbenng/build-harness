@@ -4,18 +4,18 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, statSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { Store, readJson, writeJsonAtomic } from '../lib/store.mjs';
+import { Store, loadStateSync, writeJsonAtomic } from '../lib/store.mjs';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'store-test-'));
 test.after(() => { try { chmodSync(path.join(dir, 'ro'), 0o700); } catch {} rmSync(dir, { recursive: true, force: true }); });
 
-test('readJson: missing gives the fallback, a bad file is set aside', () => {
-	assert.deepEqual(readJson(path.join(dir, 'none.json'), { a: 1 }), { a: 1 });
+test('loadStateSync: missing gives the fallback, a bad file is set aside', () => {
+	assert.deepEqual(loadStateSync(path.join(dir, 'none.json'), { a: 1 }).data, { a: 1 });
 	const f = path.join(dir, 'bad.json'); writeFileSync(f, '{"x": ');
-	assert.deepEqual(readJson(f, {}), {});
+	assert.deepEqual(loadStateSync(f, {}).data, {});
 	const kept = readdirSync(dir).filter((n) => n.startsWith('bad.json.corrupt-'));
 	assert.equal(kept.length, 1); assert.equal(readFileSync(path.join(dir, kept[0]), 'utf8'), '{"x": ');
-	assert.deepEqual(readJson(f, { z: 1 }), { z: 1 }); // moved away, so now simply missing
+	assert.deepEqual(loadStateSync(f, { z: 1 }).data, { z: 1 }); // moved away, so now simply missing
 });
 
 test('writeJsonAtomic: mode, and no tmp file left behind on failure', () => {

@@ -34,7 +34,7 @@ export class ProjectsFile {
 	// the dispatcher's read (grandfathered sync code, moved from lib/board.mjs): the last good copy when the file is unreadable
 	info() {
 		let at = 0; try { at = statSync(this.file).mtimeMs; } catch {}
-		if (at !== this.cat.at) { let info = {}; if (at) { try { info = JSON.parse(readFileSync(this.file, 'utf8')); } catch (e) { console.error('[board] projects file unreadable:', e.message); info = this.cat.info; } } this.cat = { at, info }; }
+		if (at !== this.cat.at) { let info = {}; if (at) { try { info = JSON.parse(readFileSync(this.file, 'utf8')); } catch (e) { console.error('[board] projects file unreadable:', e.message); info = this.cat.info; } } this.cat = { at, info }; } // state-ok: keeps the last good copy; put() refuses to write over a bad file
 		return this.cat.info;
 	}
 	async read() {

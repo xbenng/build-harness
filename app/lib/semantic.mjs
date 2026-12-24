@@ -107,7 +107,7 @@ export class SemanticIndex {
 	async cached(id, file) {
 		if (!this.dir) return null;
 		try {
-			const j = JSON.parse(await fsp.readFile(path.join(this.dir, cacheName(id) + '.json'), 'utf8'));
+			const j = JSON.parse(await fsp.readFile(path.join(this.dir, cacheName(id) + '.json'), 'utf8')); // state-ok: a cache
 			if (j.v !== VERSION || j.model !== this.model || j.file !== file || !Array.isArray(j.items)) return null;
 			return { file, off: j.off, size: j.size, mtime: j.mtime, title: j.title ?? '', head: j.head ?? '', summary: j.summary ?? '', items: j.items.map((x) => ({ who: x.w, t: x.t, v: unb64(x.v) })) };
 		} catch { return null; }

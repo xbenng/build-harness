@@ -9,6 +9,7 @@
 // - History: one point per new report (HA's last_reported, else last_updated), kept 24 h in DATA_DIR/wall-power.json (async
 //   write, temp file renamed into place, at most once a minute), so the sparkline and the day's average survive a restart.
 import { promises as fs } from 'node:fs';
+import { loadState } from './store.mjs';
 import path from 'node:path';
 import { wallPowerConfig } from './config.mjs';
 import { HttpError } from './http.mjs';
@@ -37,7 +38,7 @@ export function meanWatts(points, from, to, maxHold = Infinity) {
 export function createWallPower({ cfg, dataDir, fetchImpl = fetch, now = Date.now, log = console.log } = {}) {
 	const on = Boolean(cfg?.url && cfg?.entity && cfg?.tokenFile);
 	const file = dataDir ? path.join(dataDir, 'wall-power.json') : '';
-	let token = null, timer = null, busy = null, loaded = false, savedAt = 0, saving = Promise.resolve();
+	let token = null, timer = null, busy = null, loaded = false, savedAt = 0, saving = Promise.resolve(), readOnly = false;
 	// last: the newest reading HA gave; ok: when HA last answered; error: the newest failure (cleared by a good read)
 	const S = { last: null, ok: 0, error: null, name: null, points: [], host: null }; // host: the optional sub-meter's newest reading { w, at, state, name, error }
 
@@ -48,13 +49,11 @@ export function createWallPower({ cfg, dataDir, fetchImpl = fetch, now = Date.no
 	async function load() {
 		if (loaded || !file) { loaded = true; return; }
 		loaded = true;
-		try {
-			const d = JSON.parse(await fs.readFile(file, 'utf8'));
-			if (d?.v === VERSION && d.entity === cfg.entity && Array.isArray(d.points)) S.points = d.points.filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
-		} catch { /* none yet */ }
+		const st = await loadState(file, () => ({})), d = st.data; readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		if (d.v === VERSION && d.entity === cfg.entity && Array.isArray(d.points)) S.points = d.points.filter((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
 	}
 	function save() {
-		if (!file || now() - savedAt < SAVE_MS) return;
+		if (!file || readOnly || now() - savedAt < SAVE_MS) return;
 		savedAt = now();
 		const body = JSON.stringify({ v: VERSION, entity: cfg.entity, points: S.points });
 		saving = saving.then(async () => { const tmp = file + '.tmp'; await fs.writeFile(tmp, body, { mode: 0o600 }); await fs.rename(tmp, file); })

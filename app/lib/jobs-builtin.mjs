@@ -38,7 +38,7 @@ const RUN_RE = /^\d{8}-\d{6}$/;
 const TICK_MS = 15_000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const exists = (p) => fs.access(p).then(() => true, () => false);
-const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } };
+const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } }; // state-ok: job and run records, read only here
 // TOML through Python's tomllib (in the image and on any modern Linux): no extra npm dependency, one exact TOML reader
 const TOML_PY = 'import json,sys,tomllib\ntry:\n  print(json.dumps({"ok":True,"data":tomllib.loads(sys.stdin.read())},default=str))\nexcept Exception as e:\n  print(json.dumps({"ok":False,"error":str(e)}))';
 export function parseToml(text) {

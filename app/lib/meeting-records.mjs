@@ -108,7 +108,7 @@ async function readLines(file) {
 	for (const l of raw.split('\n')) { if (!l) continue; try { out.push(JSON.parse(l)); } catch {} }
 	return out;
 }
-async function readJ(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; } }
+async function readJ(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; } } // state-ok: records read to list and render; never rewritten from what was read here
 async function putAtomic(file, data) { const tmp = `${file}.tmp`; await fs.writeFile(tmp, data); await fs.rename(tmp, file); }
 const exists = (p) => fs.access(p).then(() => true, () => false);
 const tick = () => new Promise((r) => setImmediate(r));

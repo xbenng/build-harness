@@ -13,6 +13,7 @@
 //                           (that version is skipped until a newer one), and a persistent notice when a host-mode runner file changed
 // State: DATA_DIR/updates.json, written atomically through one promise chain. Nothing runs at import; timers are unref'd.
 import { promises as fs } from 'node:fs';
+import { loadState } from './store.mjs';
 import path from 'node:path';
 import { updatesConfig } from './config.mjs';
 import { fromLines } from './release-notes-core.mjs';
@@ -35,11 +36,11 @@ export class Updates {
 	/* ----- state file ----- */
 	load() {
 		return (this.loaded ||= (async () => {
-			try { this.state = { ...newState(), ...JSON.parse(await fs.readFile(this.file, 'utf8')) }; }
-			catch (e) { if (e.code !== 'ENOENT') { this.log(`[updates] ${this.file}: ${e.message}`); await fs.rename(this.file, `${this.file}.corrupt-${Date.now()}`).catch(() => {}); } }
+			const st = await loadState(this.file, null); if (st.data) this.state = { ...newState(), ...st.data }; this.readOnly = !st.writable; // missing, bad or unreadable: the state in memory stays // bad JSON set aside, unreadable left as it is (lib/store.mjs)
 		})());
 	}
 	save() {
+		if (this.readOnly) return this.saving;
 		const data = JSON.stringify(this.state, null, 1), tmp = `${this.file}.${process.pid}.tmp`;
 		return (this.saving = this.saving.then(async () => { await fs.mkdir(path.dirname(this.file), { recursive: true }); await fs.writeFile(tmp, data, { mode: 0o600 }); await fs.rename(tmp, this.file); }).catch((e) => this.log(`[updates] cannot save: ${e.message}`)));
 	}

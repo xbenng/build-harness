@@ -15,7 +15,7 @@ const OUT = process.argv[2] || '/tmp/e2e-meeting-audio';
 const HERE = import.meta.dirname;
 await fs.mkdir(OUT, { recursive: true });
 const F = await fs.mkdtemp(path.join(os.tmpdir(), 'build-audtest-'));
-const P = path.join(F, 'p'), W = path.join(F, 'w'), WS = path.join(F, 'ws'), PROJ = path.join(WS, 'parlay-engine');
+const P = path.join(F, 'p'), W = path.join(F, 'w'), WS = path.join(F, 'ws'), PROJ = path.join(WS, 'quartz-engine');
 await fs.mkdir(PROJ, { recursive: true }); await fs.mkdir(P, { recursive: true }); await fs.mkdir(W, { recursive: true });
 
 function wav(secs, hz) {

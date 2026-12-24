@@ -3,7 +3,7 @@
 //
 // How a pass is recorded and checked:
 //   1. test/smoke-run.mjs, when every check it ran passed, calls recordPass(): the tree it ran on (the working tree's content, committed or
-//      not, written as a git tree object) and the names it ran go to <the worktree's git dir>/smoke-pass/<tree>.json.
+//      not, written as a git tree object) and the names it ran go to <the worktree's git dir>/smoke-pass/<tree>.json and smoke-pass.json.
 //   2. deploy/ship.sh (queue step) runs `node app/test/smoke-gate.mjs stamp-and-check --base master`: a record that covers the change becomes a
 //      machine-made trailer on HEAD (git commit --amend, the tree unchanged):  Smoke: <tree> pass <names> | pass all
 //   3. The lane runs `node app/test/smoke-gate.mjs check --base master` again after its rebase, on the trailers in base..HEAD.
@@ -41,13 +41,20 @@ export function worktreeTree(cwd) {
 }
 
 const passDir = (cwd) => path.join(git(cwd, ['rev-parse', '--absolute-git-dir']), 'smoke-pass');
+// The newest records once more in ONE file with a known name, beside the folder. The repo is on the NAS, and a folder listed right after it is
+// made (the pruning below) and then written within the same clock tick keeps its cached EMPTY listing for minutes: a real pass was "not on
+// record" (2026-12-22 and 23: imports #87 and #133 refused). A file opened by its path is always read fresh, so the gate reads this one too.
+const passIndex = (d) => `${d}.json`, INDEX_MAX = 40;
+const readIndex = (d) => { try { const a = JSON.parse(readFileSync(passIndex(d), 'utf8')); return Array.isArray(a) ? a.filter((r) => r?.tree && (r.names === 'all' || Array.isArray(r.names))) : []; } catch { return []; } };
 
 /** a passing run: names is 'all' or the list of checks that ran (and passed) */
 export function recordPass(cwd, tree, names) {
 	const d = passDir(cwd); mkdirSync(d, { recursive: true });
 	const old = Date.now() - 14 * 864e5; // records of trees two weeks old are of no use to a ship: drop them
 	for (const n of readdirSync(d)) try { if (statSync(path.join(d, n)).mtimeMs < old) rmSync(path.join(d, n), { force: true }); } catch {}
-	writeFileSync(path.join(d, `${tree}.json`), JSON.stringify({ tree, names, at: new Date().toISOString() }) + '\n');
+	const rec = { tree, names, at: new Date().toISOString() };
+	writeFileSync(path.join(d, `${tree}.json`), JSON.stringify(rec) + '\n');
+	writeFileSync(passIndex(d), JSON.stringify([rec, ...readIndex(d).filter((r) => r.tree !== tree && !(Date.parse(r.at) < old))].slice(0, INDEX_MAX)) + '\n');
 	return trailerLine(tree, names);
 }
 export const trailerLine = (tree, names) => `Smoke: ${tree} pass ${names === 'all' ? 'all' : names.length ? [...names].sort().join(' ') : 'none'}`;
@@ -56,6 +63,8 @@ const parseNames = (s) => (s.trim() === 'all' ? 'all' : s.trim() === 'none' ? []
 function records(cwd) {
 	const d = passDir(cwd); let out = [];
 	try { out = readdirSync(d).filter((n) => n.endsWith('.json')).map((n) => { try { return JSON.parse(readFileSync(path.join(d, n), 'utf8')); } catch { return null; } }).filter(Boolean); } catch {}
+	const seen = new Set(out.map((r) => `${r.tree} ${r.at}`));
+	out.push(...readIndex(d).filter((r) => !seen.has(`${r.tree} ${r.at}`)));
 	return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 

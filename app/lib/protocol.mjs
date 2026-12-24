@@ -57,6 +57,7 @@ export const STATUS_KEYS = {
 	payer: { type: 'string|null', meaning: 'name of the spare login paying for the process' },
 	payerKind: { type: "'oauth'|'api'|null", meaning: 'kind of that spare login' },
 	apiSpent: { type: 'number|null', meaning: 'US$ this chat has cost on API keys, all told (js/apicost.js)' },
+	stats: { type: '{turns,workMs,cost}|null', meaning: 'chat-level usage: finished turns and ms Claude worked since build began counting, plus the whole chat US$ at API prices (cost may be null); the sheet\'s Usage section' },
 	payerWhy: { type: 'string|null', meaning: 'why the own login is not paying while a spare or API key does ("5-hour limit until …", "Fable weekly cap until …"; lib/spares.mjs reason())' },
 };
 

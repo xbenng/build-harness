@@ -3,7 +3,7 @@
 // While a finger holds the pane half out, the stroke is interrupted: the system cancels the touch (touchcancel), the lift is lost and
 // the next touch starts (a one-finger touchstart with the stroke still on), the window loses focus, or the viewer closes under it
 // (Ctrl+E). After each, the pane is open or closed with no drag state left: no .vpulling / .vsettle, no inline transform, no #app.vpull,
-// and the next open shows it whole. On an iPad in portrait (834 x 1194, the phone layout: app.js's swipe) and landscape (1194 x 834,
+// and the next open shows it whole. The same when the line under the finger is redrawn mid-pull (its touch events stop bubbling). On an iPad in portrait (834 x 1194, the phone layout: app.js's swipe) and landscape (1194 x 834,
 // the wide layout: js/viewer-split.js initWideFilesSwipe). The phone drawer's drag with a lost lift is not left half drawn either.
 import { launch, check, summary, waitFor, sleep } from './lib/browser.mjs';
 import { installStub } from './page-stub.mjs';
@@ -78,6 +78,20 @@ try {
 
 		await hold(400); await T('touchEnd'); await sleep(500); s = await state(page);
 		check(`${name}: after all that a plain pull still opens it`, s.open && clean(s), JSON.stringify(s));
+		await shut();
+
+		// the line under the finger is redrawn mid-pull (a streamed reply is replaced every 70 ms): the touch's later events go to the old,
+		// detached element and no longer bubble to the document (Ben, 12-23: "still sometimes gets stuck on swipe"). Synthetic touches,
+		// dispatched on that element as iOS does; past the open line it opens, and nothing is left on it
+		const pulled = await page.evaluate(async ([x, yy]) => {
+			const t = document.elementFromPoint(x, yy); if (!t || !t.closest('#log')) return 'not on the chat: ' + (t?.className || t?.tagName);
+			const fire = (type, px) => { const tt = new Touch({ identifier: 9, target: t, clientX: px, clientY: yy }); t.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [tt], targetTouches: type === 'touchend' ? [] : [tt], changedTouches: [tt] })); };
+			fire('touchstart', x);
+			for (let i = 1; i <= 40; i++) { fire('touchmove', x - i * 10); if (i === 12) t.replaceWith(t.cloneNode(true)); await new Promise((r) => setTimeout(r, 16)); }
+			fire('touchend', x - 400); return t.isConnected ? 'still on the page' : 'ok';
+		}, [x0, y]);
+		await sleep(600); s = await state(page);
+		check(`${name}: the touched line redrawn mid-pull: the pane still follows and settles open, nothing left`, pulled === 'ok' && s.open && clean(s), `${pulled} ${JSON.stringify(s)}`);
 		await shut();
 
 		if (name === 'portrait') { // the phone drawer: a drag from the left edge whose lift is lost is not left half drawn

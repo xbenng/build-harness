@@ -18,7 +18,7 @@ const started = spawnSync('bash', [INSTANCE, 'start', `RESTRICT_CWD=${F}`], { en
 const env = Object.fromEntries([...String(started.stdout).matchAll(/^(BASE|D)=['"]?([^'"\n]+)/gm)].map((m) => [m[1], m[2]]));
 if (!env.BASE || !env.D) { console.error('could not start a throwaway instance:', started.stderr); process.exitCode = 1; throw new Error('no instance'); }
 const BASE = env.BASE;
-const FILE = path.join(F, 'a-rather-long-folder-name', 'MagniX-Data-Center-Demo-Rack-System-Definition-A1.md');
+const FILE = path.join(F, 'a-rather-long-folder-name', 'Northwind-Data-Center-Demo-Rack-System-Definition-A1.md');
 spawnSync('mkdir', ['-p', path.dirname(FILE)]);
 writeFileSync(FILE, '# Rack\n\n' + Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the document.`).join('\n\n') + '\n');
 const VIEW = `${BASE}/#/view?p=${encodeURIComponent(FILE)}`;

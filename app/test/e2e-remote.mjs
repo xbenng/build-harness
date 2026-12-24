@@ -84,31 +84,33 @@ try {
 	const page = await (await browser.newContext({ viewport: { width: 1200, height: 860 } })).newPage();
 	const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 	await page.goto(`${BASE}/desktop/`);
-	await page.getByRole('button', { name: 'Remote computers…' }).first().click();
-	await page.waitForSelector('.rhost');
-	ok(await page.locator('.rhost').count() === 2, 'the sheet lists both computers');
-	ok(await page.locator('.rhost', { hasText: 'shadow' }).locator('.tb.st-ok').count() === 1, 'shadow shows "worked"');
+	await page.waitForSelector('.home .comp');
+	ok(await page.locator('.home .comp').count() === 2, 'the home page lists both computers');
+	ok(/Login worked/.test(await page.locator('.home .comp', { hasText: 'shadow' }).innerText()), 'shadow says its login worked');
+	await page.locator('#more').click(); await page.getByRole('button', { name: 'Remote computers…' }).click();
+	await page.waitForSelector('.sh-box .comp');
+	ok(await page.locator('.sh-box .comp').count() === 2, 'the sheet lists both computers');
 	await page.screenshot({ path: `${OUT}/remote-sheet.png` });
-	await page.locator('.rhost', { hasText: 'vbox' }).getByRole('button', { name: 'Connect' }).click();
-	await page.waitForFunction(() => /VNC · vbox/.test(document.getElementById('tabs')?.textContent || ''), null, { timeout: 45_000 }).then(() => ok(true, 'Connect opens its tab'), () => ok(false, 'Connect opens its tab'));
+	await page.locator('.sh-box .comp', { hasText: 'vbox' }).getByRole('button', { name: 'Connect' }).click();
+	await page.waitForFunction(() => /vbox/.test(document.querySelector('.tab.on')?.textContent || ''), null, { timeout: 45_000 }).then(() => ok(true, 'Connect opens its tab'), () => ok(false, 'Connect opens its tab'));
 	await sleep(1500); await page.screenshot({ path: `${OUT}/remote-vnc-connected.png` });
 	const L2 = await api('GET', '/api/desktop'); const vd = (L2.desktops || []).find((x) => x.remote?.host === 'vbox');
 	ok(Boolean(vd), 'a VNC session runs');
 	if (vd) await api('DELETE', `/api/desktop/${vd.id}`);
 	// edit form: the password field is a login field and empty; Remove with the login file
 	await page.locator('#more').click(); await page.getByRole('button', { name: 'Remote computers…' }).click();
-	await page.waitForSelector('.rhost');
-	await page.locator('.rhost', { hasText: 'vbox' }).getByRole('button', { name: 'Edit' }).click();
+	await page.waitForSelector('.sh-box .comp');
+	await page.locator('.sh-box .comp', { hasText: 'vbox' }).getByRole('button', { name: 'Edit vbox' }).click();
 	const pw = page.locator('input[type=password]');
 	ok(await pw.count() === 1 && (await pw.inputValue()) === '' && (await pw.getAttribute('autocomplete')) === 'current-password', 'the edit form never fills in the password');
 	await page.getByRole('button', { name: 'Remove…' }).click();
 	await page.locator('#rm-forget').check(); await page.getByRole('button', { name: 'Remove', exact: true }).click();
-	await page.waitForFunction(() => document.querySelectorAll('.rhost').length === 1, null, { timeout: 8000 }).then(() => ok(true, 'Remove takes it off the list'), () => ok(false, 'Remove takes it off the list'));
+	await page.waitForFunction(async () => (await (await fetch('/api/remote')).json()).hosts.length === 1 && document.getElementById('sheet').hidden, null, { timeout: 8000 }).then(() => ok(true, 'Remove takes it off the list'), () => ok(false, 'Remove takes it off the list'));
 	ok(!existsSync(credVnc), 'and deletes its login file');
 	// phone
 	const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
-	await phone.goto(`${BASE}/desktop/`); await phone.getByRole('button', { name: 'Remote computers…' }).first().click(); await phone.waitForSelector('.rhost');
-	await phone.locator('.rhost').first().getByRole('button', { name: 'Edit' }).click(); await sleep(300);
+	await phone.goto(`${BASE}/desktop/`); await phone.waitForSelector('.home .comp');
+	await phone.locator('.home .comp .cmore').first().click(); await sleep(300);
 	await phone.screenshot({ path: `${OUT}/remote-phone-edit.png` });
 	ok(errs.length === 0, `no page errors (${errs.join(' | ')})`);
 } catch (e) { ok(false, `crashed: ${e.stack || e}`); }

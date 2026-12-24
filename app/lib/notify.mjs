@@ -18,7 +18,8 @@
    due at once make one push, at most one "finished" per chat per DONE_GAP_MS, at most CAP pushes per CAP_MS (then one "more in
    build" push and quiet until a page is seen), optional quiet hours (only "needs you"), and a board card's push stands for its
    chat's own finish (COVER_MS). Tests inject `webpush` (a stub: no test sends a real push). */
-import { readFileSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
+import { writeFileSync, renameSync, chmodSync } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 
 export const LEVELS = ['all', 'asks', 'off'];
 // decisions too common for the journal (every turn of every chat at the default level), and the ones that say which pages counted
@@ -77,7 +78,7 @@ export class Notifier {
 	constructor({ file, store, state, title, webpush, feed, appClear = null, appInUse = () => false, appFailed = () => false, excluded = () => false, askCount = () => 0, now = () => Date.now(), hold = HOLD } = {}) {
 		Object.assign(this, { file, store, stateOf: state, titleOf: title, webpushSend: webpush, feed, appClear, appInUse, appFailed, excluded, askCount, now, hold });
 		this.settings = { level: 'asks', quiet: null };
-		if (file) try { const d = JSON.parse(readFileSync(file, 'utf8')); this.settings = cleanSettings({ ...this.settings, ...d }); } catch {}
+		if (file) { const r = loadStateSync(file, () => ({})); this.settings = cleanSettings({ ...this.settings, ...r.data }); this.readOnly = !r.writable; } // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		this.queue = new Map(); // sid -> waiting event
 		this.timer = null;
 		this.pages = new Map(); // tab -> { visible, chat, at, activeAt }
@@ -93,7 +94,7 @@ export class Notifier {
 	/* ----- settings ----- */
 	setSettings(b = {}) {
 		this.settings = cleanSettings({ ...this.settings, ...b });
-		if (this.file) { const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.settings, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
+		if (this.file && !this.readOnly) { const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.settings, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
 		return this.settings;
 	}
 	levelOf(meta = {}) { return LEVELS.includes(meta.notify) ? meta.notify : this.settings.level; }

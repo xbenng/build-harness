@@ -504,7 +504,7 @@ export class Board {
 	   Off with BOARD_SUMMARIES=0. */
 	loadSums() {
 		if (this.sums) return this.sums;
-		try { this.sums = JSON.parse(readFileSync(this.sumFile, 'utf8')) || {}; } catch { this.sums = {}; }
+		try { this.sums = JSON.parse(readFileSync(this.sumFile, 'utf8')) || {}; } catch { this.sums = {}; } // state-ok: a cache of chat summaries
 		const m = this.chat.lastSummary instanceof Map ? this.chat.lastSummary : (this.chat.lastSummary = new Map());
 		for (const [id, s] of Object.entries(this.sums)) if (s?.text && !m.has(id)) m.set(id, { text: s.text, upTo: s.upTo });
 		return this.sums;
@@ -820,7 +820,7 @@ export class Board {
 		await this.load(); let added = 0;
 		for (const n of names) {
 			const f = path.join(this.drop, n); let items;
-			try { const j = JSON.parse(await fs.readFile(f, 'utf8')); items = Array.isArray(j) ? j : Array.isArray(j?.items) ? j.items : [j]; }
+			try { const j = JSON.parse(await fs.readFile(f, 'utf8')); items = Array.isArray(j) ? j : Array.isArray(j?.items) ? j.items : [j]; } // state-ok: a drop file: a bad one is moved aside as .bad
 			catch (e) { console.error('[board] drop file unreadable:', n, e.message); await fs.rename(f, f + '.bad').catch(() => {}); continue; }
 			for (const it of items.slice(0, 200)) {
 				if (!it || typeof it !== 'object') continue;

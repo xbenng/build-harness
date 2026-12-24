@@ -16,7 +16,7 @@ const rd = (...p) => readFileSync(path.join(...p), 'utf8');
 const waitFor = async (f, ms = 5000) => { const t0 = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out waiting'); await new Promise((r) => setImmediate(r)); } };
 async function setup(extra = {}) {
 	const dir = tmp(), meeting = new Meeting({ dir });
-	const info = extra.info || (() => ({ title: 'Komatsu sync', project: 'parlay-engine' }));
+	const info = extra.info || (() => ({ title: 'Acme sync', project: 'quartz-engine' }));
 	const records = new MeetingRecords({ dir, meeting, info, gapMs: 10_000, renderMs: 3_600_000, relabelMs: 3_600_000, log: { warn() {} }, ...extra.opts });
 	await records.init();
 	return { dir, meeting, records, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -36,10 +36,10 @@ test('names and tokens: a merged speaker maps both tokens to one name', () => {
 
 test('project and title checks', () => {
 	for (const bad of ['', '  ', 'a'.repeat(81), 'a/b', '..', 'x..y', '.hidden', SID, `${SID}.shots`, 5, null, 'a\u0001b']) assert.ok(checkProject(bad).error, `refused ${JSON.stringify(bad)}`);
-	assert.equal(checkProject('  parlay-engine ').value, 'parlay-engine');
+	assert.equal(checkProject('  quartz-engine ').value, 'quartz-engine');
 	assert.equal(projectFor('Home'), 'unfiled'); assert.equal(projectFor('Scratch'), 'unfiled'); assert.equal(projectFor(''), 'unfiled');
 	assert.equal(projectFor('.x/y'), 'x-y'); assert.equal(projectFor(SID), 'unfiled');
-	assert.equal(slug('Komatsu Pricing -- Sync!'), 'komatsu-pricing-sync'); assert.equal(slug('???'), 'meeting');
+	assert.equal(slug('Acme Pricing -- Sync!'), 'acme-pricing-sync'); assert.equal(slug('???'), 'meeting');
 	assert.equal(openActionsOf('# Min\n## Action items\n- [ ] a\n- [x] b\n  * [ ] c\n## Open questions\n- [ ] not an action\n'), 2);
 	assert.equal(openActionsOf('## Decisions\n- [ ] x'), 0);
 });
@@ -52,8 +52,8 @@ test('boundaries: first line opens, a gap closes and opens, End closes, mode off
 		let list = await records.list();
 		assert.equal(list.length, 1);
 		const a = list[0];
-		assert.deepEqual([a.session, a.title, a.project, a.from, a.to, a.end, a.live], [SID, 'Komatsu sync', 'parlay-engine', 0, 2, null, true]);
-		assert.match(a.paths.folder, /parlay-engine\/\d{4}-\d{2}-\d{2}-komatsu-sync$/);
+		assert.deepEqual([a.session, a.title, a.project, a.from, a.to, a.end, a.live], [SID, 'Acme sync', 'quartz-engine', 0, 2, null, true]);
+		assert.match(a.paths.folder, /quartz-engine\/\d{4}-\d{2}-\d{2}-acme-sync$/);
 		assert.ok(existsSync(path.join(a.paths.folder, 'meeting.json')));
 		assert.equal(records.folderOfSession(SID), a.paths.folder);
 		assert.match(meeting.brief(SID, true), new RegExp(`This meeting's folder: ${a.paths.folder.replace(/[/.]/g, '\\$&')}`));
@@ -107,7 +107,7 @@ test('transcript.md is the jsonl stretch with current names; screenshots; a rena
 		const tfile = r.paths.transcript;
 		const lines = rd(tfile).split('\n');
 		assert.match(rd(tfile), /Generated from the chat's transcript; edit by asking in the chat/);
-		assert.ok(lines.includes('- Project: parlay-engine') && lines.some((l) => l === '- Speakers: Speaker 1, Speaker 2, Note'));
+		assert.ok(lines.includes('- Project: quartz-engine') && lines.some((l) => l === '- Speakers: Speaker 1, Speaker 2, Note'));
 		await records.render(r.mid);
 		const body = rd(tfile).split('---\n')[1].trim().split('\n');
 		const fmt = (t) => new Date(t).toLocaleTimeString('en-GB', { hour12: false });
@@ -161,15 +161,15 @@ test('move and rename: folder follows, collisions, invalid names, undo', async (
 		const [b, a] = await records.list();
 		const oldFolder = a.paths.folder;
 		const r = await records.update(a.mid, { project: 'acme' });
-		assert.deepEqual(r.previous, { title: 'Komatsu sync', project: 'parlay-engine' });
+		assert.deepEqual(r.previous, { title: 'Acme sync', project: 'quartz-engine' });
 		assert.equal(r.record.project, 'acme');
-		assert.match(r.record.paths.folder, /acme\/\d{4}-\d{2}-\d{2}-komatsu-sync$/);
+		assert.match(r.record.paths.folder, /acme\/\d{4}-\d{2}-\d{2}-acme-sync$/);
 		assert.ok(!existsSync(oldFolder) && existsSync(r.record.paths.folder));
 		assert.ok(existsSync(r.record.paths.transcript) && /- Project: acme/.test(rd(r.record.paths.transcript)));
 		assert.equal(JSON.parse(rd(r.record.paths.folder, 'meeting.json')).project, 'acme');
 		// the other meeting joins the same project and title: the folder name gets -2
 		const r2 = await records.update(b.mid, { project: 'acme' });
-		assert.match(r2.record.paths.folder, /komatsu-sync-2$/);
+		assert.match(r2.record.paths.folder, /acme-sync-2$/);
 		// rename keeps the date prefix; collision -2, -3
 		const r3 = await records.update(a.mid, { title: 'Pricing review' });
 		assert.match(path.basename(r3.record.paths.folder), /^\d{4}-\d{2}-\d{2}-pricing-review$/);
@@ -186,7 +186,7 @@ test('move and rename: folder follows, collisions, invalid names, undo', async (
 		await assert.rejects(() => records.update('00000000', { title: 'x' }), (e) => e.status === 404);
 		assert.equal(records.view(a.mid).title, 'Pricing review');
 		// the emptied project folder is removed; nothing but project folders and the chat's files sit in meetings/
-		assert.ok(!existsSync(path.join(dir, 'parlay-engine')));
+		assert.ok(!existsSync(path.join(dir, 'quartz-engine')));
 		// a write by mid lands in the moved folder, in order with the move
 		const p = records.update(a.mid, { project: 'late' });
 		const w = records.withDir(a.mid, async (d) => { await import('node:fs').then((f) => f.promises.writeFile(path.join(d, 'probe.txt'), 'x')); return d; });
@@ -203,7 +203,7 @@ test('move and rename: folder follows, collisions, invalid names, undo', async (
 		assert.deepEqual([cur.t, cur.mid, cur.live], ['meeting', b.mid, true]);
 		// a new meeting (after a gap) announces itself
 		evs.length = 0; say(meeting, 'z', 90_000); await records.idle();
-		assert.equal(evs.length, 1); assert.notEqual(evs[0][1].mid, b.mid); assert.equal(evs[0][1].title, 'Komatsu sync');
+		assert.equal(evs.length, 1); assert.notEqual(evs[0][1].mid, b.mid); assert.equal(evs[0][1].title, 'Acme sync');
 	} finally { cleanup(); }
 });
 

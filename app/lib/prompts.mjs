@@ -89,7 +89,7 @@ export class Prompts {
 		if (m !== this.mtime || z !== this.size) {
 			this.mtime = m; this.size = z;
 			// unparseable (a hand edit half done): keep what was read last, and refuse to save over it (write())
-			let d = {}; if (m) { try { d = JSON.parse(readFileSync(this.file, 'utf8')); this.broken = null; } catch (e) { this.broken = e.message; console.error('[prompts] unreadable prompts.json, keeping the last good copy:', e.message); return this.saved; } }
+			let d = {}; if (m) { try { d = JSON.parse(readFileSync(this.file, 'utf8')); this.broken = null; } catch (e) { this.broken = e.message; console.error('[prompts] unreadable prompts.json, keeping the last good copy:', e.message); return this.saved; } } // state-ok: keeps the last good copy; write() refuses while the file is bad
 			else this.broken = null;
 			const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 			this.saved = upgrade({ segments: obj(d.segments), kinds: obj(d.kinds) });

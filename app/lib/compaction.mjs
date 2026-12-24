@@ -187,7 +187,7 @@ export function prefsCompact(P, b, ev) {
 
 // a scheduled `claude -p` run (tools/build-job.mjs): the default from prefs.json, as `--settings` JSON, or null for none
 export async function scheduledSettings(dataDir) {
-	let prefs = null; try { prefs = JSON.parse(await fs.readFile(path.join(dataDir, 'prefs.json'), 'utf8')).compact || null; } catch {}
+	let prefs = null; try { prefs = JSON.parse(await fs.readFile(path.join(dataDir, 'prefs.json'), 'utf8')).compact || null; } catch {} // state-ok: prefs.json read only, from a job run; the server owns it
 	const s = sdkSettings(defaultOf(prefs));
 	return Object.keys(s).length ? JSON.stringify(s) : null;
 }

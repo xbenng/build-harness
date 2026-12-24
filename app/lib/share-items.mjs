@@ -20,6 +20,7 @@
    viewed; a view at most once per 10 minutes per address and link; rotated at 5 MB). Only async I/O. */
 import { randomBytes, createHash } from 'node:crypto';
 import { promises as fs, constants as FSC } from 'node:fs';
+import { loadState } from './store.mjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
@@ -119,13 +120,14 @@ export class ShareItems {
 	}
 	close() { clearInterval(this.timer); }
 	async load() {
-		let s = {}; try { s = JSON.parse(await fs.readFile(this.file, 'utf8')); } catch {}
-		for (const [t, r] of Object.entries(s?.items || {})) if (ITEM_TOKEN.test(t) && r && (r.kind === 'reply' || r.kind === 'file')) this.items.set(t, { ...r, token: t });
+		const st = await loadState(this.file, () => ({})), s = st.data; this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		for (const [t, r] of Object.entries(s.items || {})) if (ITEM_TOKEN.test(t) && r && (r.kind === 'reply' || r.kind === 'file')) this.items.set(t, { ...r, token: t });
 		await fs.mkdir(this.dir, { recursive: true, mode: 0o700 }); await fs.chmod(this.dir, 0o700).catch(() => {});
 		// drafts' leftovers from before a restart
 		for (const n of await fs.readdir(this.dir).catch(() => [])) if (n.startsWith('draft-')) await fs.rm(path.join(this.dir, n), { force: true, recursive: true });
 	}
 	save() {
+		if (this.readOnly) return this.saving;
 		this.saving = this.saving.then(async () => {
 			const tmp = this.file + '.tmp';
 			await fs.writeFile(tmp, JSON.stringify({ items: Object.fromEntries([...this.items].map(([t, r]) => [t, { ...r, token: undefined }])) }, null, 1), { mode: 0o600 });
@@ -143,7 +145,7 @@ export class ShareItems {
 		if (r.expires && this.now() >= r.expires) { this.revoke(token, 'expired').catch(() => {}); return null; }
 		return r;
 	}
-	async replyText(r) { return JSON.parse(await fs.readFile(this.pathOf(r.token, 'json'), 'utf8')).text; }
+	async replyText(r) { return JSON.parse(await fs.readFile(this.pathOf(r.token, 'json'), 'utf8')).text; } // state-ok: a shared reply's text, read only
 	viewed(r, who) {
 		if (this.audit?.view({ link: r.token.slice(0, 8), kind: r.kind, title: r.title }, who)) { r.views = (r.views || 0) + 1; r.lastView = this.now(); this.saveSoon(); }
 	}

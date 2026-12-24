@@ -10,7 +10,7 @@
 //   older than MAX_MS  - post that it gave up (get_reply still reads it later)
 import fs from 'node:fs/promises';
 import { FAR } from './file-carry.mjs';
-import { readFileSync } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 
 export const MAX_MS = 24 * 3600_000;
 export const UNKNOWN_MS = 60_000;
@@ -46,7 +46,8 @@ export class BgReplies {
 		Object.assign(this, { file, state, deliver, now });
 		this.watches = new Map(); // key `${target}:${ask}:${from}`
 		this.busy = false; this.again = false; this.timer = null; this.soonTimer = null;
-		try { for (const w of JSON.parse(readFileSync(file, 'utf8')).watches || []) this.watches.set(keyOf(w), w); } catch {}
+		const r = loadStateSync(file, () => ({})); this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		for (const w of Array.isArray(r.data.watches) ? r.data.watches : []) if (w && typeof w === 'object') this.watches.set(keyOf(w), w);
 	}
 	start() { this.timer ||= setInterval(() => this.tick(), TICK_MS); this.timer.unref?.(); if (this.watches.size) this.soon(); return this; }
 	stop() { clearInterval(this.timer); clearTimeout(this.soonTimer); this.timer = this.soonTimer = null; }
@@ -66,6 +67,7 @@ export class BgReplies {
 	// something changed somewhere (pingFeed): look soon, once
 	soon(ms = 300) { if (!this.watches.size || this.soonTimer) return; this.soonTimer = setTimeout(() => { this.soonTimer = null; this.tick(); }, ms); this.soonTimer.unref?.(); }
 	async save() {
+		if (this.readOnly) return this.writing;
 		const tmp = `${this.file}.tmp`;
 		this.writing = (this.writing || Promise.resolve()).then(async () => { await fs.writeFile(tmp, JSON.stringify({ watches: this.list() }), { mode: 0o600 }); await fs.rename(tmp, this.file); }).catch((e) => console.error('[bg-reply] save failed:', e.message));
 		return this.writing;

@@ -14,6 +14,7 @@ import { AgentUpdater, agentDownload } from './agent-update.mjs';
 import { whereNote } from './concierge-map.mjs';
 import { Machines } from './machines.mjs';
 import { RemoteMachines } from './remote-machine.mjs';
+import { tagCache } from './machine-cache.mjs';
 import { MachineCode } from './machine-code.mjs';
 import { MachineTools } from './machine-tools.mjs';
 import { openDoor } from './ctl-tokens.mjs';
@@ -33,12 +34,20 @@ export function wireMachines({ DATA, chat, inAccount, handle, http, who, env, pr
 	machines.on('presence', ({ id, online } = {}) => { chat.listCache = chat.listing = null; chat.pingFeed?.(); /* the pages refetch at once: not the list from before the change */ if (online) reloadMissing(chat, id); });
 	// each machine's projects (New chat, concierge, board, voice) and the machine a profile's new chats start on (prefs.newMachines)
 	const projects = chat.machineProjects = new MachineProjects({ remotes: () => remotes, machines: () => machines, dir: path.join(cfg.dir, 'cache') }); // projects kept per machine for after a restart (lib/machine-kept.mjs)
+	// a removed machine's copies go with it; the cache folder is tagged as one (CACHEDIR.TAG: borg --exclude-caches skips it), as all of it can be fetched again
+	machines.on('removed', (id) => { void remotes.forget(id, [projects.forget(id)]).catch((e) => console.error('[machines] could not remove the copies of', id, e?.message || e)); });
+	void tagCache(path.join(cfg.dir, 'cache'));
 	chat.machineCode = new MachineCode({ dir: cfg.dir, remotes: () => remotes }); // Open in VS Code on a machine
 	chat.machineTools = new MachineTools({ remotes: () => remotes, ids: () => projects.ids(), onChange: (account) => chat.feed?.send({ t: 'tools', account }) }); // its MCP servers, plugins and connectors
 	chat.newMachineFor = async (account) => newMachineFor(await prefs(), account, () => projects.ids());
 	chat.whereNote = whereNote(chat); // the concierge's map of machines and projects, on his messages when it changed
 	const desks = chat.desktops; if (desks?.drivers?.machine) { desks.paired = () => remotes; desks.drivers.machine.loop(); machines.on('presence', () => void desks.drivers.machine.sync().catch(() => {})); } // machines' desktops (lib/machine-desk.mjs)
-	const ready = machines.start().catch((e) => console.error('[machines] could not start:', e.message)).then(() => projects.loadKept()); // then the projects build last saw
+	const ready = machines.start().then(() => true, (e) => { console.error('[machines] could not start:', e.message); return false; })
+		.then(async (ok) => {
+			await projects.loadKept(); // then the projects build last saw
+			// folders of machines no longer paired go, in the background; never when the machine list could not be read (it would look empty)
+			if (ok && !machines.readOnly) void remotes.sweep(new Set(machines.machines.keys())).then((g) => { if (g.length) console.log(`[machines] removed the copies of ${g.length} machine(s) no longer paired`); }, () => {});
+		});
 	return { machines, door, ready };
 }
 

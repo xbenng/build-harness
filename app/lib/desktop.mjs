@@ -17,7 +17,8 @@
 // the last viewer leaves. "Tunnel" desktops (Ben, 2026-12-01) are Ben's tunnel machines with a desktop (lib/tunnel-desk.mjs): ids
 // t-<name>, synced from `tunnel ls` every 15 s, served on demand by `tunnel vnc --unix` the same way; they have no X display here.
 import { randomBytes } from 'node:crypto';
-import { promises as fs, existsSync, chmodSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { promises as fs, existsSync, chmodSync, writeFileSync, rmSync } from 'node:fs';
+import { loadState } from './store.mjs';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
@@ -91,6 +92,7 @@ export class Desktops {
 		return true;
 	}
 	linksSave() {
+		if (this.linksReadOnly) return;
 		this.linksWrite = (this.linksWrite || Promise.resolve()).then(async () => {
 			await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });
 			const tmp = `${this.linksFile}.tmp`; await fs.writeFile(tmp, JSON.stringify(Object.fromEntries([...this.links].map(([k, v]) => [k, Object.fromEntries(v)]))), { mode: 0o600 }); await fs.rename(tmp, this.linksFile);
@@ -112,14 +114,14 @@ export class Desktops {
 		if (this.systemdMode === 'auto') this.systemd = await systemdReachable();
 		if (!this.systemd && this.memAvail === memAvailable) this.memAvail = cgroupAvailable;
 		console.log(`[desktop] start path: ${this.systemd ? 'systemd user services' : 'detached processes'}`);
-		let saved = [];
-		try { saved = JSON.parse(readFileSync(this.file, 'utf8')); } catch {}
+		const st = await loadState(this.file, () => [], { isOk: Array.isArray }), saved = st.data; this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		// a restart cut every viewer off: 15 min of grace for them to come back (pages reconnect within ~10 s), not a fresh idle clock,
 		// or a desktop nobody uses would live forever on a box that deploys build every hour or two
 		const grace = Date.now() - this.idleMs + 15 * 60_000;
-		for (const r of Array.isArray(saved) ? saved : []) if (r && ID_RE.test(String(r.id)) && r.kind === 'own') { r.lastSeen = Math.max(Number(r.lastSeen) || 0, grace); this.recs.set(String(r.id), r); }
+		for (const r of saved) if (r && ID_RE.test(String(r.id)) && r.kind === 'own') { r.lastSeen = Math.max(Number(r.lastSeen) || 0, grace); this.recs.set(String(r.id), r); }
 		await this.prune();
-		try { for (const [id, v] of Object.entries(JSON.parse(await fs.readFile(this.linksFile, 'utf8')))) if (ID_RE.test(id) && v && typeof v === 'object') this.links.set(id, new Map(Object.entries(v).filter(([s, at]) => s && Number.isFinite(at)).slice(-LINKS_PER))); } catch {}
+		const ls = await loadState(this.linksFile, () => ({})); this.linksReadOnly = !ls.writable;
+		for (const [id, v] of Object.entries(ls.data)) if (ID_RE.test(id) && v && typeof v === 'object') this.links.set(id, new Map(Object.entries(v).filter(([s, at]) => s && Number.isFinite(at)).slice(-LINKS_PER)));
 		// links to a desktop of build's own that is gone (or a newer one on its number: made before it started), or to an attached display
 		// (not kept across a restart), end here; a tunnel machine's wait for it to come online
 		let dropped = false;
@@ -135,7 +137,7 @@ export class Desktops {
 		// the tunnel loop starts at the first setShowTunnel(): server.mjs's prefsLoad() says whether it is shown, so a hidden list is never asked for
 		return this;
 	}
-	save() { if (!existsSync(this.dir)) return; const own = [...this.recs.values()].filter((r) => r.kind === 'own'); writeFileSync(this.file, JSON.stringify(own, null, 1), { mode: 0o600 }); }
+	save() { if (this.readOnly || !existsSync(this.dir)) return; const own = [...this.recs.values()].filter((r) => r.kind === 'own'); writeFileSync(this.file, JSON.stringify(own, null, 1), { mode: 0o600 }); }
 	sock(id) { return path.join(this.dir, `${id}.sock`); }
 	auth(id) { return path.join(this.dir, `${id}.xauth`); }
 	log(id) { return path.join(this.dir, `${id}.log`); }
@@ -158,6 +160,17 @@ export class Desktops {
 	pub1(r) { const drv = this.driver(r); return { ...drv.pub(r), viewers: this.viewers.get(r.id) || 0, chats: this.chatsOf(r.id), agentAt: r.agentAt || null, agentDid: r.agentDid || null, caps: drv.caps(r) }; }
 	// build's own and attached desktops first, then the tunnel machines
 	list(bare = false) { return [...this.recs.values()].sort((a, b) => (a.kind === 'tunnel') - (b.kind === 'tunnel') || a.created - b.created).map((r) => this.pub(r, bare)); }
+	// for the Desktop page: also `seen`, when each was last watched or used (its "Idle 40 min"). Not in pub(): a chat's status carries that,
+	// and it would change every minute while someone watches
+	pageList() { return this.list().map((d) => ({ ...d, seen: this.recs.get(d.id)?.lastSeen || null })); }
+	// the name of one of build's own desktops (the page's Rename); an RDP/VNC session is named by its computer
+	rename(id, label) {
+		const r = this.get(id);
+		if (r.kind !== 'own' || r.remote) throw err(400, `${this.pub(r).display} cannot be renamed`);
+		r.label = String(label ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) || null;
+		this.save(); this.changed(r);
+		return this.pub(r);
+	}
 	// this chat's desktops: the ones it started, and the ones docked in it (docked: true)
 	// (most recent last: started, docked here or last used by Claude, whichever is later; the tools' default is the last one: review)
 	forChat(sid, bare = false) {

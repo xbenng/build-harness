@@ -20,7 +20,10 @@ export function initFrameOpen() {
 		let u; try { u = new URL(String(m.url), location.href); } catch { return; }
 		if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
 		const name = typeof m.name === 'string' && NAME.test(m.name) ? m.name : '_blank';
-		const features = typeof m.features === 'string' && m.features.length < 300 ? m.features : '';
+		// noopener/noreferrer dropped: WebKit hands a noopener window to the Mac app with no source frame, so its link rule took it for
+		// a window from nowhere and refused it (a terminal link, a meeting source, a site node opened nothing; checked on the Mac
+		// 2026-12-23). Build's page keeps no handle on the window here, and an outside address never gets one in the apps anyway.
+		const features = typeof m.features === 'string' && m.features.length < 300 ? m.features.split(',').filter((f) => !/^\s*no(opener|referrer)\s*$/i.test(f)).join(',') : '';
 		window.open(u.href, name, features);
 	});
 }

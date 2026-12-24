@@ -68,6 +68,8 @@ export function heat(p) {
 	const over = level === 'calm' ? null : { left: +p.elapsed.toFixed(2), width: +Math.max(0, Math.min(100, p.used) - p.elapsed).toFixed(2) };
 	return { level, gap, weight, h, color, over };
 }
+// where a row's tick goes: the share of its window gone, or null (no reset time or window: no tick)
+export const tickOf = (row, now = Date.now()) => { const p = pace(row, now); return p ? +p.elapsed.toFixed(2) : null; };
 // a row's heat from its numbers (what js/settings.js draws with)
 export const heatOf = (row, now = Date.now()) => heat(pace(row, now));
 /* Which limit the sidebar's one line per profile shows (Ben, 2026-12-15: "the usage pace tick should bring the limit beyond pace most
@@ -133,7 +135,9 @@ export function tipLines(p, row = {}, opts = {}) {
 	return lines;
 }
 
-/* ----- the page part: one tick on the bar being looked at, one tooltip ----- */
+/* ----- the page part: a tick on every bar (Ben, 2026-12-23: "why no dashes on usage??"; until then only the bar being looked at had
+   one), drawn with the bars by js/settings.js and kept in place on the minute; the bar being looked at gets .paced (a taller tick, the
+   touch target) and the one tooltip ----- */
 const TICK_MS = 15_000;     // refresh while shown: the minutes move, a reset may pass
 const HOVER_TIP_MS = 500;   // design guide: tooltips after 500 ms hover; focus and touch at once; neighbours hand off at once
 const LONG_MS = 450;        // long-press on the sidebar line
@@ -147,13 +151,14 @@ export function initUsagePace({ refresh } = {}) {
 	const rowData = (r) => ({ label: r.dataset.label, percent: Number(r.dataset.pct), resetsAt: Number(r.dataset.reset) || null, windowMs: Number(r.dataset.win) || 0, account: r.dataset.acct || '' });
 	const barOf = (r) => r.querySelector('.upace');
 
-	function place(r, p) {
+	// put a bar's tick where the time is (active: the bar being looked at)
+	function place(r, p, active = true) {
 		const w = barOf(r); if (!w) return;
 		let t = w.querySelector('.ptick');
-		if (!p) { t?.remove(); return; }
+		if (!p) { t?.remove(); w.classList.remove('paced'); return; }
 		if (!t) { t = document.createElement('span'); t.className = 'ptick'; t.setAttribute('aria-hidden', 'true'); w.append(t); }
 		t.style.left = `${p.elapsed.toFixed(2)}%`;
-		w.classList.add('paced');
+		if (active) w.classList.add('paced');
 	}
 	// recolour a drawn bar (the 15 s repaint while shown; the first drawing is js/settings.js's)
 	function paintHeat(r, ht) {
@@ -202,7 +207,7 @@ export function initUsagePace({ refresh } = {}) {
 		if (!tipNow && !handOff) hoverTimer = setTimeout(() => cur?.row === row && paint(true), HOVER_TIP_MS);
 		clearInterval(tickTimer); tickTimer = setInterval(() => paint(false), TICK_MS);
 	}
-	function clear(r) { const w = barOf(r); w?.querySelector('.ptick')?.remove(); w?.classList.remove('paced'); r.removeAttribute('aria-describedby'); if (cur?.host) { cur.host.removeAttribute('aria-describedby'); cur.host = null; } }
+	function clear(r) { const w = barOf(r); w?.classList.remove('paced'); /* the tick stays: every bar has one */ r.removeAttribute('aria-describedby'); if (cur?.host) { cur.host.removeAttribute('aria-describedby'); cur.host = null; } }
 	function hide() {
 		clearTimeout(hoverTimer); clearTimeout(leaveTimer); clearInterval(tickTimer);
 		if (cur) clear(cur.row);
@@ -249,7 +254,7 @@ export function initUsagePace({ refresh } = {}) {
 		if (cur?.row === r) hide(); else show(r, 'touch', true);
 	}, true);
 	// every drawn bar follows the clock between the 10-minute redraws (a 5 h window moves 0.3 pts a minute)
-	setInterval(() => { if (document.visibilityState === 'visible') for (const r of document.querySelectorAll(ROW)) if (r !== cur?.row) paintHeat(r, heatOf(rowData(r))); }, RECOLOUR_MS);
+	setInterval(() => { if (document.visibilityState === 'visible') for (const r of document.querySelectorAll(ROW)) if (r !== cur?.row) { const p = pace(rowData(r)); place(r, p, false); paintHeat(r, heat(p)); if (p?.rolled && refresh && Date.now() - refreshed > 60_000) { refreshed = Date.now(); refresh(); } } }, RECOLOUR_MS); /* a reset passed: fresh numbers for every bar */
 	addEventListener('resize', position);
 	document.addEventListener('scroll', (e) => { if (!cur || !(e.target === document || e.target.contains?.(cur.row))) return; if (cur.how === 'touch' || cur.how === 'focus') position(); else hide(); }, { capture: true, passive: true }); // only scrolls that move the bar (not the transcript)
 	document.addEventListener('usagepaint', () => cur && paint(false)); // js/settings.js redrew the rows: put the tick back on the new one

@@ -66,7 +66,7 @@ export function mirrorAgentName(id, cwd, account, title) {
 	try {
 		const state = path.join(acctDir(account) || path.join(HOME, '.claude'), 'jobs', id.slice(0, 8), 'state.json');
 		if (!existsSync(state)) return;
-		const d = JSON.parse(readFileSync(state, 'utf8'));
+		const d = JSON.parse(readFileSync(state, 'utf8')); // state-ok: Claude Code's file, changed in place inside one try: a bad one is never written
 		if (d.sessionId !== id && d.resumeSessionId !== id) return;
 		Object.assign(d, { name: title, nameSource: 'user' });
 		writeFileSync(state + '.build-tmp', JSON.stringify(d, null, 2)); renameSync(state + '.build-tmp', state);

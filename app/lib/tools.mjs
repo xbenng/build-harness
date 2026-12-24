@@ -46,7 +46,7 @@ export function paths(acct, home = os.homedir()) {
 }
 
 async function readJson(file) {
-	try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : { __bad: e.message }; }
+	try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch (e) { return e.code === 'ENOENT' ? null : { __bad: e.message }; } // state-ok: a bad file comes back as __bad and is never saved over (load())
 }
 const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) && !x.__bad ? x : {});
 const arr = (x) => (Array.isArray(x) ? x : []);

@@ -4,6 +4,7 @@
    this module's own file; read once at boot, written whole on each change, tmp file renamed into place, async).
    After it goes out, its result is kept a while so the page can tell "sent" from "could not send" (GET /api/outbox/:id). */
 import fs from 'node:fs/promises';
+import { loadState } from './store.mjs';
 import { randomUUID } from 'node:crypto';
 
 const KEEP_DONE_MS = 10 * 60_000, MAX_WAITING = 50;
@@ -16,11 +17,11 @@ export class Outbox {
 	}
 	// at boot: anything still waiting goes out when its time comes (at once if that passed while build was down)
 	async load() {
-		let list = [];
-		try { list = JSON.parse(await fs.readFile(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') this.log(`${this.file} unreadable (${e.message}); starting empty`); }
-		for (const it of Array.isArray(list) ? list : []) if (it?.id && it.to && typeof it.text === 'string') { this.items.set(it.id, it); this.arm(it); }
+		const st = await loadState(this.file, () => [], { isOk: Array.isArray }); this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		for (const it of st.data) if (it?.id && it.to && typeof it.text === 'string') { this.items.set(it.id, it); this.arm(it); }
 	}
 	save() {
+		if (this.readOnly) return this.chain;
 		const data = JSON.stringify([...this.items.values()]);
 		this.chain = this.chain.then(async () => { const tmp = `${this.file}.${process.pid}.tmp`; try { await fs.writeFile(tmp, data, { mode: 0o600 }); await fs.rename(tmp, this.file); } catch (e) { await fs.unlink(tmp).catch(() => {}); this.log(`could not save: ${e.message}`); } });
 		return this.chain;

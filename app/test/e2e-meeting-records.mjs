@@ -50,9 +50,9 @@ check('list search: no hit', (await api('GET', '/api/meetings?q=zzzz')).j.meetin
 // rename and move
 const bad = [{ project: '' }, { project: 'a/b' }, { project: '..' }, { project: '.x' }, { project: id }, { project: 'x'.repeat(81) }, { title: ' ' }, {}];
 for (const b of bad) check(`400 for ${JSON.stringify(b)}`, (await api('POST', `/api/meetings/${closed.mid}`, b)).status === 400);
-const mv = await api('POST', `/api/meetings/${closed.mid}`, { project: 'parlay-engine', title: 'Pump order' });
-check('move + rename: record, previous, folder renamed', mv.status === 200 && mv.j.record.project === 'parlay-engine' && mv.j.record.title === 'Pump order' && /parlay-engine\/\d{4}-\d{2}-\d{2}-pump-order$/.test(mv.j.record.paths.folder) && mv.j.previous.project === 'unfiled' && existsSync(mv.j.record.paths.folder) && !existsSync(closed.paths.folder), JSON.stringify(mv.j));
-check('project filter', (await api('GET', '/api/meetings?project=parlay-engine')).j.meetings.length === 1 && (await api('GET', '/api/meetings?project=nope')).j.meetings.length === 0);
+const mv = await api('POST', `/api/meetings/${closed.mid}`, { project: 'quartz-engine', title: 'Pump order' });
+check('move + rename: record, previous, folder renamed', mv.status === 200 && mv.j.record.project === 'quartz-engine' && mv.j.record.title === 'Pump order' && /quartz-engine\/\d{4}-\d{2}-\d{2}-pump-order$/.test(mv.j.record.paths.folder) && mv.j.previous.project === 'unfiled' && existsSync(mv.j.record.paths.folder) && !existsSync(closed.paths.folder), JSON.stringify(mv.j));
+check('project filter', (await api('GET', '/api/meetings?project=quartz-engine')).j.meetings.length === 1 && (await api('GET', '/api/meetings?project=nope')).j.meetings.length === 0);
 const undo = await api('POST', `/api/meetings/${closed.mid}`, mv.j.previous);
 check('undo with the previous values', undo.j.record.project === 'unfiled' && undo.j.record.title === mv.j.previous.title);
 

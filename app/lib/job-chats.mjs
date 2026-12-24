@@ -88,7 +88,7 @@ export async function catchUpJobChats(chat, { stateDir, accounts, perJob = 5, ma
 		const dir = path.join(stateDir, name, 'runs');
 		let files = []; try { files = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort().slice(-perJob); } catch { continue; }
 		for (const f of files) {
-			let r; try { r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
+			let r; try { r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); } catch { continue; } // state-ok: run records, read only
 			if (!(r.ok || r.guarded) || r.skipped || !r.session_id || !r.account || !((r.start || 0) * 1000 > now - maxAgeMs)) continue; // a claude run that went ok, or any guarded one (build-job records the account)
 			for (const session of new Set([r.extract?.session, r.session_id].filter(Boolean))) try { if (await markJobChat(chat, accounts, { session, account: r.account, cwd: r.cwd, job: name, at: Math.round(r.start * 1000), ok: Boolean(r.ok), guarded: Boolean(r.guarded) }, find ? { find } : {})) n++; } catch {} // the same checks as the route: no transcript or a used chat is skipped
 		}

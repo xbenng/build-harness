@@ -374,7 +374,7 @@ export class Memory {
 	}
 	async purge() {
 		if (!this.trash || Date.now() - this.purged < 3600_000) return; this.purged = Date.now();
-		try { for (const id of await fs.readdir(this.trash)) { if (!/^[a-z0-9]+-[0-9a-f]{6}$/.test(id)) continue; let m; try { m = JSON.parse(await fs.readFile(path.join(this.trash, id, 'meta.json'), 'utf8')); } catch { continue; } if (Date.now() - (m.at || 0) > this.trashDays * 86400_000) await fs.rm(path.join(this.trash, id), { recursive: true, force: true }); } } catch {}
+		try { for (const id of await fs.readdir(this.trash)) { if (!/^[a-z0-9]+-[0-9a-f]{6}$/.test(id)) continue; let m; try { m = JSON.parse(await fs.readFile(path.join(this.trash, id, 'meta.json'), 'utf8')); } catch { continue; } if (Date.now() - (m.at || 0) > this.trashDays * 86400_000) await fs.rm(path.join(this.trash, id), { recursive: true, force: true }); } } catch {} // state-ok: trash entries, read only
 	}
 
 	// POST /api/memory/delete {account, folder, file}: to the trash, with its index lines, for undo
@@ -395,7 +395,7 @@ export class Memory {
 	undo(b) {
 		return this.serial(async () => {
 			const id = String(b.id || ''); if (!/^[a-z0-9]+-[0-9a-f]{6}$/.test(id) || !this.trash) throw bad('bad undo id');
-			const d = path.join(this.trash, id); let m; try { m = JSON.parse(await fs.readFile(path.join(d, 'meta.json'), 'utf8')); } catch { throw new MemError(410, 'Nothing to undo (already restored or expired).'); }
+			const d = path.join(this.trash, id); let m; try { m = JSON.parse(await fs.readFile(path.join(d, 'meta.json'), 'utf8')); } catch { throw new MemError(410, 'Nothing to undo (already restored or expired).'); } // state-ok: a trash entry, read only; a bad one is an error
 			const a = this.acct(m.account); await this.mustWrite(a); const dir = this.memDir(a, m.folder);
 			if (m.kind === 'note') {
 				if (!validNote(m.file)) throw bad('bad note name');

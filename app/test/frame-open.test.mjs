@@ -31,7 +31,13 @@ test("the Desktop frame's pop-out opens as build's page, with its name and size"
 });
 
 test("a terminal link opens (the app hands an outside address from build's page to the browser)", () => {
-	assert.deepEqual(send({ t: 'frame-open', url: 'https://example.com/x', name: '_blank', features: 'noopener' }), [{ url: 'https://example.com/x', name: '_blank', features: 'noopener' }]);
+	assert.deepEqual(send({ t: 'frame-open', url: 'https://example.com/x', name: '_blank', features: 'noopener' }), [{ url: 'https://example.com/x', name: '_blank', features: '' }]);
+});
+
+test('noopener and noreferrer are dropped (WebKit gives a noopener window no source frame, which the Mac app refuses), other features kept', () => {
+	assert.equal(send({ t: 'frame-open', url: 'https://example.com/', features: 'noopener,noreferrer' })[0].features, '');
+	assert.equal(send({ t: 'frame-open', url: '/#/s/x', features: 'popup=yes, NoOpener ,width=800' })[0].features, 'popup=yes,width=800');
+	assert.equal(send({ t: 'frame-open', url: '/desktop/?pop=1', features: 'popup=yes,width=1280,height=846' })[0].features, 'popup=yes,width=1280,height=846');
 });
 
 test('refused: another origin (the sandboxed preview is "null"), a window that is not a frame here, this page itself', () => {
