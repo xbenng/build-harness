@@ -219,7 +219,8 @@ export async function expireRamForms(mgr, now = Date.now()) {
 	}
 }
 // the open forms of a chat, newest first (cancel_secret with no form id takes the first)
-export function openSecretIds(mgr, id) { return Object.entries(mgr.secretsOf(id)).filter(([, f]) => f?.state === 'open').sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).map(([k]) => k); }
+// newest first; two forms posted in the same millisecond keep posting order reversed (entries are in posting order; the sort is stable)
+export function openSecretIds(mgr, id) { return Object.entries(mgr.secretsOf(id)).reverse().filter(([, f]) => f?.state === 'open').sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).map(([k]) => k); }
 // a file some chat saved through a secret form (the hook keeps Read off it); judged on the real path
 // The list is kept apart from each chat's forms (store `secretFiles`), so it outlives forms trimmed from meta and deleted chats.
 export function secretFileSet(mgr) {
