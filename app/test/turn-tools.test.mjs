@@ -15,6 +15,11 @@ test('pull request URLs, checks and what counts as a change', () => {
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'success' }, { status: 'in_progress' }]), 'running');
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'failure' }, { status: 'in_progress' }]), 'failing');
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }]), 'passing');
+	// a rebase starts a second set and GitHub cancels the first: only each check's newest run counts
+	const dup = (id, name, conclusion, status = 'completed') => ({ id, name, status, conclusion });
+	assert.equal(checksOf([dup(1, 'unit', 'cancelled'), dup(2, 'unit', 'success'), dup(3, 'docker', 'cancelled'), dup(4, 'docker', null, 'in_progress')]), 'running');
+	assert.equal(checksOf([dup(1, 'unit', 'cancelled'), dup(2, 'unit', 'success')]), 'passing');
+	assert.equal(checksOf([dup(2, 'unit', 'success'), dup(5, 'unit', 'cancelled')]), 'failing', 'the newest run cancelled is still a failure');
 	assert.equal(changeOf({ state: 'open', checks: 'running' }, { state: 'merged', checks: 'running' }), 'was merged');
 	assert.equal(changeOf({ state: 'open', checks: 'running' }, { state: 'open', checks: 'failing' }), 'has failing checks');
 	assert.equal(changeOf({ state: 'open', checks: null }, { state: 'open', checks: 'passing' }), null, 'checks appearing already green is not news');
@@ -28,7 +33,9 @@ test('watch_pr: the first read sets the chip; later changes push and tell the ch
 		views: new Map(), view: async (id) => ({ id }), pingFeed: () => {},
 		notifyNow: async (sid, o) => { pushes.push(o.title); return { sent: 1 }; },
 		noteFollow: async (v, items, { text }) => { notes.push(text); },
+		message: async (v, o) => { msgs.push(o); }, // an idle chat: a turn of its own
 	};
+	const msgs = [];
 	let pr = { title: 'Remote machines', state: 'open', draft: false, merged_at: null, head: { sha: 'abc' } }, runs = [{ status: 'in_progress' }], etag = 0;
 	const fetch = async (url, { headers }) => {
 		seen.push([url.replace('https://api.github.com', ''), headers['if-none-match'] || '']);
@@ -43,8 +50,11 @@ test('watch_pr: the first read sets the chip; later changes push and tell the ch
 		await w.poll('c1');
 		assert.ok(seen.slice(-2).every(([, inm]) => inm), 'nothing changed: asked with the ETags it had');
 		runs = [{ status: 'completed', conclusion: 'failure' }]; await w.poll('c1');
-		assert.deepEqual(pushes, ['PR #1 has failing checks']); assert.match(notes[0], /acme\/build-harness#1 \("Remote machines"\) has failing checks: https:\/\/github\.com\/acme\/build-harness\/pull\/1/);
+		assert.deepEqual(pushes, ['PR #1 has failing checks']); assert.deepEqual(notes, [], 'an idle chat is not left to the next message');
+		assert.deepEqual([msgs[0].when, msgs[0].system, msgs[0].src], ['after', true, 'follow']); assert.match(msgs[0].text, /acme\/build-harness#1 \("Remote machines"\) has failing checks: https:\/\/github\.com\/acme\/build-harness\/pull\/1/);
+		chat.view = async (id) => ({ id, live: { working: true } }); // mid-turn: into that turn instead
 		pr = { ...pr, state: 'closed', merged_at: '2026-12-19T12:00:00Z' }; await w.poll('c1');
+		assert.equal(msgs.length, 1); assert.match(notes[0], /was merged/);
 		assert.equal(pushes[1], 'PR #1 was merged'); assert.equal(sessions.c1.pr.state, 'merged');
 		assert.deepEqual(w.watching(), [], 'merged: no longer polled');
 		assert.match(await w.unwatch('c1'), /Stopped/); assert.equal(sessions.c1.pr, null);
