@@ -27,7 +27,7 @@ Write-Host "Node: $Node ($(& $Node --version))"
 $Prefix = Join-Path $env:LOCALAPPDATA 'build-agent'
 $App = Join-Path $Prefix 'app'
 New-Item -ItemType Directory -Force -Path $App | Out-Null
-foreach ($d in 'agent', 'app', 'runner') {
+foreach ($d in 'agent', 'app', 'runner', 'tools') {
 	$dest = Join-Path $App $d
 	if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
 	Copy-Item -Recurse (Join-Path $Here $d) $dest

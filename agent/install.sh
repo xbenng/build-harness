@@ -59,7 +59,7 @@ echo "Node: $NODE ($("$NODE" --version))"
 # the agent's files, replaced as a whole (its state is elsewhere: ~/.config/build-agent or ~/Library/Application Support/build-agent)
 mkdir -p "$PREFIX/app"
 # (run from the install itself, they are in place already)
-[[ $HERE == "$(cd "$PREFIX/app" && pwd)" ]] || for d in agent app runner; do rm -rf "$PREFIX/app/$d"; cp -R "$HERE/$d" "$PREFIX/app/$d"; done
+[[ $HERE == "$(cd "$PREFIX/app" && pwd)" ]] || for d in agent app runner tools; do rm -rf "$PREFIX/app/$d"; cp -R "$HERE/$d" "$PREFIX/app/$d"; done
 mkdir -p "$BIN_DIR"
 cat > "$BIN_DIR/build-agent" <<EOF
 #!/bin/sh
