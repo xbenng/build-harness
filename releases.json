@@ -1,9 +1,45 @@
 {
   "channels": {
-    "edge": "2026.12.24-5",
+    "edge": "2026.12.24-6",
     "stable": "2026.12.17-1"
   },
   "releases": [
+    {
+      "version": "2026.12.24-6",
+      "date": "2026-12-24",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-6",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:6a60fc7f14bb8075eb2dd0f4086fd23adc9e2d8dd6c3e1a948bf8c2827f981da",
+          "sizeBytes": 4045270062
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-6",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:59f087502da2b3b4dcbb43c8b2c2c6721fe7a78d014a2f12bc867438f0a25421",
+          "sizeBytes": 2682171910
+        }
+      },
+      "changes": [
+        "README: reviewer fixes (Docker install claims: share links, sandboxed login, permission default; remote machines)",
+        "README: rewrite for what build does today and its design philosophy (root and public)"
+      ]
+    },
     {
       "version": "2026.12.24-5",
       "date": "2026-12-24",

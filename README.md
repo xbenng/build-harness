@@ -1,24 +1,69 @@
 # build
 
-A phone-first web app for using [Claude Code](https://claude.com/claude-code) away from a terminal. Each chat is a real
-Claude Code session driven through the Claude Agent SDK, so your login, `CLAUDE.md`, memory, skills and hooks all apply,
-and `claude --resume <id>` opens any chat in a terminal.
+**Claude Code from your phone.** build is a self-hosted web app for running Claude Code when you are away from a
+terminal. Each chat is a real Claude Code session driven through the Claude Agent SDK. In [host mode](#two-modes) it uses
+your own login, `CLAUDE.md`, memory, skills and hooks, and `claude --resume <id>` opens any chat in a terminal. The default
+sandboxed mode keeps its own inside the container (chat history can be shared).
 
-- Streaming replies with thinking summaries and collapsible tool steps; questions as tappable cards; plan approval
-- Images, PDFs and any file as attachments; send now or queue for after the current turn; rewind and fork
-- A task board: type or say a quick thought, and it starts a chat in the right project
-- Hands-free voice mode with local speech recognition and speech synthesis (no cloud needed)
-- A read-only file viewer, an in-browser terminal (tmux), share links, usage limits, model and effort pickers
-- Web Push, an optional passkey (Face ID) lock, and "Add to Home Screen" on iOS
+It began as a friendlier replacement for SSH and tmux on an iPhone, and grew into a place to start, watch and steer
+many agents at once: from a phone, a desktop browser, or by voice.
 
 Originally written by Sean Kulinski for his own server; adapted and packaged by Ben Ng.
 
 ## ⚠️ Read first
 
 **build is a remote shell.** Anyone who can open its page can make Claude run commands as the user build runs as, and
-chats run with permission prompts skipped. There is **no danger list** in this release: nothing stops a destructive
-command except Claude's own judgement. Never expose port 3009; keep it on localhost. Phones use a separate login-only port with
+by default chats run with permission prompts skipped (you can choose a stricter mode). There is **no danger list** in
+this release: in the default mode build intercepts no destructive command. Never expose port 3009; keep it on localhost. Phones use a separate login-only port with
 pairing, on your LAN, your tailnet, or (the one internet path) a Cloudflare Tunnel behind an Access login: [SECURITY.md](SECURITY.md).
+
+## What it does
+
+**Chat with real Claude Code**
+- Replies stream in with thinking summaries; tool steps fold into one line you can open
+- Claude's questions arrive as tappable cards that do not block the chat; plans and approvals are cards too
+- Attach any file; send now or queue for after the current turn; rewind, fork, or open a side chat
+- Pick the model and effort per chat, set where it auto-compacts, search across chats, meetings and files
+
+**Run many at once**
+- **Quick thought:** type or say one line and a chat starts in the right project; a task board tracks each one
+- Chats can message, follow and start other chats, and a concierge chat can steer them for you
+- Chats on your other computers (Linux, Mac, Windows) in the same list, end-to-end encrypted through a relay you host
+- Scheduled jobs, and "wake me when" hooks so a waiting chat ends its turn instead of looping
+- Sidebar with pins, your own sections and unread marks; notifications when a chat needs you or fails
+
+**See what Claude made, without a laptop**
+- A file viewer for code, Markdown (editable), PDF, HTML, CSV, pictures, audio, video and 3D models
+- An in-browser terminal (tmux), virtual desktops you can watch and take over, and RDP/VNC to other computers
+
+**Talk to it**
+- Hands-free conversation mode in any chat, and read aloud, with speech recognition and synthesis running locally
+- Meeting mode: a live transcript with speakers told apart by voice, running minutes, and questions while you talk
+
+**Fits your setup**
+- Phone first, with a sidebar layout and full keyboard control on a desktop; dark and light themes
+- Several Claude logins in one list, spare logins for when a usage limit is hit, and usage meters
+- Your MCP servers, plugins and connectors (switch them per profile), and a browser for each project's memory
+
+## Design philosophy
+
+- **It is Claude Code, not a copy of it.** Chats are ordinary Claude Code sessions on your machine. build adds a
+  way to reach them and never becomes the only place your conversations live.
+- **Phone first, desktop dense.** Every control works with a thumb. A wide screen gets the same parts, tighter, and
+  every gesture also works by mouse, trackpad and keyboard.
+- **Never make you wait.** A question waits on its card while other work goes on, messages queue, long work runs in
+  the background, and you can leave and come back.
+- **Fewest steps.** The common action is one tap or one key away, and labels name the real thing. A thought should
+  become running work, not a form.
+- **Quiet by default, loud on purpose.** Colour, motion and notifications are saved for what changed: working, unread,
+  needs you, failed.
+- **Never move things under you.** Scroll place, focus and the row you were looking at stay where they were.
+- **Speed is a feature.** One process serves every chat, so the request path never blocks and performance budgets
+  are checked before a change lands.
+- **Plain code.** Plain Node and plain browser modules: no framework, no database, no build step for the page. Much
+  of it was built from inside build itself.
+- **Honest about safety.** It is a remote shell and says so. Access is narrow by default, and a container limits
+  which folders chats see, not what they may do in them.
 
 ## Install
 
@@ -231,7 +276,8 @@ Locked out by the passkey lock: delete `auth.json` in the data folder and restar
 
 ## Develop
 
-The app is plain Node (no framework, no build step): `app/server.mjs`, `app/lib/`, and a static page in `app/public/`.
+The server is `app/server.mjs`, `app/lib/` and `app/routes/`; the page is `app/public/`. Native Mac and Windows shells
+are in `apps/`, the speech service in `voice-svc/`.
 
 ```bash
 cd app && npm ci && cd ..
@@ -245,8 +291,8 @@ Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) for how a cha
 
 ## Not included
 
-- The meeting transcription service (speaker-labelled live transcripts) the meeting panel can use.
 - A danger list (see above).
+- The secrets vault daemon that build can use for passwords and keys. Secret forms that save to a file work without it.
 
 ## Licence
 
