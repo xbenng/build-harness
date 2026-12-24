@@ -15,6 +15,11 @@ test('pull request URLs, checks and what counts as a change', () => {
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'success' }, { status: 'in_progress' }]), 'running');
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'failure' }, { status: 'in_progress' }]), 'failing');
 	assert.equal(checksOf([{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'skipped' }]), 'passing');
+	// a rebase starts a second set and GitHub cancels the first: only each check's newest run counts
+	const dup = (id, name, conclusion, status = 'completed') => ({ id, name, status, conclusion });
+	assert.equal(checksOf([dup(1, 'unit', 'cancelled'), dup(2, 'unit', 'success'), dup(3, 'docker', 'cancelled'), dup(4, 'docker', null, 'in_progress')]), 'running');
+	assert.equal(checksOf([dup(1, 'unit', 'cancelled'), dup(2, 'unit', 'success')]), 'passing');
+	assert.equal(checksOf([dup(2, 'unit', 'success'), dup(5, 'unit', 'cancelled')]), 'failing', 'the newest run cancelled is still a failure');
 	assert.equal(changeOf({ state: 'open', checks: 'running' }, { state: 'merged', checks: 'running' }), 'was merged');
 	assert.equal(changeOf({ state: 'open', checks: 'running' }, { state: 'open', checks: 'failing' }), 'has failing checks');
 	assert.equal(changeOf({ state: 'open', checks: null }, { state: 'open', checks: 'passing' }), null, 'checks appearing already green is not news');

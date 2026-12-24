@@ -12,8 +12,12 @@ const FINAL = new Set(['merged', 'closed']);
 
 export const parsePrUrl = (url) => { const m = URL_RE.exec(String(url || '').trim()); return m ? { owner: m[1], repo: m[2], number: Number(m[3]), url: `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}` } : null; };
 // check runs → 'failing' | 'running' | 'passing' | null (none)
-export function checksOf(runs) {
-	if (!runs?.length) return null;
+// Only the newest run of each check counts: when GitHub rebases a stack it starts a second set and cancels the first, and those
+// cancelled duplicates (same name, same commit) are not a failure (2026-12-23, a false "failing checks" on #130).
+export function checksOf(all) {
+	if (!all?.length) return null;
+	const last = new Map(); all.forEach((r, i) => { const k = r.name ?? `#${i}`, o = last.get(k); if (!o || (r.id ?? 0) > (o.id ?? 0)) last.set(k, r); });
+	const runs = [...last.values()];
 	if (runs.some((r) => ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(r.conclusion))) return 'failing';
 	if (runs.some((r) => r.status !== 'completed')) return 'running';
 	return 'passing';
