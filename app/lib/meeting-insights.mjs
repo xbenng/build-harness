@@ -135,7 +135,7 @@ export class Brief {
 		if (!files?.length) return '';
 		const sig = createHash('sha1').update(files.map((f) => `${f.file}:${f.mtimeMs}:${f.size}`).join('|')).digest('hex');
 		const cache = project ? path.join(this.records.dir, project, '.brief.json') : null;
-		let c = null; if (cache) try { c = JSON.parse(await within(fs.readFile(cache, 'utf8'), IT.FS_MS) || 'null'); } catch {}
+		let c = null; if (cache) try { c = JSON.parse(await within(fs.readFile(cache, 'utf8'), IT.FS_MS) || 'null'); } catch {} // state-ok: a cache
 		if (c?.sig === sig && typeof c.digest === 'string') return c.digest;
 		let text = '', left = IT.NOTES_CAP;
 		for (const f of files) {
@@ -195,7 +195,7 @@ const fold = (t) => [...String(t ?? '').normalize('NFKD').replace(/[\p{M}​-‏
 const wordsOf = (t) => fold(t).replace(/(?<![\p{L}\p{N}])\p{L}(?:[^\p{L}\p{N}]{1,2}\p{L}(?![\p{L}\p{N}]))+/gu, (m) => m.replace(/[^\p{L}\p{N}]/gu, '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const lettersOf = (t) => fold(t).replace(/[^\p{L}\p{N}]/gu, '');
 const prefixN = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; };
-// -> {test(text)}: a term matches as a whole word (3-4 letters), as a substring of the letters-only text (5+ letters), or by a shared prefix of 4+ letters with a name word (Jeff / Jeffrey)
+// -> {test(text)}: a term matches as a whole word (3-4 letters), as a substring of the letters-only text (5+ letters), or by a shared prefix of 4+ letters with a name word (Alex / Alexander)
 function termsRe(terms) {
 	const ts = [...new Set((terms || []).map((x) => lettersOf(x)).filter((x) => x.length >= 3))];
 	const parts = [...new Set((terms || []).flatMap((x) => wordsOf(x)).filter((w) => w.length >= 4))];
@@ -514,7 +514,7 @@ export class Insights {
 	}
 	// for GET /api/meetings/:mid: the saved insights (newest first), [] when none
 	async forMeeting(mid) {
-		try { return await this.records.withDir(mid, async (dir) => { const j = JSON.parse(await fs.readFile(path.join(dir, '.insights.json'), 'utf8')); return Array.isArray(j) ? j : []; }); } catch { return []; }
+		try { return await this.records.withDir(mid, async (dir) => { const j = JSON.parse(await fs.readFile(path.join(dir, '.insights.json'), 'utf8')); return Array.isArray(j) ? j : []; }); } catch { return []; } // state-ok: read only here
 	}
 }
 

@@ -7,6 +7,7 @@
 //   node scripts/release-keys.mjs retire ID --not-after YYYY-MM-DD            the key's last day (keys.json only: installers carry no dates)
 //   node scripts/release-keys.mjs drop ID                                     remove the key everywhere and list its id in keys.json "revoked"
 //   node scripts/release-keys.mjs list                                        id, roles, notAfter, file
+//   node scripts/release-keys.mjs revoke-check ID...                          would installs honour a revoked.json naming these ids?
 //   --root DIR   the tree to change (default: this repository)
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { createPublicKey, createHash } from 'node:crypto';
@@ -36,6 +37,10 @@ const manifestText = (m) => {
 	return `{\n  "about": ${JSON.stringify(m.about || '')},\n  "keys": [\n${keys}\n  ],\n  "revoked": ${JSON.stringify(m.revoked || []).replace(/,/g, ', ')}${extra}\n}\n`;
 };
 // every file's new text is worked out first (any refusal dies before this); then all are written, so a refusal never leaves half a change
+// the refusal's tail when the key is the last one of its role: the fix is a second key, never a forced drop
+const STANDBY = 'the key rotation runbook';
+const lastOf = (m, id, role) => !m.keys.some((x) => x.id !== id && x.roles.includes(role) && !(m.revoked || []).includes(x.id))
+	? `; it is the only ${role} key, so a second key made off this machine has to be added first (${STANDBY})` : '';
 const writeAll = (files) => { for (const [f, text] of files) if (text === null) unlinkSync(f); else writeFileSync(f, text); };
 
 // install.sh: one heredoc per key, cat >"$t/key-N.<roles>.pem" <<'PEM' ... PEM, inside the else branch of the trust setup
@@ -88,14 +93,14 @@ if (cmd === 'add') {
 	if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) die('usage: retire ID --not-after YYYY-MM-DD');
 	const m = readManifest(), e = m.keys.find((x) => x.id === id); if (!e) die(`no key ${id}`);
 	const rest = m.keys.filter((x) => x !== e && x.notAfter == null && !(m.revoked || []).includes(x.id));
-	for (const r of e.roles) if (!rest.some((x) => x.roles.includes(r))) die(`retiring ${id} would leave no ${r} key without an end date: add its successor first`);
+	for (const r of e.roles) if (!rest.some((x) => x.roles.includes(r))) die(`retiring ${id} would leave no ${r} key without an end date: add its successor first${lastOf(m, id, r)}`);
 	e.notAfter = day; writeAll([[MANIFEST, manifestText(m)]]); console.log(`${id} signs nothing after ${day} (UTC)`);
 } else if (cmd === 'drop') {
 	const id = args.shift(); if (!id) die('usage: drop ID');
 	const m = readManifest(), e = m.keys.find((x) => x.id === id); if (!e) die(`no key ${id}`);
 	const rest = m.keys.filter((x) => x !== e);
 	// what remains must still sign each role for good: a key with no end date, not revoked
-	for (const r of ['edge', 'stable']) if (!rest.some((x) => x.roles.includes(r) && x.notAfter == null && !(m.revoked || []).includes(x.id))) die(`dropping ${id} would leave no ${r} key without an end date`);
+	for (const r of ['edge', 'stable']) if (!rest.some((x) => x.roles.includes(r) && x.notAfter == null && !(m.revoked || []).includes(x.id))) die(`dropping ${id} would leave no ${r} key without an end date${lastOf(m, id, r)}`);
 	const b64 = p256(readFileSync(path.join(KEYS, e.file), 'utf8')).b64;
 	const sh = shDrop(readFileSync(INSTALL_SH, 'utf8'), id);
 	const ps = ps1Next((l) => { const out = l.filter((x) => !x.includes(`"${b64}"`)); if (out.length !== l.length - 1) die(`install.ps1: key ${id} not found once`); return out; });
@@ -106,4 +111,14 @@ if (cmd === 'add') {
 	const m = readManifest();
 	for (const e of m.keys) console.log(`${e.id}  ${e.roles.join(',').padEnd(12)} ${String(e.notAfter ?? '-').padEnd(10)}  ${e.file}`);
 	if ((m.revoked || []).length) console.log(`revoked: ${m.revoked.join(', ')}`);
-} else die('usage: release-keys.mjs add PEM --name NAME --roles R | retire ID --not-after DAY | drop ID | list   [--root DIR]');
+} else if (cmd === 'revoke-check') {
+	// the rule clients apply to revoked.json (lib/release-sign.mjs revokedFrom): it must be signed by a stable key with no end date, and leave
+	// at least one such key out of the list; a list that names them all is ignored by every install, so say so before anyone signs one
+	const ids = args.filter((a) => !a.startsWith('--')); if (!ids.length) die('usage: revoke-check ID...');
+	const m = readManifest(), live = (x) => !(m.revoked || []).includes(x.id);
+	for (const id of ids) if (!m.keys.some((x) => x.id === id) && !(m.revoked || []).includes(id)) die(`no key ${id} in keys.json`);
+	const signers = m.keys.filter((x) => x.roles.includes('stable') && x.notAfter == null && live(x)), left = signers.filter((x) => !ids.includes(x.id));
+	if (!signers.length) die(`no stable key without an end date is listed, so no revoked.json can be honoured (${STANDBY})`);
+	if (!left.length) die(`a revoked.json naming ${ids.join(', ')} would be IGNORED by every install: it names every stable key without an end date (${signers.map((x) => x.id).join(', ')}), and one has to be left to vouch for the list. Add a second stable key made off this machine and ship it in a release first (${STANDBY}).`);
+	console.log(`installs would honour a revoked.json naming ${ids.join(', ')}, signed by ${signers.map((x) => x.id).join(' or ')}; ${left.map((x) => x.id).join(', ')} stays trusted for stable`);
+} else die('usage: release-keys.mjs add PEM --name NAME --roles R | retire ID --not-after DAY | drop ID | list | revoke-check ID...   [--root DIR]');

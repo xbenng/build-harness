@@ -105,16 +105,27 @@ export function entryNotes(entry, gen = () => null) {
 // commits that still need a generated line
 export const pendingShas = (entry, gen = () => null) => (entry?.commits || []).filter((c) => !hasNote(c) && !gen(c.sha)).map((c) => c.sha);
 
-// release notes for a public release: the written notes of the range, private words dropped (never rewritten), "Area: text" strings
-export function releaseLines(commits, guard, extra, { max = 30 } = {}) {
-	const out = [], seen = new Set();
+// release notes for a public release: the written notes of the range, private words dropped (never rewritten), "Area: text" strings.
+// Order (audit 2026-12-23 DEXP-1: a 30-line cap, newest first, once let 29 imported pull-request titles push every "Fixed:" line out):
+// "Fixed:" lines, then the other written notes, then contributors' pull-request titles (scripts/pr-import.sh writes them as
+// "<title> (by <author>)"), each group newest first. RELEASE_MAX matches what installs show (lib/updates-core.mjs keeps 60); a longer list
+// ends with "And N more changes." so nothing is cut without saying so. The `extra` words (owner's first name, host names) are checked
+// against the note without its "(by <author>)" credit: that is the public author's name, so the owner's own pull requests are kept.
+export const RELEASE_MAX = 60;
+export const CREDIT = /\s\(by [^()]{1,80}\)$/;
+export function releaseLines(commits, guard, extra, { max = RELEASE_MAX } = {}) {
+	const fixed = [], written = [], credited = [], seen = new Set();
 	for (const c of commits || []) for (const n of c.notes || []) {
 		const line = `${n.fixed ? 'Fixed: ' : ''}${n.area ? `${n.area}: ` : ''}${n.text}`;
-		if ((guard && guard.test(line)) || (extra && extra.test(line))) continue;
+		const byLine = !n.fixed && !n.area && CREDIT.test(n.text); // pr-import.sh's shape only: a "Fixed: ... (by design)" note stays a fix
+		if ((guard && guard.test(line)) || (extra && extra.test(byLine ? line.replace(CREDIT, '') : line))) continue;
 		const k = line.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
-		out.push(line); if (out.length >= max) return out;
+		(byLine ? credited : n.fixed ? fixed : written).push(line);
 	}
-	return out;
+	const all = [...fixed, ...written, ...credited];
+	if (all.length <= max) return all;
+	const keep = all.slice(0, Math.max(0, max - 1));
+	return [...keep, `And ${all.length - keep.length} more changes.`];
 }
 // "Area: text" strings (a release index's changes) -> notes
 export const fromLines = (lines) => notesOf(lines).notes;

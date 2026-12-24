@@ -23,7 +23,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { readJson, writeJsonAtomic } from './store.mjs';
+import { loadStateSync, writeJsonAtomic } from './store.mjs';
 import { nasStat } from './nas.mjs';
 
 export const MAX_DAYS_S = 7 * 86400;
@@ -86,12 +86,11 @@ export class Wakes {
 		this.boot = randomBytes(4).toString('hex'); // this process: an after-restart hook made in it waits for the NEXT start
 		this.delivering = new Map(); // hook id -> chat id, claimed but not yet handed to the chat
 		this.started = false; this.timer = null; this.poller = null; this.pollRound = null;
-		this.data = readJson(this.file, { wakes: [] });
-		if (!this.data || !Array.isArray(this.data.wakes)) this.data = { wakes: [] };
+		const r = loadStateSync(this.file, () => ({ wakes: [] }), { isOk: (v) => Boolean(v) && Array.isArray(v.wakes) }); this.data = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		this.dropInvalid();
 		this.prune();
 	}
-	save() { try { writeJsonAtomic(this.file, this.data); return true; } catch (e) { console.error('[wakes] cannot save:', e.message); return false; } }
+	save() { if (this.readOnly) return false; try { writeJsonAtomic(this.file, this.data); return true; } catch (e) { console.error('[wakes] cannot save:', e.message); return false; } }
 	// a hand-edited or damaged wakes.json: entries that could not be scheduled or described are dropped with a log line
 	invalid(w) {
 		const num = (x) => typeof x === 'number' && Number.isFinite(x);

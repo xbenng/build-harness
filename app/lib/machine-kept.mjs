@@ -10,7 +10,9 @@ export class Kept {
 		try { const text = await fsp.readFile(this.file, 'utf8'); this.last = text; return JSON.parse(text); } catch { return null; }
 	}
 	// written one after another, each through a temporary file (a crash leaves the old one whole); unchanged = not written
+	stop() { this.off = true; return this.writing; } // the machine was removed: nothing more is written (its folder is being deleted)
 	save(value) {
+		if (this.off) return this.writing;
 		const text = JSON.stringify(value);
 		if (text === this.last) return this.writing;
 		this.last = text;

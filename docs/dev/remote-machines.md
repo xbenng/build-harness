@@ -135,6 +135,9 @@ In order of what a usable remote chat needs:
    semantic index. Word and meaning search read a full copy of each listed transcript, kept in the machine's cache
    (`lib/remote-search.mjs`): fetched in the background, newest first, one at a time, only what changed; up to `MACHINE_SEARCH_MB`
    per machine (default 1024; 0 = title only), skipping transcripts over 64 MB. The copies stay while the machine is offline.
+   On disk the copies are trimmed to `MACHINE_CACHE_MB` + `MACHINE_SEARCH_MB`, least recently opened first; removing a machine
+   deletes its folder (`<MESH_DIR>/cache/<id>`); and `<MESH_DIR>/cache` carries a `CACHEDIR.TAG`, so backups that honour it
+   (borg `--exclude-caches`) leave it out: everything there is fetched again.
 4. **Tools that act on the server's disk are off for remote chats**: the vault tools (`vault_file`, `vault_run` …). Claude's own tools already act on the remote machine, so nothing is lost but the extras.
    (Silently acting on the server's disk is the failure to prevent.) **`run_script` works there** (issue #40): the script runs in
    the server's sandbox and each call is checked and carded here as for a local chat, while what the call is (its paths, against

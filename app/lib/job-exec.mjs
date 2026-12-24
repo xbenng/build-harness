@@ -14,7 +14,7 @@ import { parseAccounts } from './config.mjs';
    (server.mjs). [{ name, dir|null }]. */
 export async function accountList(dataDir, { spec, home = os.homedir() } = {}) {
 	const list = parseAccounts(spec, home);
-	let added = []; try { added = JSON.parse(await fs.readFile(path.join(dataDir, 'accounts.json'), 'utf8')); } catch {}
+	let added = []; try { added = JSON.parse(await fs.readFile(path.join(dataDir, 'accounts.json'), 'utf8')); } catch {} // state-ok: accounts.json read only; the server owns it
 	for (const a of Array.isArray(added) ? added : []) if (a?.name && a?.dir && !list.some((x) => x.name === a.name)) list.push({ name: a.name, dir: a.dir });
 	return list;
 }
@@ -389,7 +389,7 @@ export async function pruneRuns(dir) {
 export async function lastOk(dir) {
 	try {
 		const js = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
-		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return Boolean(r.ok); } catch {} }
+		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return Boolean(r.ok); } catch {} } // state-ok: run records, read only
 	} catch {}
 	return null;
 }
@@ -398,7 +398,7 @@ export async function lastOk(dir) {
 export async function lastRun(dir) {
 	try {
 		const js = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
-		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return { ok: Boolean(r.ok), owed: !r.ok && r.pushed === false, id: f.slice(0, -5), rec: r }; } catch {} }
+		for (const f of js.reverse().slice(0, 30)) { try { const r = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); if (!r.skipped) return { ok: Boolean(r.ok), owed: !r.ok && r.pushed === false, id: f.slice(0, -5), rec: r }; } catch {} } // state-ok: run records, read only
 	} catch {}
 	return { ok: null, owed: false };
 }
@@ -406,7 +406,7 @@ export async function lastRun(dir) {
 // server's start (catchUpPushes) can send it. Best effort: a record that cannot be rewritten only loses that second chance.
 export async function markPushed(dir, id, sent, args) {
 	const f = path.join(dir, `${id}.json`);
-	try { const r = JSON.parse(await fs.readFile(f, 'utf8')); r.pushed = Boolean(sent); if (sent) delete r.push_args; else r.push_args = args; await fs.writeFile(f + '.tmp', JSON.stringify(r, null, 1)); await fs.rename(f + '.tmp', f); } catch {}
+	try { const r = JSON.parse(await fs.readFile(f, 'utf8')); r.pushed = Boolean(sent); if (sent) delete r.push_args; else r.push_args = args; await fs.writeFile(f + '.tmp', JSON.stringify(r, null, 1)); await fs.rename(f + '.tmp', f); } catch {} // state-ok: one run record updated in place; a bad one throws before anything is written
 }
 // at the server's start: each job whose newest run failed in the last maxAgeMs with a failure push that never arrived (build was down
 // or restarting) gets it now, marked as late. push(args) -> what the router reached (0 = nothing: it stays owed for the next run).

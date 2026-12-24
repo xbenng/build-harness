@@ -13,7 +13,7 @@ let sdkP = null;
 export function sdkClaudeVersion() {
 	sdkP ||= (async () => {
 		const main = createRequire(import.meta.url).resolve('@anthropic-ai/claude-agent-sdk'); // its package.json is not exported: read it beside the entry
-		const j = JSON.parse(await fs.readFile(path.join(path.dirname(main), 'package.json'), 'utf8'));
+		const j = JSON.parse(await fs.readFile(path.join(path.dirname(main), 'package.json'), 'utf8')); // state-ok: a package's package.json, read only
 		return { sdk: j.version || null, claude: typeof j.claudeCodeVersion === 'string' ? j.claudeCodeVersion : null };
 	})().catch(() => ({ sdk: null, claude: null }));
 	return sdkP;

@@ -55,9 +55,9 @@ try {
 	let f = await frameOf(page);
 	await f.waitForSelector('.empty .card', { timeout: 10000 });
 	ok(await page.locator('#deskview').isVisible() && await page.locator('#chat').isHidden(), 'the desk view replaces the chat pane');
-	ok(await f.locator('.card').count() >= 1, 'the picker lists the running desktop');
+	ok(await f.locator('.card', { hasText: 'e2e mine' }).count() === 1 && await f.locator('.tab.all.on').count() === 1, 'the home page (the All tab) lists the running desktop by its name');
 	await page.screenshot({ path: `${OUT}/desk-picker.png` });
-	await f.locator('.card', { hasText: `:${id} ` }).click();
+	await f.locator('.card', { hasText: 'e2e mine' }).locator('.cpic').click();
 	await connected(f);
 	ok(await page.evaluate(() => location.hash) === `#/desk/${id}`, 'opening it puts its id in the URL');
 	ok(await f.locator('#ctl').textContent() === 'Controlling', 'a desktop you started opens in control');

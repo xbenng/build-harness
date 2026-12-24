@@ -10,7 +10,7 @@ import path from 'node:path';
 import { KEEP_RUNS, stamp } from './job-exec.mjs';
 
 export const RUN_ID = /^\d{8}-\d{6}$/;
-const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } };
+const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } }; // state-ok: cjob's own files, read only
 const exists = (p) => fs.access(p).then(() => true, () => false);
 
 // "20261130-041000" read as wall-clock time in the process's zone -> epoch ms (null if not an id)

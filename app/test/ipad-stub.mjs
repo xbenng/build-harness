@@ -198,6 +198,26 @@ try {
 		check('portrait: no page errors', stub.errors.length === 0, stub.errors.join(' | '));
 		await c.close();
 	}
+	// ---------- the wide iPad with a split saved by the phone layout, and this chat's old record with split on (no layout tag): neither
+	// splits it (Ben, 2026-12-23: "seeing vertical split on ipad"); upright it covers the chat's column, turned it is beside the chat ----------
+	{
+		const c = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 970, height: 1408 }, screen: { width: 970, height: 1408 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+		await c.addInitScript(([id, p]) => { try { if (localStorage.getItem('t-seeded')) return; localStorage.setItem('t-seeded', '1'); localStorage.setItem('viewer-split', '1'); localStorage.setItem('viewer-chats2', JSON.stringify({ [id]: { p, split: true, at: Date.now() } })); } catch {} }, [ID, `${CWD}/${NAMES[0]}`]);
+		const page = await c.newPage(); const cdp = await c.newCDPSession(page);
+		const stub = await installStub(page, { api, streams });
+		await page.goto(stub.url(`#/s/${ID}`));
+		await waitFor(() => page.locator('#viewer:not([hidden])').count(), { timeout: 4000 }).catch(() => {}); await sleep(500);
+		const st = () => page.evaluate(() => { const v = document.getElementById('viewer'), d = document.getElementById('drawer'); const r = v && !v.hidden ? v.getBoundingClientRect() : null; return { open: Boolean(r), split: document.getElementById('app').classList.contains('vsplit'), x: r && Math.round(r.x), side: Math.round(d.getBoundingClientRect().right), h: r && Math.round(r.height) }; });
+		let S = await st();
+		check('wide iPad portrait, the phone layout\'s split saved and an old record of this chat split: the file comes back covering the chat\'s column, not split', S.open && !S.split && Math.abs(S.x - S.side) <= 1 && S.h === 1408, JSON.stringify(S));
+		await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1408, height: 970, deviceScaleFactor: 2, mobile: true, screenWidth: 1408, screenHeight: 970, screenOrientation: { type: 'landscapePrimary', angle: 90 } }); await sleep(500); S = await st();
+		check('wide iPad turned to landscape with those saved: beside the chat, not split', S.open && !S.split, JSON.stringify(S));
+		await page.locator('#viewer .vsplitbtn').tap(); await sleep(400); S = await st();
+		check('wide iPad: its own button still splits, saved for the wide layout only', S.split && await page.evaluate(() => localStorage.getItem('viewer-split-wide') === '1' && localStorage.getItem('viewer-split') === '1'), JSON.stringify(S));
+		await page.reload(); await waitFor(() => page.locator('#viewer:not([hidden])').count(), { timeout: 4000 }).catch(() => {}); await sleep(500); S = await st();
+		check('wide iPad, reloaded: this chat comes back split, as it was left in this layout', S.open && S.split, JSON.stringify(S));
+		await c.close();
+	}
 	// ---------- an iPad at Display Zoom "More Space" (Ben's): 970 x 1408 in portrait is the wide layout, and it splits too ----------
 	// (Ben, 2026-12-23: "why can't we do split horizontal on ipad. we should be able to")
 	{
@@ -221,7 +241,7 @@ try {
 		await page.keyboard.press('Control+BracketLeft'); await sleep(400); L = await lay();
 		check('wide iPad portrait, sidebar back: the file covers the chat\'s column again', !L.split && L.v && L.side && Math.abs(L.v.x - L.side.r) <= 1 && L.v.r === 970, JSON.stringify(L));
 		await page.locator('#viewer .vsplitbtn').tap(); await sleep(500); L = await lay();
-		check('wide iPad portrait: the split button splits the chat\'s column', L.split && await page.evaluate(() => localStorage.getItem('viewer-split') === '1'), JSON.stringify(L));
+		check('wide iPad portrait: the split button splits the chat\'s column', L.split && await page.evaluate(() => localStorage.getItem('viewer-split-wide') === '1'), JSON.stringify(L));
 		check('wide iPad portrait split: the sidebar stays beside it, full height', L.side && L.side.x === 0 && L.side.h > 1300, JSON.stringify(L.side));
 		check('wide iPad portrait split: the file on top of the chat\'s column, the chat below it', L.v && L.chat && Math.abs(L.v.x - L.chat.x) <= 1 && Math.abs(L.v.r - L.chat.r) <= 1 && L.v.y === 0 && L.chat.y >= L.v.b - 2 && L.chat.h > 300, JSON.stringify([L.v, L.chat]));
 		check('wide iPad portrait split: the chat\'s header under the shade has no status-bar gap', await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('top')).paddingTop) <= 8));
@@ -238,11 +258,11 @@ try {
 		check('wide iPad portrait split: the keyboard up (the window 960 tall) keeps the split', L.split && L.v && L.chat && L.chat.y >= L.v.b - 2 && Math.abs(L.v.x - L.chat.x) <= 1, JSON.stringify([L.v, L.chat]));
 		await metrics(970, 1408, false); await sleep(300);
 		await page.locator('#viewer .vsplitbtn').tap(); await sleep(500); L = await lay();
-		check('wide iPad portrait split: the button (Full screen) covers the chat\'s column again', !L.split && L.v && L.side && Math.abs(L.v.x - L.side.r) <= 1 && await page.evaluate(() => localStorage.getItem('viewer-split') === '0'), JSON.stringify(L));
+		check('wide iPad portrait split: the button (Full screen) covers the chat\'s column again', !L.split && L.v && L.side && Math.abs(L.v.x - L.side.r) <= 1 && await page.evaluate(() => localStorage.getItem('viewer-split-wide') === '0'), JSON.stringify(L));
 		await metrics(1408, 970, true); await sleep(500); L = await lay();
 		check('wide iPad turned to landscape: the file goes beside the chat (landscape unchanged)', !L.split && L.v && L.chat && L.v.x >= L.chat.r - 2 && L.rz, JSON.stringify(L));
 		await page.locator('#viewer .vsplitbtn').tap(); await sleep(400); L = await lay();
-		check('wide iPad landscape: the split button splits it there too, and keeps the choice', L.split && L.v && L.chat && Math.abs(L.v.x - L.chat.x) <= 1 && L.chat.y >= L.v.b - 2 && await page.evaluate(() => localStorage.getItem('viewer-split') === '1'), JSON.stringify(L));
+		check('wide iPad landscape: the split button splits it there too, and keeps the choice', L.split && L.v && L.chat && Math.abs(L.v.x - L.chat.x) <= 1 && L.chat.y >= L.v.b - 2 && await page.evaluate(() => localStorage.getItem('viewer-split-wide') === '1'), JSON.stringify(L));
 		await metrics(1408, 540, true); await sleep(400); L = await lay();
 		check('wide iPad landscape split: the keyboard up (540 tall) keeps the split layout', L.split && L.v && L.chat && L.chat.y >= L.v.b - 2 && Math.abs(L.v.x - L.chat.x) <= 1, JSON.stringify([L.v, L.chat]));
 		await metrics(1408, 970, true); await sleep(300);

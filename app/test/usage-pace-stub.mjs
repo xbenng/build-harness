@@ -64,16 +64,21 @@ try {
 			check(`${run}: the usage button is named by what its line shows`, (await page.locator('#usage').getAttribute('aria-label')) === 'Plan usage: Week 42%', await page.locator('#usage').getAttribute('aria-label'));
 			check(`${run}: the sidebar line shows the hottest overall limit (the amber week), never a model's own week (the red Opus row)`, await line.evaluate((l) => l.dataset.label === 'Current week (all models)' && /^Week/.test(l.querySelector('.utext span').textContent) && l.querySelector('.upace').classList.contains('heat-amber') && Boolean(l.querySelector('.pover'))));
 			const tick = (sel) => page.locator(`${sel} .ptick`);
-			const tickLeft = (sel) => tick(sel).evaluate((t) => parseFloat(t.style.left));
+			const active = (sel) => page.locator(`${sel} .upace.paced .ptick`); // the bar being looked at (every bar has its tick since 12-23)
+			const tickLeft = (sel) => active(sel).evaluate((t) => parseFloat(t.style.left));
+			// every bar with a reset time carries its tick without a hover (Ben 2026-12-23: "why no dashes on usage??"): the line and the session, week and Opus rows; Fable (no reset) none
+			const ticks = await page.evaluate(() => [...document.querySelectorAll('#usage [data-pace]')].map((r) => [r.dataset.label, r.querySelector('.ptick') ? parseFloat(r.querySelector('.ptick').style.left) : null, Boolean(r.querySelector('.upace.paced'))]));
+			const tk = Object.fromEntries(ticks.slice(1).map(([l, x]) => [l.replace(/^Current /, ''), x]));
+			check(`${run}: every bar has its pace tick without a hover (none active), the no-reset row none`, ticks.length === 5 && ticks.every(([, , a]) => !a) && Math.abs(ticks[0][1] - 25) < 0.3 && Math.abs(tk.session - 60) < 0.6 && Math.abs(tk['week (all models)'] - 25) < 0.3 && Math.abs(tk['week (Opus)'] - 25) < 0.3 && tk['week (Fable)'] === null, JSON.stringify(ticks));
 			const tipText = () => page.evaluate(() => document.querySelector('#upace-tip:not([hidden])')?.innerText || ''); // read now: a locator's innerText waits up to 30 s for a hidden tip (each "hides it" check took 30 s, the check 192 s)
 			const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${run.replace('/', '-')}-${name}.png`) }); };
 
 			if (kind === 'desktop') {
 				await line.hover(); // the first hover loads js/usage-pace.js
-				await waitFor(() => tick('#usage .uline').count().then((n) => n === 1), { timeout: 3000 });
+				await waitFor(() => active('#usage .uline').count().then((n) => n === 1), { timeout: 3000 });
 				await page.mouse.move(700, 300); await sleep(250);
 				await line.hover();
-				check(`${run}: hovering the week line shows the tick at once`, Boolean(await waitFor(() => tick('#usage .uline').count().then((n) => n === 1), { timeout: 3000 })));
+				check(`${run}: hovering the week line shows the tick at once`, Boolean(await waitFor(() => active('#usage .uline').count().then((n) => n === 1), { timeout: 3000 })));
 				const left = await tickLeft('#usage .uline');
 				check(`${run}: the tick sits at the share of the week gone (25 %)`, Math.abs(left - 25) < 0.2, String(left));
 				check(`${run}: no tooltip before the hover delay`, !(await page.locator('#upace-tip:not([hidden])').count()));
@@ -84,24 +89,24 @@ try {
 				check(`${run}: the tick is 2 px wide and taller than the bar; the tooltip sits above the row, on screen`, g.w === 2 && g.tall && g.above && g.inView, JSON.stringify(g));
 				await shot('hover-line');
 				await page.mouse.move(700, 300); await sleep(300);
-				check(`${run}: leaving hides tick and tooltip`, (await tick('#usage').count()) === 0 && !(await tipText()));
+				check(`${run}: leaving hides the tooltip; the tick stays, no longer active`, (await active('#usage').count()) === 0 && (await tick('#usage .uline').count()) === 1 && !(await tipText()));
 				// keyboard: focus the usage button, its line shows at once; open the panel (Enter) and ↓ through its rows
 				await page.locator('#usage').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
-				check(`${run}: keyboard focus shows the tick and the tooltip at once`, Boolean(await waitFor(async () => (await tick('#usage .uline').count()) === 1 && /Week/.test(await tipText()), { timeout: 2000 })));
+				check(`${run}: keyboard focus shows the tick and the tooltip at once`, Boolean(await waitFor(async () => (await active('#usage .uline').count()) === 1 && /Week/.test(await tipText()), { timeout: 2000 })));
 				await page.keyboard.press('Enter'); await sleep(150);
 				await page.keyboard.press('ArrowDown');
 				const sessGone = (Date.now() - (now - 3 * H)) / (5 * H) * 100; // 60 % at the start; the clock moves while the test runs
-				check(`${run}: ↓ moves to the panel's session row (60 % gone)`, Boolean(await waitFor(async () => (await tick('#usage .urow').count()) === 1 && /Session/.test(await tipText()))) && Math.abs((await tickLeft('#usage .urow')) - sessGone) < 0.5);
+				check(`${run}: ↓ moves to the panel's session row (60 % gone)`, Boolean(await waitFor(async () => (await active('#usage .urow').count()) === 1 && /Session/.test(await tipText()))) && Math.abs((await tickLeft('#usage .urow')) - sessGone) < 0.5);
 				check(`${run}: the session row says under pace`, /Under pace by 4\d pts/.test(await tipText()), await tipText());
 				await shot('keyboard-panel');
 				if (SHOTS) await page.locator('#usage .udetail').screenshot({ path: path.join(SHOTS, `${run.replace('/', '-')}-panel-colours.png`) });
 				await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
-				check(`${run}: the row with no reset time gets no tick, and says why`, Boolean(await waitFor(async () => /no pace mark/.test(await tipText()))) && (await tick('#usage').count()) === 0, await tipText());
+				check(`${run}: the row with no reset time gets no tick, and says why`, Boolean(await waitFor(async () => /no pace mark/.test(await tipText()))) && (await active('#usage').count()) === 0, await tipText());
 				await page.keyboard.press('Escape'); await sleep(100);
 				check(`${run}: Esc hides it`, !(await tipText()));
 				// a reset passing while shown: the window rolls (tick near 0 %, "just reset") and usage is asked again
 				await page.mouse.move(700, 300); await page.evaluate(() => document.getElementById('usage').blur());
-				await line.hover(); await waitFor(() => tick('#usage .uline').count().then((n) => n === 1));
+				await line.hover(); await waitFor(() => active('#usage .uline').count().then((n) => n === 1));
 				const before = usageCalls;
 				// read the tick in the same task as the event: the fresh answer it asks for redraws the row a moment later
 				const rl = await page.evaluate(() => { const r = document.querySelector('#usage .uline'); r.dataset.reset = String(Date.now() - 60_000); document.dispatchEvent(new Event('usagepaint')); return [parseFloat(r.querySelector('.ptick').style.left), document.getElementById('upace-tip').innerText]; });
@@ -116,6 +121,8 @@ try {
 				check(`${run}: Settings → Usage shows the colour legend`, Boolean(got) && /Bar colour is pace: its usual colour/.test(await page.locator('#claude-usage .uleg').textContent()));
 				const sc = await page.evaluate(() => [...document.querySelectorAll('#claude-usage .use .upace')].map((u) => u.className.replace('upace', '').trim()));
 				check(`${run}: Settings bars carry the same pace colours`, JSON.stringify(sc) === JSON.stringify(['heat-calm', 'heat-amber', 'heat-neutral', 'heat-red']), JSON.stringify(sc));
+				const st = await page.evaluate(() => [...document.querySelectorAll('#claude-usage .use .upace')].map((u) => Boolean(u.querySelector('.ptick'))));
+				check(`${run}: Settings bars have their ticks too (not the no-reset one)`, JSON.stringify(st) === JSON.stringify([true, true, false, true]), JSON.stringify(st));
 				if (SHOTS) { await page.evaluate(() => { const g = document.querySelector('#claude-usage')?.closest('details'); if (g) g.open = true; document.getElementById('claude-usage')?.scrollIntoView({ block: 'center' }); }); await sleep(300); await page.locator('#claude-usage').screenshot({ path: path.join(SHOTS, `${run.replace('/', '-')}-settings-usage.png`) }).catch((e) => console.log('   settings shot:', e.message)); }
 				await page.keyboard.press('Escape');
 			} else {
@@ -124,8 +131,8 @@ try {
 				check(`${run}: a tap on the line opens the panel, as before`, await page.locator('#usage').evaluate((u) => u.classList.contains('open')));
 				const urow = page.locator('#usage .urow').nth(1);
 				await urow.tap();
-				check(`${run}: tapping a panel row shows its tick and the tooltip`, Boolean(await waitFor(async () => (await tick('#usage .urow').count()) === 1 && /Week \(all models\)/.test(await tipText()), { timeout: 3000 })));
-				const hit = await page.evaluate(() => { const t = document.querySelector('#usage .urow .ptick'), a = getComputedStyle(t, '::after'); return { w: t.getBoundingClientRect().width, hw: parseFloat(a.width), hh: parseFloat(a.height), ring: getComputedStyle(t).boxShadow }; });
+				check(`${run}: tapping a panel row shows its tick and the tooltip`, Boolean(await waitFor(async () => (await active('#usage .urow').count()) === 1 && /Week \(all models\)/.test(await tipText()), { timeout: 3000 })));
+				const hit = await page.evaluate(() => { const t = document.querySelector('#usage .urow .upace.paced .ptick'), a = getComputedStyle(t, '::after'); return { w: t.getBoundingClientRect().width, hw: parseFloat(a.width), hh: parseFloat(a.height), ring: getComputedStyle(t).boxShadow }; });
 				check(`${run}: the tick is 2 px with an outline and a 44 px wide touch area`, hit.w === 2 && hit.hw >= 44 && hit.hh >= 32 && /1px/.test(hit.ring), JSON.stringify(hit));
 				await sleep(300);
 				const onTop = await page.evaluate(() => { const t = document.getElementById('upace-tip'), r = t.getBoundingClientRect(); t.style.pointerEvents = 'auto'; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); t.style.pointerEvents = ''; return hit?.closest('#upace-tip') ? 'tip' : hit?.className || hit?.tagName; });
@@ -140,12 +147,12 @@ try {
 				const cdp = await page.context().newCDPSession(page);
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy }] });
 				await sleep(700);
-				check(`${run}: a long-press on the line shows the tick and the tooltip`, (await tick('#usage .uline').count()) === 1 && /Week/.test(await tipText()));
+				check(`${run}: a long-press on the line shows the tick and the tooltip`, (await active('#usage .uline').count()) === 1 && /Week/.test(await tipText()));
 				await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(250);
 				check(`${run}: and does not open the panel`, !(await page.locator('#usage').evaluate((u) => u.classList.contains('open'))));
 				await shot('long-press');
 				await page.touchscreen.tap(200, 600); await sleep(200);
-				check(`${run}: a tap elsewhere hides it`, !(await tipText()) && (await tick('#usage').count()) === 0);
+				check(`${run}: a tap elsewhere hides it (the ticks stay)`, !(await tipText()) && (await active('#usage').count()) === 0 && (await tick('#usage .uline').count()) === 1);
 			}
 			// live usage (2026-12-19): a {t:'usage'} feed frame (a chat hit the limit, lib/usage-live.mjs) redraws the bars at once, without asking /api/usage
 			const asked = usageCalls, hit = { t: 'usage', account: 'personal', rows: [{ ...USAGE.rows[0], percent: 100 }] }; // a push built from the event alone: the session only

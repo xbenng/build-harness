@@ -14,7 +14,7 @@
    for BATCH_MS and handed to `deliver(watcher, items, {urgent})`; urgent = asking or failed (the chat may take a turn for it), or any
    update for a `wakeAll` watcher (the concierge: its follows start a turn like dispatch's status updates, server.mjs).
    State lives in `file` (DATA_DIR/follows.json) and survives restarts. */
-import { readFileSync } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 import { USER_NAME, reEsc } from './site.mjs';
 import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -71,11 +71,13 @@ export class Follows {
 		this.recs = []; this.batches = new Map(); this.timer = null; this.checking = null;
 		this.wakes = new Map(); // watcher -> times an update made it take a turn (WAKE_MAX in WAKE_MS)
 		let pending = {};
-		try { const j = JSON.parse(readFileSync(file, 'utf8')); if (Array.isArray(j.recs)) this.recs = j.recs; if (j.pending && typeof j.pending === 'object') pending = j.pending; } catch {}
+		const r = loadStateSync(file, () => ({})), j = r.data; this.readOnly = !r.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
+		if (Array.isArray(j.recs)) this.recs = j.recs; if (j.pending && typeof j.pending === 'object') pending = j.pending;
 		// updates that were waiting in a batch when the server stopped: delivered after all
 		for (const [w, items] of Object.entries(pending)) if (Array.isArray(items) && items.length) this.queue(w, items, { quiet: true });
 	}
 	save() {
+		if (this.readOnly) return;
 		this.saving = (this.saving || Promise.resolve()).then(async () => {
 			const pending = Object.fromEntries([...this.batches].map(([w, b]) => [w, b.items]));
 			const tmp = this.file + '.tmp'; await fs.writeFile(tmp, JSON.stringify({ recs: this.recs, pending }), { mode: 0o600 }); await fs.rename(tmp, this.file);

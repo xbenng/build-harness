@@ -92,7 +92,7 @@ export class ShareUploads {
 		return run;
 	}
 	async load(cid) {
-		try { return JSON.parse(await fsp.readFile(path.join(this.d(cid), 'state.json'), 'utf8')); }
+		try { return JSON.parse(await fsp.readFile(path.join(this.d(cid), 'state.json'), 'utf8')); } // state-ok: sets a bad state file aside itself and refuses on other errors
 		catch (e) {
 			if (e.code === 'ENOENT') return null;
 			if (e instanceof SyntaxError) { await fsp.rename(path.join(this.d(cid), 'state.json'), path.join(this.d(cid), `state.json.corrupt-${this.now()}`)).catch(() => {}); return null; }

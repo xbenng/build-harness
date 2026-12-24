@@ -126,10 +126,18 @@ test('release-keys.mjs: the rotation runbook as commands keeps keys.json, the PE
 		const before = readFileSync(path.join(t, 'release-keys/keys.json'), 'utf8');
 		// a no-op rewrite keeps the file byte for byte (retire then nothing else would show up as noise in a diff)
 		assert.equal(keysTool(t, 'list').status, 0); assert.equal(readFileSync(path.join(t, 'release-keys/keys.json'), 'utf8'), before);
+		// today's tree (one key, both roles): a revocation naming it would be ignored everywhere, and retire/drop point at the standby key (DREL-2)
+		let rc = keysTool(t, 'revoke-check', old); assert.equal(rc.status, 1); assert.match(rc.stderr, /IGNORED by every install/); assert.match(rc.stderr, /rotation runbook/);
+		assert.match(keysTool(t, 'drop', old).stderr, /it is the only edge key, so a second key made off this machine has to be added first/);
+		assert.match(keysTool(t, 'revoke-check', 'ffffffffffffffff').stderr, /no key ffffffffffffffff/);
+		assert.equal(readFileSync(path.join(t, 'release-keys/keys.json'), 'utf8'), before, 'checks write nothing');
 		// release N: add the CI edge key and the stable key, give release-2026 an end date
 		let r = keysTool(t, 'add', e.pub, '--name', 'edge-2027', '--roles', 'edge'); assert.equal(r.status, 0, r.stderr);
 		r = keysTool(t, 'add', s.pub, '--name', 'stable-2027', '--roles', 'stable'); assert.equal(r.status, 0, r.stderr);
 		r = keysTool(t, 'retire', old, '--not-after', '2027-02-15'); assert.equal(r.status, 0, r.stderr);
+		// with the stable key in (and release-2026 retired), a list naming release-2026 is honoured, signed by the stable key
+		rc = keysTool(t, 'revoke-check', old); assert.equal(rc.status, 0, rc.stderr); assert.match(rc.stdout, new RegExp(`signed by ${s.id}; ${s.id} stays trusted`));
+		assert.match(keysTool(t, 'revoke-check', s.id).stderr, /IGNORED/);
 		let x = trustOf(t); assert.deepEqual(x.shGot, x.want); assert.deepEqual(x.psGot, x.want); assert.equal(Object.keys(x.want).length, 3);
 		assert.deepEqual(x.m.keys.map((k) => [k.file, k.id, k.roles.join(','), k.notAfter]), [['release-2026.pem', old, 'edge,stable', '2027-02-15'], ['edge-2027.pem', e.id, 'edge', null], ['stable-2027.pem', s.id, 'stable', null]]);
 		assert.ok(readFileSync(path.join(t, 'install.ps1'), 'utf8').includes('\r\n') && !/[^\r]\n/.test(readFileSync(path.join(t, 'install.ps1'), 'utf8')), 'install.ps1 stays CRLF');

@@ -16,12 +16,12 @@ import path from 'node:path';
    Returns { data, writable }. fallback: a value or a function making one (a fresh object each time); isOk: the shape check (default:
    a plain object). The owner keeps its own write (temp file + rename) and skips it while !writable. */
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const pending = []; let noticeFn = null;
+const pending = []; let noticeFn = null; const unsaved = new Set(); // file names left unsaved this run (shown in Settings, Restart build)
+export const readOnlyStates = () => [...unsaved].sort();
 // where notices go (server.mjs points it at the notification router once that exists); the ones raised before that are handed over then
 export function onStateNotice(fn) { noticeFn = fn; for (const n of pending.splice(0)) try { fn(n); } catch (e) { console.error('[state] notice', e.message); } }
-function tell(file, text, quiet) {
+function tell(file, text) {
 	const n = { file, name: path.basename(file), text }; console.error(`[state] ${text}`);
-	if (quiet) return;
 	if (noticeFn) { try { noticeFn(n); } catch (e) { console.error('[state] notice', e.message); } } else if (pending.length < 20) pending.push(n);
 }
 const fresh = (fallback) => (typeof fallback === 'function' ? fallback() : fallback);
@@ -31,31 +31,28 @@ function parsed(file, text, isOk) { // -> { data } or { bad: why }
 }
 const asideText = (file, why, keep) => `${path.basename(file)} was not valid (${why}); kept as ${path.basename(keep)} and started empty.`;
 const stuckText = (file, why, e) => `${path.basename(file)} was not valid (${why}) and could not be set aside (${e.message}); started without it, and nothing is saved to it until build restarts.`;
-export const loadStateSync = (file, fallback, { isOk = isObj, quiet = false } = {}) => {
+export const loadStateSync = (file, fallback, { isOk = isObj } = {}) => {
 	let text;
 	try { text = readFileSync(file, 'utf8'); } catch (e) {
 		if (e.code === 'ENOENT') return { data: fresh(fallback), writable: true };
-		tell(file, readOnlyText(file, e), quiet); return { data: fresh(fallback), writable: false };
+		unsaved.add(path.basename(file)); tell(file, readOnlyText(file, e)); return { data: fresh(fallback), writable: false };
 	}
 	const r = parsed(file, text, isOk); if (!r.bad) return { data: r.data, writable: true };
 	const keep = `${file}.corrupt-${Date.now()}`;
-	try { renameSync(file, keep); } catch (e) { tell(file, stuckText(file, r.bad, e), quiet); return { data: fresh(fallback), writable: false }; }
-	tell(file, asideText(file, r.bad, keep), quiet); return { data: fresh(fallback), writable: true };
+	try { renameSync(file, keep); } catch (e) { unsaved.add(path.basename(file)); tell(file, stuckText(file, r.bad, e)); return { data: fresh(fallback), writable: false }; }
+	tell(file, asideText(file, r.bad, keep)); return { data: fresh(fallback), writable: true };
 };
 export async function loadState(file, fallback, { isOk = isObj } = {}) {
 	let text;
 	try { text = await readFile(file, 'utf8'); } catch (e) {
 		if (e.code === 'ENOENT') return { data: fresh(fallback), writable: true };
-		tell(file, readOnlyText(file, e)); return { data: fresh(fallback), writable: false };
+		unsaved.add(path.basename(file)); tell(file, readOnlyText(file, e)); return { data: fresh(fallback), writable: false };
 	}
 	const r = parsed(file, text, isOk); if (!r.bad) return { data: r.data, writable: true };
 	const keep = `${file}.corrupt-${Date.now()}`;
-	try { await rename(file, keep); } catch (e) { tell(file, stuckText(file, r.bad, e)); return { data: fresh(fallback), writable: false }; }
+	try { await rename(file, keep); } catch (e) { unsaved.add(path.basename(file)); tell(file, stuckText(file, r.bad, e)); return { data: fresh(fallback), writable: false }; }
 	tell(file, asideText(file, r.bad, keep)); return { data: fresh(fallback), writable: true };
 }
-// The older reader (auth, push sign-ups, voice settings, commands): the same set-aside, any JSON value, and only a log line, as before
-// (its callers do not check `writable`; moving them to loadState is the follow-up).
-export function readJson(file, fallback) { return loadStateSync(file, fallback, { isOk: () => true, quiet: true }).data; }
 // tmp file next to it, then rename; the tmp file is removed when the write fails (throws)
 export function writeJsonAtomic(file, data, mode = 0o644) {
 	const tmp = `${file}.${process.pid}.tmp`;

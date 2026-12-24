@@ -47,7 +47,7 @@ export class PushRelay {
 	// just refused (401): sign up again unless another caller already replaced it
 	async token(stale = null) {
 		if (this.cred && this.cred.token !== stale) return this.cred.token;
-		if (!this.cred && !stale) { try { const c = JSON.parse(await readFile(this.file, 'utf8')); if (c?.url === this.url && c.token) { this.cred = c; return c.token; } } catch {} }
+		if (!this.cred && !stale) { try { const c = JSON.parse(await readFile(this.file, 'utf8')); if (c?.url === this.url && c.token) { this.cred = c; return c.token; } } catch {} } // state-ok: a credential cache, fetched again when missing or bad
 		if (this.pending) return this.pending;
 		if (this.failedAt != null && this.now() - this.failedAt < 60_000) throw new Error('push relay sign-up failed less than a minute ago');
 		this.pending = (async () => {

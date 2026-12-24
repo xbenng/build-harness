@@ -2,50 +2,44 @@
 import { h, api } from '/js/core.js'; import { kl } from '/js/keys.js';
 import { iconSvg, icon } from '/js/icons.js';
 import { initInlFold } from '/js/inl-fold.js';
-import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion } from '/js/gesture.js';
+import { along, ownsSwipe, leftScrollable, selectionIn, Trail, reduceMotion, followTouch } from '/js/gesture.js';
 
-/* Split screen on a phone (Ben, 2026-11-30, task board: "add split screen file view on mobile similar to desktop view. add a
-   button to toggle while viewing the file. make the shade adjustable and come from top"). On a wide screen the viewer is a pane
-   beside the chat; on a phone it covered the chat. Split puts it in a shade that drops from the top, with the chat below it and
-   still usable (read a reply, type, tap another file link and the shade shows that one). The header's split button (btn())
-   toggles split and full screen while a file is open; the choice is kept per browser (localStorage viewer-split, default full
-   screen). The grip at the shade's foot (grip()) sets its height, a share of the app's height (viewer-splitf, --vsplit); dragged
-   near the top it closes (a swipe up on the header had no room: it sits at the top), as does a swipe to the right anywhere on it. The layout is CSS only:
-   #app.vsplit.viewing under 900 px, the chat's header hidden (Ben: "dont need chat header displayed"); a wide touch screen splits too (WIDE_SPLIT, 12-23); none in a viewer tab of its own. Called by viewer.js's
-   initViewer() with $app, the wide-screen query, STANDALONE, its state V (V.head, V.stack), closeViewer() and back() (viewerBack);
-   does nothing at load.
-   Then (Ben, same day): "in split mode, just show the file at top, dont even show the file menu header bar". The shade has no
-   header: the file starts at the top, and the grip strip at its foot carries the only controls, ‹ back (when there is a
-   back stack), full screen and ✕ (grip(); its back button follows the stack each time the viewer repaints its header), and the
-   header's "Updated" / "Deleted" mark, mirrored. */
+/* Split screen (Ben, 2026-11-30 and after): the shade from the top, its foot strip, the button, the per-chat record, the wide tablet's split
+   and the upright cover: docs/features/file-viewer.md ("split"); initViewerSplit() below, called by viewer.js's initViewer(), nothing at load. */
 // The files pane pulled out by a finger (phone: app.js; wide: initWideFilesSwipe). Why and how: docs/features/file-viewer.md "The pane follows the finger"
 const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160;
-export function initFilesPull({ V, $app, wide, open, fill, warm, close }) {
-	let p = null, settleT = 0, mo = null, wired = false;
-	// a pull or settle cut short (the viewer closed under it: Ctrl+E, a chat switch) leaves nothing behind: no transform, no drag classes
-	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; V.el.style.removeProperty('--settle'); $app.classList.remove('vpull'); };
-	const lost = () => { if (p) api.end(performance.now(), false); }; // the finger's lift will not come (app switch, Stage Manager, the window turned): settle by distance
+export function initFilesPull({ V, $app, wide, open, fill, warm, close, split }) {
+	let p = null, settleT = 0, mo = null, wired = false, G = null;
+	// pulled in while the split is on: from the top right, the header and transcript moving with it (docs/features/file-viewer.md)
+	const geo = () => { const A = $app.clientHeight, f = parseFloat($app.style.getPropertyValue('--vsplit')) || 0.45, H = Math.max(Math.min(150, A * 0.35), Math.min(f * A, Math.max(A * 0.35, A - 210))), log = document.getElementById('log'), top = document.getElementById('top'), w = wide.matches;
+		const th = top?.offsetHeight || 0, pad = w && top ? Math.max(0, parseFloat(getComputedStyle(top).paddingTop) - 6) : 0, pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 4, d = w ? H - pad : H - th;
+		return { w: innerWidth - (w && !$app.classList.contains('side-hidden') ? document.getElementById('drawer')?.offsetWidth || 0 : 0), log, top: w ? top : null, dl: pinned ? 0 : d, dt: d }; };
+	const ty = (el, y) => { if (el) el.style.transform = y ? `translateY(${Math.round(y)}px)` : ''; };
+	const unG = () => { if (G) { ty(G.log, 0); ty(G.top, 0); G = null; } $app.classList.remove('vpsplit', 'vpset', 'vpull'); };
+	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; $app.style.removeProperty('--settle'); $app.classList.remove('vpull'); unG(); };
+	const lost = () => { if (p) api.end(performance.now(), false); };
 	const hook = () => { if (mo || !V.el) return; mo = new MutationObserver(() => { if (V.el.hidden) drop(); }); mo.observe(V.el, { attributes: true, attributeFilter: ['hidden'] }); V.body.addEventListener('scroll', () => { V.scrolledFiles = V.body.scrollTop > 2; }, { passive: true }); };
 	if (warm && matchMedia('(pointer: coarse)').matches) setTimeout(() => (window.requestIdleCallback || ((f) => f()))(() => { warm(); hook(); }), 2000);
-	const at = (el, x) => { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; };
+	const at = (el, x, g) => { if (!g) { el.style.transform = `translateX(max(0px, calc(100% - ${Math.round(x)}px)))`; return; } const k = 1 - Math.min(1, x / g.w); el.style.transform = `translate(${(k * 100).toFixed(2)}%, ${(-k * 100).toFixed(2)}%)`; ty(g.log, (1 - k) * g.dl); ty(g.top, (1 - k) * g.dt); };
 	const api = { get on() { return p !== null; },
 		begin(ts) {
-			clearTimeout(settleT); open();
+			clearTimeout(settleT); unG(); const g = split?.() ? geo() : null;
+			if (g) { G = g; $app.classList.add('vpull', 'vpsplit'); } open();
 			hook(); if (!wired) { wired = true; addEventListener('blur', lost); addEventListener('pagehide', lost); addEventListener('orientationchange', lost); document.addEventListener('visibilitychange', lost); }
 			V.el.classList.add('vpulled');
-			const w = wide.matches; if (w) $app.classList.add('vpull');
+			const w = wide.matches || Boolean(g); if (w) $app.classList.add('vpull');
 			V.el.classList.remove('vsettle'); V.el.classList.add('vpulling');
-			p = { x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur, raf: 0 }; at(V.el, 0);
+			p = { x: 0, trail: new Trail(0, ts), wide: w, cur: V.cur, raf: 0, g }; at(V.el, 0, g);
 		},
-		move(dx, ts) { const q = p; if (!q) return; q.x = Math.max(0, Math.min(innerWidth, -dx)); q.trail.push(q.x, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(V.el, q.x); }); },
+		move(dx, ts) { const q = p; if (!q) return; q.x = Math.max(0, Math.min(innerWidth, -dx)); q.trail.push(q.x, ts); q.raf ||= requestAnimationFrame(() => { q.raf = 0; if (p === q) at(V.el, q.x, q.g); }); },
 		end(ts, lifted) {
 			const s = p; p = null; if (!s) return; cancelAnimationFrame(s.raf);
-			const el = V.el, w = el.offsetWidth || innerWidth, x = Math.min(s.x, w), v = lifted && s.trail.moved ? s.trail.speed(ts) : 0;
+			const el = V.el, w = s.g?.w || el.offsetWidth || innerWidth, x = Math.min(s.x, w), v = lifted && s.trail.moved ? s.trail.speed(ts) : 0;
 			const keep = v > FLICK_V || (v >= -FLICK_V && x > Math.min(w * OPEN_SHARE, OPEN_MAX)), left = keep ? w - x : x, mine = () => V.cur === s.cur && !el.hidden;
-			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; el.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (!keep && mine()) close(); };
+			const done = () => { el.classList.remove('vpulling', 'vsettle'); el.style.transform = ''; $app.style.removeProperty('--settle'); if (s.wide) $app.classList.remove('vpull'); if (s.g) unG(); if (!keep && mine()) close(); };
 			if (reduceMotion() || left < 1) { done(); if (keep && mine()) fill(); return; }
 			const ms = Math.round(Math.max(90, Math.min(180, Math.abs(v) > 0.05 ? left / Math.abs(v) : 180)));
-			el.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); at(el, keep ? w : 0);
+			$app.style.setProperty('--settle', `${ms}ms`); el.classList.add('vsettle'); if (s.g) $app.classList.add('vpset'); at(el, keep ? w : 0, s.g);
 			if (keep) requestAnimationFrame(() => requestAnimationFrame(() => { if (mine()) fill(); }));
 			settleT = setTimeout(done, ms + 30);
 		},
@@ -61,9 +55,9 @@ export function initWideFilesSwipe({ wide, can, pull }) {
 		if (g?.on) return stop(e.timeStamp, false);
 		g = null; const t = el(e.target);
 		if (!wide.matches || e.touches.length !== 1 || window.visualViewport?.scale > 1.02 || !t?.closest?.('#chat') || ownsSwipe(t) || leftScrollable(t) || selectionIn(t.closest('#chat')) || !document.getElementById('sheet')?.hidden || document.documentElement.classList.contains('popout') || !can(t)) return;
-		g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, on: false };
+		g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, on: false }; followTouch(e, tmove, tend); // the touched line may be redrawn mid-stroke
 	}, { passive: true });
-	document.addEventListener('touchmove', (e) => {
+	const tmove = (e) => {
 		if (!g) return; if (e.touches.length !== 1) return stop(e.timeStamp, false);
 		const x = e.touches[0].clientX, dx = x - g.x0, dy = Math.abs(e.touches[0].clientY - g.y0);
 		if (!g.on) {
@@ -72,9 +66,10 @@ export function initWideFilesSwipe({ wide, can, pull }) {
 			g.on = true; g.x0 = x; document.activeElement?.blur?.(); pull.begin(e.timeStamp);
 		}
 		e.preventDefault(); pull.move(x - g.x0, e.timeStamp);
-	}, { passive: false });
-	document.addEventListener('touchend', (e) => stop(e.timeStamp, true));
-	document.addEventListener('touchcancel', (e) => stop(e.timeStamp, false));
+	};
+	const tend = (e) => stop(e.timeStamp, e.type === 'touchend');
+	document.addEventListener('touchmove', tmove, { passive: false });
+	document.addEventListener('touchend', tend); document.addEventListener('touchcancel', tend);
 }
 
 // From one picture of the chat to the next (js/picture-steps.js), loaded with the first file opened, not at boot (perf watch 2026-12-20: its
@@ -90,22 +85,24 @@ const SP = { on: false, f: 0.45, ready: false };
 const MIN = 0.2, MAX = 0.8, CLOSE_AT = 0.12;
 const SPLIT_SVG = iconSvg('split', 18);
 const FULL_SVG = iconSvg('fullscreen', 18), SIDE_SVG = iconSvg('columns', 18);
-// a wide tablet splits too (html.wsplit for app.css), and in portrait with the sidebar out the file covers the chat's column like a phone's
-// full screen (html.wport; Ben, 12-23: "act like iphone vertical when the side bar is out"). None saved: split on a tablet only in the
-// phone layout. The screen's orientation and size, never the window's height: the keyboard shrinks that (docs/features/file-viewer.md)
+// wide tablets: the split (html.wsplit) and the upright cover (html.wport); defaults and why: docs/features/file-viewer.md
 const splits = () => !STANDALONE && (!wide.matches || TABLET()), tall = () => !wide.matches || (screen.orientation?.type ? screen.orientation.type.startsWith('portrait') : innerHeight > innerWidth);
-// the saved choice, read once on first use; none saved: split on a tablet, full screen elsewhere (docs/features/file-viewer.md)
 const TABLET = () => Math.min(screen.width || 0, screen.height || 0) >= 700 && matchMedia('(pointer: coarse)').matches;
+// the saved choice, one per layout (Ben, 2026-12-23, iPad: "seeing vertical split on ipad"): the phone layout's (viewer-split) was
+// shared, so a split picked there (or saved while an iPad was in the phone layout) split the wide iPad layout too once it could split;
+// the wide one (viewer-split-wide) is unset until its own button is used, and unset means not split (the upright cover, side by side)
+const KEY = () => (wide.matches ? 'viewer-split-wide' : 'viewer-split');
+const choice = () => { const v = localStorage.getItem(KEY()); return v == null ? TABLET() && !wide.matches : v === '1'; };
 function load() {
 	if (SP.ready) return; SP.ready = true;
-	try { const saved = localStorage.getItem('viewer-split'); SP.on = saved == null ? TABLET() && !wide.matches : saved === '1'; let w0 = innerWidth; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; port(); if (localStorage.getItem('viewer-split') == null && TABLET() && SP.on === wide.matches) set(!wide.matches, false); }); /* a turn changes the width; the keyboard only the height */ SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
+	try { SP.on = choice(); let w0 = innerWidth, wd = wide.matches; addEventListener('resize', () => { if (innerWidth === w0) return; w0 = innerWidth; port(); if (wd !== wide.matches) { wd = wide.matches; if (SP.on !== choice()) set(choice(), false); } else if (localStorage.getItem(KEY()) == null && TABLET() && SP.on === wide.matches) set(!wide.matches, false); }); /* past 900 px: that layout's own choice; a turn changes the width, the keyboard only the height */ SP.f = Math.min(MAX, Math.max(MIN, Number(localStorage.getItem('viewer-splitf')) || SP.f)); } catch {}
 	$app.classList.toggle('vsplit', SP.on && !STANDALONE); $app.style.setProperty('--vsplit', String(SP.f)); document.documentElement.classList.toggle('wsplit', TABLET()); port();
 }
-const port = () => document.documentElement.classList.toggle('wport', TABLET() && wide.matches && tall()); // a wide tablet held upright
-const covers = () => wide.matches && !STANDALONE && document.documentElement.classList.contains('wport') && !$app.classList.contains('side-hidden'); // the sidebar out: the file covers the chat's column, or splits it, never beside it
+const port = () => document.documentElement.classList.toggle('wport', TABLET() && wide.matches && tall());
+const covers = () => wide.matches && !STANDALONE && document.documentElement.classList.contains('wport') && !$app.classList.contains('side-hidden');
 const on = () => { load(); return SP.on && splits(); };
 function set(v, keep = true) { // keep: also the default for chats with no record of their own (a restored chat's choice is not)
-	SP.on = v; if (keep) try { localStorage.setItem('viewer-split', v ? '1' : '0'); } catch {}
+	SP.on = v; if (keep) try { localStorage.setItem(KEY(), v ? '1' : '0'); } catch {}
 	$app.classList.toggle('vsplit', v && !STANDALONE);
 	for (const b of V.head?.querySelectorAll('.vsplitbtn') || []) paintBtn(b);
 }
@@ -153,17 +150,7 @@ function grip() {
 	});
 	return g;
 }
-/* The viewer follows each chat (Ben, 2026-11-30: "split screen and file viewer should follow each chat"). Each chat keeps its own
-   viewer: the file (or the files pane) it had open, split or full screen, and how far it was scrolled. Leaving a chat records it
-   (follow(from, to), called by openSession() in js/session.js on every switch, and pagehide for the open chat, so a reload
-   brings it back); arriving shows that chat's viewer, or closes the viewer when it had none, the files pane included (until
-   12-01 an open pane carried over to a chat with no viewer of its own and was then recorded for it, so it spread to every chat
-   visited: Ben, "opens it on other chats even if it wasn't open in that chat"; viewer-chats2 drops those records once). A
-   Following row in the pane keeps the pane for the chat it opens, on a wide screen (chat-sheets.js, paneAfter). Kept per
-   browser in localStorage viewer-chats2 ({id: {p, split, top, at}}, newest CHATS_MAX); a chat left while its file is still loading
-   keeps the record it had. Restoring a chat's split choice does not change the default (viewer-split) for chats with no record;
-   toggling the button does. A popped-out window restores its chat's viewer but records nothing. The other views (board, jobs…)
-   hide the viewer, and it is back with its chat. */
+// The viewer follows each chat: docs/features/file-viewer.md "js/viewer-split.js notes"
 const CHATS_KEY = 'viewer-chats2', CHATS_MAX = 200;
 // v2 (2026-12-01): the files pane no longer carries over, but it had been recorded for every chat it was carried into; those records go
 function migrate() {
@@ -183,7 +170,7 @@ function remember(id) {
 	if (!id || STANDALONE) return;
 	if (shown() && !settled()) return; // left while loading: the record it came with stays as it was
 	const m = chats();
-	if (shown()) m[id] = { p: V.cur, split: SP.on, at: Date.now() }; else delete m[id];
+	if (shown()) m[id] = { p: V.cur, split: SP.on, w: wide.matches, at: Date.now() }; else delete m[id]; // w: the layout the split choice was made in
 	const ids = Object.keys(m); if (ids.length > CHATS_MAX) for (const k of ids.sort((a, b) => (m[a].at || 0) - (m[b].at || 0)).slice(0, ids.length - CHATS_MAX)) delete m[k];
 	try { localStorage.setItem(CHATS_KEY, JSON.stringify(m)); } catch {}
 }
@@ -200,7 +187,8 @@ async function follow(from, to) {
 		V.chat = to || null;
 		const r = to && chats()[to];
 		if (!r) { closeViewer(); return; } // no viewer of its own, the files pane included (it carried over before: Ben, 12-01, "opens it on other chats even if it wasn't open in that chat")
-		if (Boolean(r.split) !== SP.on) set(Boolean(r.split), false);
+		const want = Boolean(r.w) === wide.matches ? Boolean(r.split) : choice(); // a chat's split comes back only in the layout it was chosen in (older records, with no w, were
+		if (want !== SP.on) set(want, false); // written in the wide layout too, when it could not split: their flag was the phone's choice)
 		if (!(shown() && V.cur === r.p && settled())) await openViewer(r.p); // the file's own place comes back with it (js/file-places.js; a PDF's page and zoom too)
 	} catch (e) { console.warn('viewer follow', e); }
 }
@@ -312,21 +300,7 @@ export function pageKeys(V, FILES) {
 	});
 }
 
-/* A live redraw keeps Ben's place (2026-12-04, task board: "when refreshing document view on change, should attempt to keep scroll
-   place in document"). keepPlace(root, pick) is called just before a preview's content is replaced (viewerRefresh's paintViewer, an
-   inline preview's redraw); the function it returns, called just after, puts the same text back at the same height. The scroller is
-   pick(root) (default: root itself), asked again after the redraw, as an inline code row's scrolling box is itself replaced. Per kind:
-   - Markdown, folders (anything with blocks): the first blocks at the top edge, matched by their text (a folder row by its path),
-     a block whose text is unique before and after first, so text added or removed above does not move what Ben is reading; else
-     the nearest heading above; else the same fraction of the scroll range.
-   - the source view (.vsrc, one fixed line height): the top line, found again by its text nearest its old number.
-   - a PDF or converted document (.zdocwrap, which scrolls itself): its zoom, page and place in the page (zoomDoc's _place/_restore).
-   - at the end (a growing log): stays at the end.
-   Layout that changes for a moment afterwards (pictures loading, wide tables measuring) is followed for SETTLE_MS (at most every
-   TICK_MS), with the browser's own scroll anchoring off meanwhile, until Ben scrolls: a wheel, touch, click or key, or a scroll
-   position other than the one last put (a fling or a scrollbar drag already under way). A newer redraw of the same root ends the
-   older one's follow.
-   Frames (an HTML page, a spreadsheet) have no scripts and are cross-origin: their own scroll is not readable and is not kept. */
+// A live redraw keeps Ben's place: docs/features/file-viewer.md "js/viewer-split.js notes"
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre:not(.vsrc):not(.vgut),tr,blockquote,dt,dd,hr,img,figure,.vrow';
 const HEAD = /^H[1-6]$/, SETTLE_MS = 2000, TICK_MS = 100, ANCHORS = 8, settling = new WeakMap();
 const keyOf = (el) => (el.matches('.vrow') ? 'r:' + (el.dataset.fp ?? el.getAttribute('href') ?? el.textContent) : el.tagName === 'IMG' ? 'i:' + el.getAttribute('src') : el.tagName + ':' + el.textContent.trim().slice(0, 240));
@@ -415,21 +389,7 @@ export function keepPlace(root, pick = (r) => r) {
 	return () => { applyPlace(root, pl, { pick }); };
 }
 
-/* A live redraw that does not flash, and shows what changed (Ben, 2026-12-04: "can we make the refresh flicker less", then "it
-   should at least not jump around. maybe a nice animation or shine or visual indication that the page was updated").
-   calmSwap(body, next, lh) runs after the new content is built and before it replaces the old (viewer.js paintViewer):
-   - Markdown: each top-level block of the new text that is the same as one shown (its source HTML, `_sig`, signed in md-zoom.js
-     when built) is swapped for the old element, so pictures do not load again, tables keep their measured layout, code keeps its
-     colours. Headings, and blocks holding one, stay the new ones (the outline holds those). The blocks that are new or changed get `.vchg`, a short accent
-     shine that fades; inside a changed list or table only the items or rows that changed. More than half the blocks changed (a
-     rewrite): the whole text fades in softly instead (`.vfresh`).
-   - the source view: the lines that changed (a common start and end cut off) get a band that fades (`.vchgl`); lines only
-     deleted, a thin line where they were.
-   - a PDF or converted document: each new page starts with the picture shown now, so the page never goes blank; the new
-     picture takes its place once it has loaded (an <img> keeps showing its picture while a new src loads).
-   The function it returns, called after the header's "Updated" mark is in, moves that mark to float just under the header (the
-   header's buttons no longer shift), and makes it a button when every change is out of view: "Updated ↑" / "↓", which scrolls
-   to the first change and shines it again. */
+// A live redraw that does not flash: docs/features/file-viewer.md "js/viewer-split.js notes"
 const LIST_PARTS = 'li, tr', HEADS = 'h1, h2, h3, h4, h5, h6';
 const shine = (els) => { for (const e of els) { e.classList.remove('vchg'); void e.offsetWidth; e.classList.add('vchg'); e.addEventListener('animationend', () => e.classList.remove('vchg'), { once: true }); } };
 function partsChanged(n, o) { // the items or rows of a changed list or table that were not there before (innermost)

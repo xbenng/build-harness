@@ -2,22 +2,25 @@
 // login hits a usage limit) and each profile's sign-in (lib/login.mjs). Moved out of server.mjs's route chain unchanged
 // (architecture review, stage 3); the two catch-all rows keep the chain's own method and path handling inside.
 import { promises as fs, mkdirSync } from 'node:fs';
+import { loadState } from '../lib/store.mjs';
 import path from 'node:path';
 import { json, body, HttpError } from '../lib/http.mjs';
 import { checkApiKey } from '../lib/spares.mjs';
 
-export function accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, addedAccounts, loginFor, loginExpiry }) {
+export function accountsRoutes({ chat, ACCOUNTS, DEFAULT_ACCOUNT, FILE_HOME, SP, SP_LINK, ACCT_FILE, loginFor, loginExpiry }) {
 	return [
 		['GET', '/api/accounts', ({ res }) => json(res, 200, { accounts: ACCOUNTS.map((a) => a.name), default: DEFAULT_ACCOUNT })],
 		['POST', '/api/accounts', async ({ req, res }) => {
 			const b = await body(req); const name = String(b.name || '').trim().toLowerCase();
 			if (!/^[a-z][a-z0-9-]{1,23}$/.test(name)) throw new HttpError(400, 'Use 2-24 letters, digits or dashes, starting with a letter.');
 			if (ACCOUNTS.some((a) => a.name === name)) throw new HttpError(409, 'There is already a profile with that name.');
+			const st = await loadState(ACCT_FILE, () => [], { isOk: Array.isArray }); // never saved over when it cannot be read (lib/store.mjs)
+			if (!st.writable) throw new HttpError(503, 'The list of added profiles could not be read, so a new one cannot be saved. Restart build once the file is readable again.');
 			const dir = path.join(FILE_HOME, `.claude-${name}`);
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			ACCOUNTS.push({ name, dir });
 			if (SP_LINK) SP.ensureImport(dir);
-			const list = addedAccounts().filter((a) => a.name !== name).concat({ name, dir, addedAt: Date.now() });
+			const list = st.data.filter((a) => a.name !== name).concat({ name, dir, addedAt: Date.now() });
 			await fs.writeFile(ACCT_FILE + '.tmp', JSON.stringify(list, null, 2)); await fs.rename(ACCT_FILE + '.tmp', ACCT_FILE);
 			chat.listCache = null;
 			return json(res, 201, { name, dir, accounts: ACCOUNTS.map((a) => a.name) });

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { Readable, Writable } from 'node:stream';
 import { promises as fsp } from 'node:fs';
+import { forgetMachine, sweepMachines } from './machine-cache.mjs';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
@@ -184,7 +185,7 @@ export class RemoteProcess extends EventEmitter {
 export class TranscriptCache {
 	// call(method, params): the machine's calls; root: this machine's cache folder, laid out like a Claude config folder
 	// search's full copies (lib/remote-search.mjs) live in this folder too: the cap leaves room for them, or the trim and search would delete and fetch each other's files for ever
-	constructor(call, root, { maxBytes = machineCacheBytes() + machineSearchBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
+	constructor(call, root, { maxBytes = machineCacheBytes() + machineSearchBytes() } = {}) { this.call = call; this.root = root; this.pulls = new Map(); this.holds = new Map(); this.maxBytes = maxBytes; this.trimAt = 0; }
 	local(rel, id = null) { return relPath(this.root, rel, id); } // null: not a transcript path (lib/machine-answers.mjs)
 
 	// Brings the session's transcript up to date here. Resolves { rel, file, size } or null when the machine has none (any cached
@@ -192,6 +193,7 @@ export class TranscriptCache {
 	// max: the most bytes it may be (a bigger one fails with ETOOBIG, nothing fetched). A pull already on its way with a smaller max is
 	// waited for, and asked again with this one if it was too small for its own (search copies ask for less than an open does)
 	pull(id, { max = COPY_MAX } = {}) {
+		const held = this.holds.get(id); if (held) return held.then(() => this.pull(id, { max })); // an SDK call is reading or writing it (hold)
 		const on = this.pulls.get(id);
 		if (on) return on.max >= max ? on.p : on.p.catch((e) => (e?.code === 'ETOOBIG' ? this.pull(id, { max }) : Promise.reject(e)));
 		const p = this._pull(id, max).finally(() => { if (this.pulls.get(id)?.p === p) this.pulls.delete(id); });
@@ -252,7 +254,7 @@ export class TranscriptCache {
 		let total = all.reduce((n, x) => n + x.size, 0); const gone = [];
 		for (const x of all.sort((a, b) => a.at - b.at)) {
 			if (total <= this.maxBytes) break;
-			if (x.id === keep || this.pulls.has(x.id)) continue;
+			if (x.id === keep || this.pulls.has(x.id) || this.holds.has(x.id)) continue;
 			await fsp.rm(x.p, { force: true }).catch(() => {}); await fsp.rm(x.p.slice(0, -6), { recursive: true, force: true }).catch(() => {}); // and its subagents folder
 			total -= x.size; gone.push(x.id);
 		}
@@ -278,13 +280,23 @@ export class TranscriptCache {
 			at = end;
 		}
 	}
-	// sends what changed in `dir` since `before` to the machine: new transcripts (a fork) whole, grown ones (a rename) by their new bytes
+	// hold(id, fn): fn runs with no pull of that transcript under way or started (a search copy's or an open's wait for it), so whatever
+	// the copy gains meanwhile was written here (audit DMST-3: the background search copies landed inside sdk()'s window and were
+	// sent back to the machine as local writes)
+	async hold(id, fn) {
+		while (this.holds.has(id)) await this.holds.get(id);
+		let done; const p = new Promise((r) => { done = r; }); this.holds.set(id, p);
+		try { await this.pulls.get(id)?.p.catch(() => {}); return await fn(); } finally { this.holds.delete(id); done(); }
+	}
+	// sends what an SDK call wrote in `dir` to the machine: the chat's own transcript's new bytes (a rename) and a transcript it made
+	// (a fork: `made`, not in `before`) whole; nothing else in the folder (other copies there come and go with search)
 	// pre: the Claude folder there the chat's transcript is in ("@<key>/" for a profile's, "" for the machine's own)
-	async push(dir, before, pre = '') {
-		const folder = path.basename(dir);
-		for (const [f, size] of await this.sizes(dir)) {
+	async push(dir, before, pre = '', { own, made } = {}) {
+		const folder = path.basename(dir), now = await this.sizes(dir);
+		for (const id of [own, made]) {
+			const f = id ? `${id}.jsonl` : null, size = f ? now.get(f) : null; if (size == null) continue;
 			const was = before.get(f), rel = `${pre}${folder}/${f}`;
-			if (was == null) await this.send(rel, await fsp.readFile(path.join(dir, f)), true);
+			if (was == null) { if (id === made) await this.send(rel, await fsp.readFile(path.join(dir, f)), true); }
 			else if (size > was) {
 				const fh = await fsp.open(path.join(dir, f), 'r'), buf = Buffer.alloc(size - was);
 				try { await fh.read(buf, 0, buf.length, was); } finally { await fh.close(); }
@@ -391,11 +403,15 @@ export class RemoteMachine {
 	// Claude folder there is the one its transcript is in (a fork goes beside it); the account only orders the call with others.
 	async sdk(account, cwd, fn, id) {
 		const found = id ? await this.cache.pull(id) : null;
-		const dir = found ? path.dirname(found.file) : null;
-		const before = dir ? await this.cache.sizes(dir) : null;
-		const result = await this.inAccount(account, () => fn({}), this.cache.root);
-		if (dir) await this.cache.push(dir, before, keyOfRel(found.rel) ? `@${keyOfRel(found.rel)}/` : '');
-		return result;
+		if (!found) return this.inAccount(account, () => fn({}), this.cache.root);
+		const dir = path.dirname(found.file);
+		return this.cache.hold(id, async () => { // no copy of this transcript lands meanwhile: what it gains, this call wrote
+			const before = await this.cache.sizes(dir);
+			const result = await this.inAccount(account, () => fn({}), this.cache.root);
+			const made = typeof result?.sessionId === 'string' && result.sessionId !== id ? result.sessionId : null; // forkSession's new transcript
+			await this.cache.push(dir, before, keyOfRel(found.rel) ? `@${keyOfRel(found.rel)}/` : '', { own: id, made });
+			return result;
+		});
 	}
 	// build's control tools (buildctl) for a chat here: build-mcp.mjs runs on the machine beside the agent and reaches build through the
 	// agent's loopback port, which the agent carries over the channel to build's control handler, gated by this chat's own token
@@ -564,6 +580,8 @@ export class RemoteMachines {
 	async keyNames() { return new Map((await this.list()).map((p) => [profileKey(p.name), p.name])); }
 	// every paired machine's chats (RemoteMachine.rows), for ChatManager.sessions()
 	async rows(account) { return (await Promise.all([...this.machines.machines.keys()].map((id) => this.get(id)?.rows(account) || []))).flat(); }
+	// a removed machine's folder here, and those of machines no longer paired: lib/machine-cache.mjs
+	forget(id, also = []) { return forgetMachine(this, id, also); } sweep(paired) { return sweepMachines(this, paired); }
 	get(id) {
 		if (!this.machines.get(id)) { this.byId.delete(id); return null; }
 		let m = this.byId.get(id);

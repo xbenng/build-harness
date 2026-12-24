@@ -11,13 +11,13 @@ import { MINUTES_MODELS, meetingMinutes } from '../lib/config.mjs';
 import { Keeper, NO_THINK, noThinkFirst, minutesModels, capTranscript, itemCounts, lostItems, cleanMinutes, lineTexts, titleOf, SRC, STATE, LIMITS } from '../lib/meeting-minutes.mjs';
 
 const SID = '11111111-2222-4333-8444-555555555555';
-const doc = (title = 'Komatsu sync', topics = '- [10:00] Pricing: {S1} wants a quote', actions = '- [ ] {S2}: send the quote (due Friday)', extra = '') => `# ${title}\nDate: 2026-11-30 · Attendees: {S1}, {S2}\n${extra}\n## Topics\n${topics}\n\n## Decisions\n- (none yet)\n\n## Action items\n${actions}\n\n## Open questions\n- (none yet)\n`;
+const doc = (title = 'Acme sync', topics = '- [10:00] Pricing: {S1} wants a quote', actions = '- [ ] {S2}: send the quote (due Friday)', extra = '') => `# ${title}\nDate: 2026-11-30 · Attendees: {S1}, {S2}\n${extra}\n## Topics\n${topics}\n\n## Decisions\n- (none yet)\n\n## Action items\n${actions}\n\n## Open questions\n- (none yet)\n`;
 const cfg = { off: false, model: 'fake-small', finalModel: 'fake-big', minLines: 15, everyMs: 120_000, minGapMs: 60_000 };
 
 async function rig({ answer = () => doc(), on = true } = {}) {
 	const dir = mkdtempSync(path.join(tmpdir(), 'mmin-'));
 	const meeting = new Meeting({ dir, svc: 'http://127.0.0.1:1' });
-	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Komatsu sync', project: 'parlay-engine' }), gapMs: 3_600_000, renderMs: 3_600_000, relabelMs: 5, log: { warn() {} } });
+	const records = new MeetingRecords({ dir, meeting, info: () => ({ title: 'Acme sync', project: 'quartz-engine' }), gapMs: 3_600_000, renderMs: 3_600_000, relabelMs: 5, log: { warn() {} } });
 	await records.init();
 	const reqs = [], timers = [], clock = { t: 1_000_000 }, events = [], st = { on };
 	let gate = null;
@@ -72,7 +72,7 @@ test('timing: EVERY_MS after the first new line, MIN_LINES at once, then never c
 		assert.equal(r.reqs[0].model, 'fake-small');
 		assert.match(r.reqs[0].text, /\{S1\} = Ana/);
 		assert.match(r.reqs[0].text, /\[\d\d:\d\d\] \{S1\}: line 0 about pricing/);
-		assert.match(r.reqs[0].text, /Meeting title: Komatsu sync/);
+		assert.match(r.reqs[0].text, /Meeting title: Acme sync/);
 		assert.match(r.reqs[0].text, /\(empty: start the file\)/);
 		assert.equal(r.reqs[0].system[0].text.startsWith('You are Claude Code'), true);
 		assert.match(r.src(), /\{S1\} wants a quote/, 'the source keeps tokens');
@@ -117,14 +117,14 @@ test('one call at a time per meeting; lines that come in during it wait for the 
 });
 
 test('the chat edits the source during a call: the result is thrown away and the pass runs again on the new file', async () => {
-	const r = await rig({ answer: (req, n) => (n === 1 ? doc('Komatsu sync', '- [10:00] first try') : doc('Komatsu sync', '- [10:00] second try')) });
+	const r = await rig({ answer: (req, n) => (n === 1 ? doc('Acme sync', '- [10:00] first try') : doc('Acme sync', '- [10:00] second try')) });
 	try {
 		lines(r, 15); await r.settle();
 		r.hold();
 		const p = r.keeper.run(r.mid());
 		await until(() => r.reqs.length === 1);
 		const f = path.join(r.records.dirOf(r.mid()), SRC);
-		writeFileSync(f, doc('Komatsu sync', '- [10:00] Ben says: Jess owns pricing')); // the chat's edit
+		writeFileSync(f, doc('Acme sync', '- [10:00] Ben says: Jess owns pricing')); // the chat's edit
 		r.release(); await p; await r.settle();
 		assert.equal(r.reqs.length, 2, 'ran again');
 		assert.match(r.reqs[1].text, /Jess owns pricing/, 'the second call saw the edited file');
@@ -183,7 +183,7 @@ test('an edit by the chat outside a pass is rendered when its turn ends', async 
 		await r.keeper.run(r.mid()); await r.settle();
 		const f = path.join(r.records.dirOf(r.mid()), SRC);
 		assert.equal(await r.keeper.sync(r.mid()), false, 'nothing newer');
-		writeFileSync(f, doc('Komatsu sync', '- [10:00] corrected by Ben'));
+		writeFileSync(f, doc('Acme sync', '- [10:00] corrected by Ben'));
 		const t = new Date(Date.now() + 5000); utimesSync(f, t, t);
 		r.meeting.fire('turn', SID);
 		for (let i = 0; i < 400 && !/corrected by Ben/.test(r.events.filter((e) => e.t === 'minutes').at(-1)?.md || ''); i++) await new Promise((x) => setTimeout(x, 5));
@@ -206,7 +206,7 @@ test('a page opening the stream gets the current minutes', async () => {
 
 test('final pass: stronger model over the whole transcript, summary, a better title unless Ben renamed it; failure and the writeMinutes hook', async () => {
 	const final = (title) => doc(title, '- [10:00] Pricing', '- [ ] {S2}: send the quote (owner unconfirmed)', '\n## Summary\nThey settled pricing.\n');
-	const r = await rig({ answer: (req) => (req.model === 'fake-big' ? final('Komatsu pricing decision') : doc()) });
+	const r = await rig({ answer: (req) => (req.model === 'fake-big' ? final('Acme pricing decision') : doc()) });
 	try {
 		lines(r, 15);
 		await r.keeper.run(r.mid()); await r.settle();
@@ -219,9 +219,9 @@ test('final pass: stronger model over the whole transcript, summary, a better ti
 		assert.equal(q.model, 'fake-big');
 		assert.match(q.text, /line 0 about pricing/); assert.match(q.text, /last words before the end/, 'the whole stretch');
 		assert.match(q.text, /Ben asked about the date/); assert.match(q.text, /Live minutes \(draft\)[^]*wants a quote/);
-		assert.equal(res.title, 'Komatsu pricing decision');
-		assert.equal(r.records.view(mid).title, 'Komatsu pricing decision', 'title applied');
-		assert.match(r.mdOf(), /## Summary/); assert.ok(r.records.view(mid).paths.folder.endsWith('komatsu-pricing-decision'));
+		assert.equal(res.title, 'Acme pricing decision');
+		assert.equal(r.records.view(mid).title, 'Acme pricing decision', 'title applied');
+		assert.match(r.mdOf(), /## Summary/); assert.ok(r.records.view(mid).paths.folder.endsWith('acme-pricing-decision'));
 		assert.equal(r.keeper.k(mid).seen, r.records.view(mid).to);
 		// summaryAsk: finished minutes, both paths in backticks; the old write-up when there are none
 		const ask = summaryAsk({ file: 'x.txt', lines: 3, speakers: [], loose: [] }, res);
@@ -333,7 +333,7 @@ test('a cut-off answer gets one compact-now retry before it counts; a file over 
 	try {
 		// the fake returns text only: model a cut-off through a client that reports stop_reason
 		const calls = []; let cut = 0;
-		r.keeper.client = { messages: { create: async (req) => { calls.push(req); return !cut++ ? { stop_reason: 'max_tokens', content: [{ type: 'text', text: '# T\n## Top' }], usage: { input_tokens: 10, output_tokens: 3000 } } : { stop_reason: 'end_turn', content: [{ type: 'text', text: doc('Komatsu sync', '- [10:00] ' + 'y'.repeat(cut > 1 ? 2500 : 5)) }], usage: { input_tokens: 20, output_tokens: 100 } }; } } };
+		r.keeper.client = { messages: { create: async (req) => { calls.push(req); return !cut++ ? { stop_reason: 'max_tokens', content: [{ type: 'text', text: '# T\n## Top' }], usage: { input_tokens: 10, output_tokens: 3000 } } : { stop_reason: 'end_turn', content: [{ type: 'text', text: doc('Acme sync', '- [10:00] ' + 'y'.repeat(cut > 1 ? 2500 : 5)) }], usage: { input_tokens: 20, output_tokens: 100 } }; } } };
 		lines(r, 25);
 		await r.keeper.run(r.mid()); await r.settle();
 		assert.equal(calls.length, 2); assert.match(calls[1].messages[0].content, /cut off for length: compact it NOW/);
@@ -342,7 +342,7 @@ test('a cut-off answer gets one compact-now retry before it counts; a file over 
 		assert.deepEqual([r.keeper.usage.live.calls, r.keeper.usage.live.in, r.keeper.usage.live.out], [2, 30, 3100]);
 		// a source over the budget: the prompt says to compact, and a much shorter answer is accepted
 		const f = path.join(r.records.dirOf(r.mid()), SRC);
-		writeFileSync(f, doc('Komatsu sync', '- [10:00] ' + 'long topic. '.repeat(700)));
+		writeFileSync(f, doc('Acme sync', '- [10:00] ' + 'long topic. '.repeat(700)));
 		lines(r, 2); calls.length = 0; cut = 2;
 		await r.keeper.run(r.mid()); await r.settle();
 		assert.match(calls[0].messages[0].content, /over the budget of about 5000: compact it NOW/);

@@ -8,7 +8,7 @@ import { nasOk } from './job-exec.mjs';
 import { RUN_ID } from './cjob-import.mjs';
 
 const DAY = 864e5, MIN = 6e4, DAILY_GRACE = 10 * MIN;
-const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } };
+const readJson = async (p) => { try { return JSON.parse(await fs.readFile(p, 'utf8')); } catch { return null; } }; // state-ok: run records, read only
 const idMs = (id) => { const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(id); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null; };
 
 /* The most recent scheduled time at or before `now`, and the gap to the one after it (the period). Several schedules merge.

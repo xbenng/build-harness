@@ -7,7 +7,7 @@
 // session is awake. Asleep sessions cost nothing: the transcript on disk is the
 // session, and the next message wakes it in about two seconds.
 
-import { nameChat, summarizeChat } from './autoname.mjs'; import { refuseGuarded } from './guarded-chat.mjs'; // a guarded job's run is never continued, forked, woken or summarized
+import { nameChat, summarizeChat } from './autoname.mjs'; import { noteTurn, statsOf } from './chat-stats.mjs'; import { refuseGuarded } from './guarded-chat.mjs'; // a guarded job's run is never continued, forked, woken or summarized
 import { query, startup, listSessions, getSessionInfo, getSessionMessages, getSubagentMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -178,7 +178,7 @@ export class View {
 			follows: this.mgr.follows ? this.mgr.follows.list(this.id) : [], // work this chat follows or was offered to follow (lib/follows.mjs)
 			queued: this.queued.map((q) => ({ id: q.id, text: q.text, images: q.images.length, files: q.files.length, reason: q.reason, now: q.now || undefined, cut: (q.cut && q.reason === UNSENT.after) || undefined })), pendingMove: pendingOf(meta.pendingMove), // pendingMove: a move waiting for the chat to go idle
 			model: live?.model || meta.model || meta.ran || null, chosen: meta.model || null, effort: EFFORTS.includes(meta.effort) ? meta.effort : null, ultracode: Boolean(meta.ultracode), systemPrompt: meta.systemPrompt || '', promptKind: kindOf(meta), promptKinds: kindsOf(meta), mode: live?.mode || meta.mode || 'bypassPermissions',
-			context: meta.context || null, compact: compactStatus(this.mgr, this), title: meta.title || this.sdkTitle || null, archived: Boolean(meta.archived),
+			context: meta.context || null, stats: statsOf(meta), compact: compactStatus(this.mgr, this), title: meta.title || this.sdkTitle || null, archived: Boolean(meta.archived),
 			notify: ['all', 'asks', 'off'].includes(meta.notify) ? meta.notify : null, muteUntil: (meta.muteUntil || 0) > Date.now() ? meta.muteUntil : null, board: meta.board || null, // the chat's bell (lib/notify.mjs)
 			pins: Array.isArray(meta.pins) ? meta.pins : [], // files, links, pictures and messages pinned in this chat (lib/pins.mjs)
 			hides: Array.isArray(meta.hides) ? meta.hides : [], // files, links and pictures hidden from the files pane (lib/pins.mjs)
@@ -474,7 +474,7 @@ export class Live {
 				v.emit({ t: 'result', ...(preempted ? { preempted: true } : {}), subtype: m.subtype, isError: Boolean(m.is_error), durationMs: m.duration_ms, turns: m.num_turns, cost: m.total_cost_usd, errors: errors.length ? errors : undefined, text: m.is_error ? clip(String(m.result || ''), 2000) : undefined }); onResult(this, m); for (const q of v.queued) delete q.cut; // messages sent into this turn that it never took in go out as the next turn; the turn a preempt was cutting is over
 				// the turn was refused for a usage limit: carry on with a spare login (ChatManager.failover; not awaited here, it ends this process)
 				const SP = this.mgr.spares, broke = this.spareBroke; this.spareBroke = null;
-				SP.spend(this.payer, this.costDelta(m.total_cost_usd), this.mgr.store, v.id); // API keys: what this turn cost, and this chat's share (apiSpent)
+				noteTurn(this.mgr.store, v.id, m.duration_ms); SP.spend(this.payer, this.costDelta(m.total_cost_usd), this.mgr.store, v.id); // API keys: what this turn cost, and this chat's share (apiSpent)
 				if (broke) SP.markBad(this.payer, broke.ms, broke.why);
 				else if (this.limitHit && isSpare(this.payer) && !SP.limitedFor(this.payer, this.model)) SP.markBad(this.payer, Math.max(60_000, this.retryAfter || 5 * 60_000), 'rate_limit'); // an API key's own rate limit (429), after Claude Code's retries: its retry-after, else 5 minutes
 				// out: the whole login, or only this chat's model's own cap on it (Fable's weekly cap: lib/spares.mjs limitScope). A 429 on the

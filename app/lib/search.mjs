@@ -133,7 +133,7 @@ export class Index {
 	async update(id, file) {
 		let st; try { st = statSync(file); } catch { return false; }
 		let d = this.docs.get(id);
-		if (!d && this.dir) { try { const j = JSON.parse(readFileSync(path.join(this.dir, id + '.json'), 'utf8')); if (j.v === VERSION && j.file === file && typeof j.text === 'string') { d = { file, off: j.off, size: j.size, mtime: j.mtime, files: new Map(Array.isArray(j.files) ? j.files.map((f) => [f.p, { at: f.at || 0, edit: Boolean(f.edit) }]) : []), refs: new Map(Array.isArray(j.refs) ? j.refs.map((x) => [x.k + '\0' + x.r, x]) : []) }; this.setText(id, d, j.text); } } catch {} }
+		if (!d && this.dir) { try { const j = JSON.parse(readFileSync(path.join(this.dir, id + '.json'), 'utf8')); if (j.v === VERSION && j.file === file && typeof j.text === 'string') { d = { file, off: j.off, size: j.size, mtime: j.mtime, files: new Map(Array.isArray(j.files) ? j.files.map((f) => [f.p, { at: f.at || 0, edit: Boolean(f.edit) }]) : []), refs: new Map(Array.isArray(j.refs) ? j.refs.map((x) => [x.k + '\0' + x.r, x]) : []) }; this.setText(id, d, j.text); } } catch {} } // state-ok: a cache
 		if (d && d.file === file && d.size === st.size && d.mtime === st.mtimeMs) return false;
 		let off = d && d.file === file && st.size >= d.off ? d.off : 0, text = off ? d.text : '';
 		const files = off && d.files ? new Map(d.files) : new Map(), refs = off && d.refs ? new Map(d.refs) : new Map();

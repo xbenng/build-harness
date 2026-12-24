@@ -179,6 +179,91 @@ test('a repo that must have a list refuses without one', () => {
 	assert.equal(g(d, ['push', '-q', 'pub', 'HEAD:refs/heads/req']).code, 0);
 });
 
+// History that must never be published (git config build.pushGuardNever): told by ancestry, not by what the commits say.
+// The rig: an unrelated line of history beside the public trunk, kept under a ref, as a repo has after its trunk moved to a public history.
+function withOldHistory() {
+	const x = repo(); const { d } = x;
+	g(d, ['checkout', '-q', '--orphan', 'old']); commit(d, 'old.txt', 'old one\n', 'old first'); commit(d, 'old.txt', 'old two\n', 'old second'); commit(d, 'old.txt', 'old three\n', 'old third');
+	g(d, ['update-ref', 'refs/kept/old-trunk', 'HEAD']); g(d, ['config', '--add', 'build.pushGuardNever', 'refs/kept/old-trunk']);
+	g(d, ['checkout', '-q', 'trunk']);
+	return x;
+}
+test('barred history: a branch cut from it is refused though its own commits are clean; the same change on the public trunk goes through', () => {
+	const { d, bare } = withOldHistory();
+	g(d, ['checkout', '-q', '-b', 'feature', 'refs/kept/old-trunk~1']); commit(d, 'f.txt', 'f\n', 'a clean change');
+	const r = g(d, ['push', '-q', 'pub', 'feature']);
+	assert.equal(r.code, 1); assert.match(r.err, /history that must never be published/); assert.match(r.err, /refs\/heads\/feature: shares commits with refs\/kept\/old-trunk/); assert.ok(!onRemote(bare, 'refs/heads/feature'));
+	// with no list at all the check still runs
+	const n = g(d, ['push', '-q', 'pub', 'feature'], { BUILD_PRIVATE_WORDS_FILE: '', BUILD_PRIVATE_NAMES_FILE: '' });
+	assert.equal(n.code, 1); assert.match(n.err, /must never be published/); assert.ok(!onRemote(bare, 'refs/heads/feature'));
+	// pushed by URL, and as a tag
+	assert.equal(g(d, ['push', '-q', bare, 'feature:refs/heads/by-url']).code, 1); assert.ok(!onRemote(bare, 'refs/heads/by-url'));
+	g(d, ['tag', '-a', '-m', 'a release', 'v9', 'feature']); assert.equal(g(d, ['push', '-q', 'pub', 'v9']).code, 1); assert.ok(!onRemote(bare, 'refs/tags/v9'));
+	// the change made again on the public trunk
+	g(d, ['checkout', '-q', '-b', 'feature2', 'trunk']); commit(d, 'f.txt', 'f\n', 'a clean change');
+	assert.equal(g(d, ['push', '-q', 'pub', 'feature2']).code, 0); assert.ok(onRemote(bare, 'refs/heads/feature2'));
+	// a merge that brings the old history in is that history too
+	assert.equal(g(d, ['merge', '-q', '--allow-unrelated-histories', '-m', 'bring it in', 'feature']).code, 0);
+	const m = g(d, ['push', '-q', 'pub', 'feature2']); assert.equal(m.code, 1); assert.match(m.err, /must never be published/);
+	assert.equal(g(bare, ['rev-parse', 'refs/heads/feature2']).out.trim(), g(d, ['rev-parse', 'feature2~1']).out.trim(), 'the remote still has the commit from before the merge');
+});
+test('barred history: several pushed at once, each named; history the remote already holds does not count; a name that is gone refuses every push', () => {
+	const { d, bare } = withOldHistory();
+	// the remote already holds the first old commit (published long ago): a branch on top of it shares nothing new with the barred history
+	assert.equal(g(d, ['push', '-q', '--no-verify', 'pub', 'refs/kept/old-trunk~2:refs/heads/published']).code, 0);
+	g(d, ['checkout', '-q', '-b', 'fine', 'refs/kept/old-trunk~2']); commit(d, 'g.txt', 'g\n', 'on what is public already');
+	assert.equal(g(d, ['push', '-q', 'pub', 'fine']).code, 0); assert.ok(onRemote(bare, 'refs/heads/fine'));
+	// one clean branch and one cut from the unpublished part, in one push: refused as a whole, the bad one named
+	g(d, ['checkout', '-q', '-b', 'ok', 'trunk']); commit(d, 'h.txt', 'h\n', 'clean');
+	g(d, ['checkout', '-q', '-b', 'bad', 'refs/kept/old-trunk']); commit(d, 'i.txt', 'i\n', 'clean too');
+	const r = g(d, ['push', '-q', 'pub', 'ok', 'bad']);
+	assert.equal(r.code, 1); assert.match(r.err, /refs\/heads\/bad: shares commits/); assert.doesNotMatch(r.err, /refs\/heads\/ok: shares/); assert.ok(!onRemote(bare, 'refs/heads/ok') && !onRemote(bare, 'refs/heads/bad'));
+	// a second barred history is checked as well
+	g(d, ['checkout', '-q', '--orphan', 'other']); commit(d, 'o.txt', 'o\n', 'another private line'); g(d, ['update-ref', 'refs/kept/other', 'HEAD']); g(d, ['config', '--add', 'build.pushGuardNever', 'refs/kept/other']);
+	const o = g(d, ['push', '-q', 'pub', 'other']); assert.equal(o.code, 1); assert.match(o.err, /shares commits with refs\/kept\/other/);
+	// the ref deleted: nothing can be told apart any more, so nothing is pushed, a clean branch included
+	g(d, ['update-ref', '-d', 'refs/kept/old-trunk']);
+	const gone = g(d, ['push', '-q', 'pub', 'ok']); assert.equal(gone.code, 1); assert.match(gone.err, /build\.pushGuardNever names refs\/kept\/old-trunk, which is no commit/); assert.ok(!onRemote(bare, 'refs/heads/ok'));
+	assert.match(gone.err, /Put the ref back/);
+	// an exempt remote and a folder on this machine are no publication: not checked
+	g(d, ['update-ref', 'refs/kept/old-trunk', 'bad~1']);
+	assert.equal(g(d, ['push', '-q', 'pub', 'bad']).code, 1);
+	g(d, ['config', 'build.pushGuardExempt', `${path.basename(bare).replace(/\./g, '\\.')}$`]);
+	assert.equal(g(d, ['push', '-q', 'pub', 'bad:refs/heads/to-exempt']).code, 0); assert.ok(onRemote(bare, 'refs/heads/to-exempt'));
+	g(d, ['config', '--unset', 'build.pushGuardExempt']);
+	assert.equal(g(d, ['push', '-q', 'pub', 'bad'], { BUILD_PUSH_GUARD_ALL: '' }).code, 0); assert.ok(onRemote(bare, 'refs/heads/bad'));
+});
+test('barred history: a replace ref or a grafts file that makes an old commit look like a root does not hide what the push sends', () => {
+	for (const how of ['replace', 'grafts']) {
+		const { d, bare } = withOldHistory();
+		g(d, ['checkout', '-q', '-b', 'onpart', 'refs/kept/old-trunk~1']); commit(d, 'f.txt', 'f\n', 'a clean change');
+		const old = (r) => g(d, ['rev-parse', r]).out.trim();
+		if (how === 'replace') { assert.equal(g(d, ['replace', '--graft', old('refs/kept/old-trunk')]).code, 0); assert.equal(g(d, ['replace', '--graft', old('refs/kept/old-trunk~1')]).code, 0); }
+		else fs.writeFileSync(path.join(d, '.git/info/grafts'), `${old('refs/kept/old-trunk')}\n${old('refs/kept/old-trunk~1')}\n`);
+		const r = g(d, ['push', '-q', 'pub', 'onpart']);
+		assert.equal(r.code, 1, `${how}: ${r.err}`); assert.match(r.err, /must never be published/); assert.ok(!onRemote(bare, 'refs/heads/onpart'), how);
+	}
+});
+test('barred history: tags of tags, every ref at once, and a history with merges crossing', () => {
+	const { d, bare } = withOldHistory();
+	// two old lines that merged into each other both ways (a criss-cross), barred at one of the two tips
+	g(d, ['checkout', '-q', '-b', 'x1', 'refs/kept/old-trunk']); commit(d, 'x1.txt', '1\n', 'x one');
+	g(d, ['checkout', '-q', '-b', 'x2', 'refs/kept/old-trunk']); commit(d, 'x2.txt', '2\n', 'x two');
+	g(d, ['checkout', '-q', '-b', 'm1', 'x1']); assert.equal(g(d, ['merge', '-q', '-m', 'one takes two', 'x2']).code, 0);
+	g(d, ['checkout', '-q', '-b', 'm2', 'x2']); assert.equal(g(d, ['merge', '-q', '-m', 'two takes one', 'x1']).code, 0);
+	g(d, ['update-ref', 'refs/kept/old-trunk', 'm1']);
+	g(d, ['checkout', '-q', '-b', 'onm2', 'm2']); commit(d, 'z.txt', 'z\n', 'clean');
+	assert.equal(g(d, ['push', '-q', 'pub', 'onm2']).code, 1); assert.ok(!onRemote(bare, 'refs/heads/onm2'));
+	// a tag of a tag of it
+	g(d, ['tag', '-a', '-m', 'inner', 't1', 'onm2']); g(d, ['tag', '-a', '-m', 'outer', 't2', 't1']);
+	assert.equal(g(d, ['push', '-q', 'pub', 't2']).code, 1); assert.ok(!onRemote(bare, 'refs/tags/t2'));
+	// everything at once: refused as a whole, the clean trunk included
+	g(d, ['checkout', '-q', 'trunk']); commit(d, 'c.txt', 'c\n', 'clean on the trunk');
+	const all = g(d, ['push', '-q', '--all', 'pub']); assert.equal(all.code, 1); assert.match(all.err, /refs\/heads\/onm2: shares commits/);
+	assert.equal(g(bare, ['rev-parse', 'refs/heads/trunk']).out.trim(), g(d, ['rev-parse', 'trunk~1']).out.trim(), 'nothing of that push arrived');
+	assert.equal(g(d, ['push', '-q', 'pub', 'trunk']).code, 0);
+});
+
 // the hook run directly, as git would: `pre-push <remote> <url>` with the refs on stdin
 function hook(d, remote, url, refs, env = {}) {
 	const r = spawnSync('bash', [path.join(HOOKS, 'pre-push'), remote, url], { cwd: d, input: refs, encoding: 'utf8', env: { ...clean, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', BUILD_PRIVATE_WORDS_FILE: WORDS, BUILD_PRIVATE_NAMES_FILE: NAMES, ...env } });

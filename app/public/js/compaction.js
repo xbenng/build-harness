@@ -88,3 +88,10 @@ export function compactSettings(prefs, { onSaved } = {}) {
 	return [h('div', { class: 'sub mb-2' },
 		'Where chats compact their context unless a chat has its own pick (its settings → Auto-compact at). Auto means the point Claude Code picks, 33k below the model window (about 967k in a 1M window, 367k in a 400k one), so long chats re-send hundreds of thousands of tokens with every message; compacting earlier cuts that, but ', h('b', null, 'it loses detail'), '. Lowest 70k. Scheduled runs use it too.'), box];
 }
+
+// chat-level usage under the Context rows (status.stats, lib/chat-stats.mjs): finished turns, time worked, cost at API prices
+export function usageRows(st) {
+	const x = st.stats; if (!x) return [h('h3', null, 'Usage'), h('div', { class: 'sub' }, 'Counts from the next finished turn.')];
+	const mins = Math.round(x.workMs / 60000), t = x.workMs < 60000 ? `${Math.round(x.workMs / 1000)} s` : mins < 90 ? `${mins} min` : `${(mins / 60).toFixed(1)} h`;
+	return [h('h3', null, 'Usage'), h('div', { class: 'sub' }, [`${x.turns} ${x.turns === 1 ? 'turn' : 'turns'}`, `${t} working`, x.cost ? `$${x.cost < 10 ? x.cost.toFixed(2) : Math.round(x.cost)} at API prices in all` : null].filter(Boolean).join(' · '))];
+}

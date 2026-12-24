@@ -1,0 +1,111 @@
+/* The Desktop page's home, its Add sheet and Remote computers (home.js, add.js, remote.js; Ben's pick A, 2026-12-23), and the look of every
+   sheet on the page. Tokens and components: docs/design/guide.md. Loaded after desk.css. */
+svg.i { display: block; flex: none; }
+.k-own { --c: var(--accent); } .k-win { --c: var(--info); } .k-mac { --c: var(--k-web); } .k-term { --c: var(--k-command); } .k-desk { --c: var(--muted); }
+
+/* buttons: secondary by default, .pri once per surface */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; margin: 0; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-8); background: none; color: var(--fg); font: 500 var(--fs-14)/20px "Barlow", system-ui, sans-serif; white-space: nowrap; }
+.btn:hover { background: var(--surface); }
+.btn.pri { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.btn.pri:hover { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+.btn.quiet { color: var(--muted); }
+.btn.danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn[hidden] { display: none; }
+@media (pointer: coarse) { .btn { min-height: 40px; } }
+.btn:focus-visible, .ib:focus-visible, .chip:focus-visible, .cchat:focus-visible, .cmenu button:focus-visible, .seg button:focus-visible, .tab:focus-visible, summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* the tabs: All, then every desktop by name with its kind's icon */
+.tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 8px; border-radius: var(--r-8); font: 500 var(--fs-13)/20px "Barlow", system-ui, sans-serif; }
+.tab .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab.on { border-color: var(--line-strong); box-shadow: var(--ring-on); }
+.tab .dot { flex: none; margin: 0; } .tab .i { flex: none; } .tab .tb { margin: 0; }
+.tab.all { flex: none; position: sticky; left: 0; z-index: 1; background: var(--bg); }
+.tab.all.on { background: var(--surface); }
+html.dock .tab.all, html.pop .tab.all { display: none !important; }
+html.athome #full, html.athome #add { display: none; }
+@media (max-width: 560px) {
+	html:not(.athome) .tab.all { padding: 0 6px; } html:not(.athome) .tab.all .tt { display: none; }
+	html:not(.athome) .tab.on { padding: 0 8px; } html:not(.athome) .tab.on .i { display: none; } /* the little room is for its name */
+	html:not(.athome) .tab:not(.on):not(.all) { display: none; } /* a phone switches through All */
+	html:not(.dock) #tabs { flex: 1 1 0; } /* ⋯ and ✕ at the right edge */
+	html:not(.dock) #stop, html:not(.dock) #inchat, html:not(.dock) #pip { display: none; } /* in the ⋯ sheet instead: All needs the room (without it ✕ was pushed off the edge) */
+}
+
+/* the page */
+.home { padding: 16px 20px 40px; padding-bottom: calc(40px + env(safe-area-inset-bottom)); color: var(--fg); }
+.hsec { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 0 8px; }
+.hsec h2 { margin: 0; font-size: var(--fs-18); line-height: 24px; }
+.hsec .dcount { color: var(--muted); font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
+.hsec .grow { flex: 1; }
+.home > .hsec:not(:first-child) { margin-top: 24px; }
+.home p.hempty { color: var(--muted); margin: 0 0 12px; } .home p.dfull { color: var(--warn); margin-top: 12px; }
+.home p.hempty .btn { margin-left: 8px; }
+.cards { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); margin: 0; }
+.card { min-width: 0; border-radius: var(--r-12); }
+.card:hover { border-color: var(--line-strong); }
+.cpic { display: block; width: 100%; padding: 0; border: 0; background: var(--stage-bg); cursor: pointer; }
+.cpic:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.card .cpic img { background: var(--stage-bg); }
+.card .tthumb { background: var(--stage-bg); }
+.card .cl { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
+.c1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); line-height: 20px; font-weight: 600; }
+.c1 .cmore { width: 28px; height: 28px; margin: -4px; } /* sp-ok: geometry: the button's box reaches past the text line, its dots line up with the edge */
+.kind { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 11em; height: 20px; padding: 0 6px; border-radius: var(--r-4); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font: 500 var(--fs-12)/16px "Barlow", system-ui, sans-serif; }
+.kind .kw { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cst { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--fs-13); line-height: 18px; }
+.cst .stx, .cst .chow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cst .stx { flex: 0 1 auto; } .cst .chow { flex: 0 1 auto; min-width: 0; margin-left: -2px; white-space: pre; } /* sp-ok: geometry: the gap before " · " */
+.cst.live .stx { color: var(--live); } .cst.bad, .cst.bad .stx { color: var(--bad); } .cst.bad .chow { color: var(--muted); }
+.sdot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted-2); }
+.sdot.live, .sdot.on { background: var(--live); box-shadow: none; } .sdot.seen { background: var(--accent); box-shadow: none; } .sdot.bad { background: var(--bad); box-shadow: none; }
+.sdot.live { animation: pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sdot.live { animation: none; } }
+.cchat { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--fg); font: 400 var(--fs-13)/18px "Barlow", system-ui, sans-serif; text-align: left; cursor: pointer; }
+.cchat span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cchat:hover span { text-decoration: underline; }
+.comps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 8px; }
+.comp { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 60px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-12); }
+.cic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--r-8); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); }
+.cmain { flex: 1; min-width: 0; }
+.cname { display: flex; align-items: center; gap: 6px; min-width: 0; } .cname b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-15); line-height: 20px; font-weight: 600; } .cname .tb { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp .cgo { flex: none; } .comp .cmore { flex: none; }
+.fold { margin-top: 20px; color: var(--muted); font-size: var(--fs-13); } .fold summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+.home .fold .row { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) {
+	.home { padding: 12px 12px 40px; }
+	.cards { grid-template-columns: 1fr 1fr; gap: 8px; }
+	.card .cl { padding: 8px; } .c1 { gap: 4px; } .c1 b { font-size: var(--fs-14); } .c1 .kind { padding: 0 4px; } .c1 .kind .kw { display: none; } /* its icon stays; the ⋯ menu and the tooltip have the words */
+	.comp .chow, .cname .tb .ta { display: none; } /* the address is in its ⋯ sheet */
+}
+/* touch: 44 px to hit, drawn smaller */
+@media (pointer: coarse) { .cmore, .cchat, .chip { position: relative; } .cmore::after { content: ''; position: absolute; inset: -8px; } .cchat::after { content: ''; position: absolute; inset: -4px 0 -12px; } }
+
+/* a card's menu */
+.cmenu { position: fixed; z-index: 25; min-width: 200px; max-width: calc(100vw - 16px); padding: 4px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); box-shadow: var(--shadow-2); }
+.cminfo { padding: 6px 12px; color: var(--muted); font-size: var(--fs-12); line-height: 16px; }
+.cmenu button { display: flex; align-items: center; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-8); background: none; color: var(--fg); font: 400 var(--fs-14)/20px "Barlow", system-ui, sans-serif; text-align: left; cursor: pointer; }
+.cmenu button:hover, .cmenu button:focus-visible { background: var(--line); } .cmenu button.danger { color: var(--bad); }
+@media (pointer: coarse) { .cmenu button { min-height: 44px; } }
+
+/* every sheet: a header with ✕, a grabber on the phone (swipe the header down to close) */
+#note { z-index: 30; } /* over a sheet: what a sheet's button says must be readable */
+.sh-box { background: var(--bg); border-radius: var(--r-16) var(--r-16) 0 0; box-shadow: var(--shadow-3); }
+@media (min-width: 700px) { .sh-box { width: min(560px, 100%); border-radius: var(--r-16); } }
+.sh-hd { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
+.sh-hd h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-16); line-height: 24px; font-weight: 600; }
+@media (max-width: 699px) { .sh-hd { touch-action: none; padding-top: 8px; } .sh-hd::before { content: ''; position: absolute; left: calc(50% - 18px); top: -8px; width: 36px; height: 4px; border-radius: var(--r-4); background: var(--line-strong); } }
+.sh-box input, .sh-box textarea, .sh-box select { background: var(--sunken); border-color: var(--line-strong); font-family: "Barlow", system-ui, sans-serif; }
+.sh-box .row.end { justify-content: flex-end; margin-top: 20px; } .sh-box .row .first { margin-right: auto; }
+.sh-box .f { display: block; margin: 12px 0 0; color: var(--muted); font-size: var(--fs-13); line-height: 18px; } .sh-box .f > input, .sh-box .f > .chips { margin-top: 4px; }
+.sh-box .segbody > .f:first-child { margin-top: 0; }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; } .fgrid > * { min-width: 0; } .fgrid .wide { grid-column: 1 / -1; }
+.sh-box .fold { margin-top: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-8); background: none; color: var(--muted); font: 500 var(--fs-13)/18px "Barlow", system-ui, sans-serif; cursor: pointer; }
+.chip.on { border-color: var(--line-strong); background: var(--surface); color: var(--fg); box-shadow: var(--ring-on); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: var(--r-12); background: var(--sunken); }
+.seg button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 0; border-radius: var(--r-8); background: none; color: var(--muted); font: 500 var(--fs-13)/16px "Barlow", system-ui, sans-serif; cursor: pointer; }
+.seg button.on { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-1); }
+.sh-box .comps { grid-template-columns: 1fr; }
+.cmdrow { margin-top: 12px; } .cmdrow code { background: var(--sunken); } .qrrow { margin-top: 12px; }

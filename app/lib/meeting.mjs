@@ -33,6 +33,7 @@ import { appendFileSync, readFileSync, writeFileSync, mkdirSync, existsSync, ren
 export function putFile(file, data) { const tmp = `${file}.tmp`; writeFileSync(tmp, data); renameSync(tmp, file); }
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
+import { loadStateSync } from './store.mjs';
 import { echoesPrompt } from './meeting-glossary.mjs';
 import { VOICE, keyOf } from './voices.mjs';
 import { mergeAlike } from './meeting-merge.mjs';
@@ -121,11 +122,11 @@ export class Meeting {
 		};
 		s.lines = rd('jsonl'); s.loaded = s.lines.length;
 		for (const e of rd('emb.jsonl')) s.embs.set(e.n, e);
-		try { const j = JSON.parse(pre ? pre.json : readFileSync(this.path(id, 'json'), 'utf8')); for (const k of ['sent', 'on', 'names', 'alias', 'next', 'revised', 'auto', 'rejected', 'namedAt', 'keepAudio', 'headcount']) if (j[k] !== undefined) s[k] = j[k]; } catch {}
+		let j = {}; if (pre) { try { j = JSON.parse(pre.json) || {}; } catch {} } else { const r = loadStateSync(this.path(id, 'json'), () => ({})); j = r.data; if (!r.writable) s.readOnly = true; } /* unreadable: never saved over (lib/store.mjs) */ for (const k of ['sent', 'on', 'names', 'alias', 'next', 'revised', 'auto', 'rejected', 'namedAt', 'keepAudio', 'headcount']) if (j[k] !== undefined) s[k] = j[k];
 		this.m.set(id, s);
 		return s;
 	}
-	save(id) { const s = this.get(id); putFile(this.path(id, 'json'), JSON.stringify({ sent: s.sent, on: s.on, names: s.names, alias: s.alias, next: s.next, revised: s.revised, auto: s.auto, rejected: s.rejected, namedAt: s.namedAt, keepAudio: s.keepAudio, headcount: s.headcount || 0 })); }
+	save(id) { const s = this.get(id); if (s.readOnly) return; putFile(this.path(id, 'json'), JSON.stringify({ sent: s.sent, on: s.on, names: s.names, alias: s.alias, next: s.next, revised: s.revised, auto: s.auto, rejected: s.rejected, namedAt: s.namedAt, keepAudio: s.keepAudio, headcount: s.headcount || 0 })); }
 	emit(s, ev) { for (const f of s.subs) f(ev); }
 	// more listeners than the watcher's `onLine` (lib/meeting-records.mjs): on('line', (id, line, idx) => …), on('relabel', (id) => …)
 	// (speaker names or groups changed), on('end', (id) => …) (End & summarize). A throwing listener never breaks the meeting.

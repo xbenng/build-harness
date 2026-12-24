@@ -27,8 +27,8 @@
 // (store meta sideOf: a quick hidden answer, not work to resume), meeting hosts (they have no view), and chats that already have an
 // after-restart wake (the deploying chat's own).
 import path from 'node:path';
-import { readFile, writeFile, rename, rm } from 'node:fs/promises';
-import { readJson, writeJsonAtomic } from './store.mjs';
+import { writeFile, rename, rm } from 'node:fs/promises';
+import { loadState, writeJsonAtomic } from './store.mjs';
 import { workTasks, monitors } from './failover.mjs';
 
 export const MARKER = 'restart-wakes.json';
@@ -75,8 +75,8 @@ export function message({ why, commit, by, cause }) {
 // Called once from the SIGTERM handler. Returns what it did (also written into the marker), or null when there was nothing to do.
 export async function recordInterrupted({ chat, wakes, dataDir, now = Date.now, log = console.log }) {
 	const file = path.join(dataDir, MARKER);
-	const m = readJson(file, null);
-	if (!m || typeof m !== 'object' || m.recordedAt) return null;
+	const r = await loadState(file, null), m = r.data; // a marker: read once, acted on, then written as recorded (never from an empty one)
+	if (!m || m.recordedAt || !r.writable) return null;
 	if (!fresh(m, now)) return null;
 	const max = capOf(m);
 	const hooked = (id) => wakes.waiting(id).some((w) => w.when?.after_restart);
@@ -108,9 +108,7 @@ async function wakeAll({ wakes, m, all, max, now, boot }) {
 	return { ...m, recordedAt: now(), max, chats: done, ...(failed.length ? { failed } : {}), ...(skipped.length ? { skipped } : {}) };
 }
 
-async function readJsonFile(file) {
-	try { return JSON.parse(await readFile(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.error('[restart wakes] cannot read', file, e.message); return null; }
-}
+async function readJsonFile(file) { return (await loadState(file, null)).data; } // a bad one is set aside and told; unreadable or missing: null
 async function writeJsonFile(file, data) { const tmp = `${file}.tmp`; await writeFile(tmp, `${JSON.stringify(data)}\n`); await rename(tmp, file); }
 
 // At boot, before Wakes.start(): a fresh marker the old server never recorded (it was hung, or killed before its SIGTERM handler ran)
@@ -119,7 +117,7 @@ export async function recordAtBoot({ wakes, dataDir, now = Date.now, log = conso
 	const file = path.join(dataDir, MARKER);
 	const m = await readJsonFile(file);
 	if (!m || typeof m !== 'object' || m.recordedAt || !fresh(m, now)) return null;
-	const snap = await readJsonFile(path.join(dataDir, SNAPSHOT));
+	const sn = await loadState(path.join(dataDir, SNAPSHOT), null), snap = sn.data; if (!sn.writable) return null; // the snapshot could not be read: leave the marker unrecorded rather than wake nobody
 	const max = capOf(m);
 	const hooked = (id) => wakes.waiting(id).some((w) => w.when?.after_restart);
 	const all = max && Array.isArray(snap?.chats) ? snap.chats.filter((c) => c && typeof c.id === 'string' && /^[\w-]{8,64}$/.test(c.id) && !hooked(c.id))

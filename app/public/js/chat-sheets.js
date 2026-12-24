@@ -286,7 +286,7 @@ function thoughtSheet(account, text = '', back = null, kept = null) {
 let CPM = null; const compactMod = () => (CPM ||= import('/js/compaction.js').catch((e) => { CPM = null; throw e; }));
 function compactSection(st) {
 	const box = h('div', { class: 'mlist compactlist' }, h('div', { class: 'mrow mwait' }, icon('narrow', 18), h('b', null, 'Auto-compact at'), h('span', { class: 'mstate' }, 'Checking…')));
-	compactMod().then((m) => { if (box.isConnected) box.replaceWith(m.compactRows(st, { closeSheet })); }, (e) => { box.querySelector('.mstate').textContent = `Could not load: ${e.message}`; });
+	compactMod().then((m) => { if (box.isConnected) box.replaceWith(m.compactRows(st, { closeSheet }), ...m.usageRows(st)); }, (e) => { box.querySelector('.mstate').textContent = `Could not load: ${e.message}`; });
 	return box;
 }
 let SSM = null; const shareMod = () => (SSM ||= import('/js/share-sheet.js').catch((e) => { SSM = null; throw e; }));
@@ -344,7 +344,7 @@ function chatPromptBox(st) {
 let VSP = null; const vaultMod = () => (VSP ||= import('/js/vault-sheet.js').then((m) => m.initVaultSheet({ openSheet }), (e) => { VSP = null; throw e; })); // Secrets for this chat: loaded on first use
 function settingsSheet(focusName) { // true: F2, the name field; anything else: the current model is focused. The model list is always open (Ben 2026-12-02: no two-tap model picker)
 	const st = S.status; if (!st) return;
-	const patch = async (body, after) => { try { await api('PATCH', `/api/sessions/${st.id}`, body); after?.(); loadSessions(); } catch (e) { fail(e); } };
+	const patch = async (body, after, undo) => { try { await api('PATCH', `/api/sessions/${st.id}`, body); after?.(); loadSessions(); } catch (e) { undo?.(); fail(e); } }; // undo: put back what was drawn before the save (audit DPGE-1: a failed effort save left the knob on the unsaved stop)
 	const row = S.sessions.find((s) => s.id === st.id);
 	// the name commits on Enter (and closes) or on leaving the field (stays open): there is no Rename button any more (Ben 2026-12-02, design review P2-2)
 	let named = $('title').textContent;
@@ -375,23 +375,27 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 	// the session's own model and effort untouched: shown as they are, never "fixed" behind his back (the SDK maps an unsupported level itself)
 	const fit = () => { const s = stops(); if (!s.length || (pend.model === cur.model && pend.want === cur.effort)) { pend.effort = pend.want; return; } if (s.includes(pend.want)) { pend.effort = pend.want; return; } const w = EFF.indexOf(pend.want); pend.effort = [...s].reverse().find((l) => l !== 'default' && EFF.indexOf(l) <= w) || 'default'; };
 	const setEff = (l) => { pend.want = pend.effort = l; };
+	const pick = (l) => { if (pend.model !== cur.model || l === cur.effort) { setEff(l); paintEff(); return; } patch({ effort: l }, () => { cur.effort = l; setEff(l); paintEff(); }, () => paintEff()); }; // a stop picked by pointer: at once on the chat's own model (a failed save puts the knob back), else pending like ←→
 	const paintEff = (focus) => {
 		// the box is rebuilt: whatever in it had focus (the slider, a stop, the switch) gets it back
 		const a = document.activeElement, had = a && effBox.contains(a) ? (a.closest('.ultra') ? 'ultra' : 'slider') : null;
 		focus = focus === true ? 'slider' : focus || had;
 		fit(); const s = stops(), i = Math.max(0, s.indexOf(pend.effort)), dirty = pend.model !== cur.model || pend.effort !== cur.effort || pend.ultracode !== cur.ultracode;
 		const slider = s.length ? h('div', { class: 'effslider', role: 'slider', tabindex: '0', 'aria-label': 'Effort', 'aria-valuemin': '0', 'aria-valuemax': String(s.length - 1), 'aria-valuenow': String(i), 'aria-valuetext': effName(s[i]), style: `--n:${s.length - 1};--i:${i}` },
-			h('div', { class: 'efftrack' }, h('i', { class: 'efffill' }), s.map((l, k) => h('button', { type: 'button', tabindex: '-1', class: 'effstop' + (k <= i ? ' lit' : '') + (k === i ? ' on' : ''), title: effName(l), 'aria-label': effName(l), style: `--k:${k}`, onclick: () => { if (pend.model === cur.model) patch({ effort: l }, () => { cur.effort = l; setEff(l); paintEff(); }); else { setEff(l); paintEff(); } } }))),
+			h('div', { class: 'efftrack' }, h('i', { class: 'efffill' }), s.map((l, k) => h('button', { type: 'button', tabindex: '-1', class: 'effstop' + (k <= i ? ' lit' : '') + (k === i ? ' on' : ''), title: effName(l), 'aria-label': effName(l), style: `--k:${k}`, onclick: (e) => { if (!e.detail) pick(l); } }))), // a pointer's tap is the slider's pointerup below; this is for a screen reader's click (detail 0)
 			h('div', { class: 'efflabels' }, s.map((l, k) => h('span', { class: k === i ? 'on' : '', style: `--k:${k}` }, effName(l))))) : h('div', { class: 'sub' }, 'This model has no effort setting.');
-		if (s.length > 1) { // drag (or tap) anywhere on the track: the knob follows the pointer, the choice applies on release
-			const track = slider.querySelector('.efftrack'), stopEls = [...track.querySelectorAll('.effstop')];
+		if (s.length > 1) { // drag sideways (or tap) anywhere on the track: the knob follows the pointer, the choice applies on release
+			// audit DPGE-1 (2026-12-23): a finger or pen decides after SLOP px: sideways = the slider's drag; vertical = the sheet's scroll or pull down, saves nothing; no move = a tap on that stop. A mouse drags from the press
+			const track = slider.querySelector('.efftrack'), stopEls = [...track.querySelectorAll('.effstop')], SLOP = 8;
 			const at = (e) => { const r = track.getBoundingClientRect(); return Math.max(0, Math.min(s.length - 1, Math.round((e.clientX - r.left) / Math.max(r.width, 1) * (s.length - 1)))); };
-			let drag = -1;
+			let drag = -1, g = null; // g: this press: its pointer, start point and axis ('x' the slider's, 'y' a scroll or the sheet's, null not yet known: a tap so far)
 			const show = (k) => { drag = k; slider.style.setProperty('--i', k); stopEls.forEach((b, j) => { b.classList.toggle('lit', j <= k); b.classList.toggle('on', j === k); }); slider.querySelectorAll('.efflabels span').forEach((b, j) => b.classList.toggle('on', j === k)); };
-			slider.addEventListener('pointerdown', (e) => { if (e.button) return; slider.setPointerCapture(e.pointerId); slider.focus({ preventScroll: true }); show(at(e)); });
-			slider.addEventListener('pointermove', (e) => { if (drag >= 0 && slider.hasPointerCapture(e.pointerId)) show(at(e)); });
-			slider.addEventListener('pointerup', (e) => { if (drag < 0) return; const l = s[at(e)]; drag = -1; if (pend.model === cur.model) { if (l !== cur.effort) patch({ effort: l }, () => { cur.effort = l; setEff(l); paintEff(); }); else { setEff(l); paintEff(); } } else { setEff(l); paintEff(); } });
-			slider.addEventListener('pointercancel', () => { if (drag >= 0) { drag = -1; paintEff(); } });
+			const take = (e) => { g.ax = 'x'; try { slider.setPointerCapture(e.pointerId); } catch {} slider.focus({ preventScroll: true }); show(at(e)); };
+			const drop = () => { g = null; if (drag >= 0) { drag = -1; paintEff(); } };
+			slider.addEventListener('pointerdown', (e) => { if (e.button || g) return; g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ax: null }; if (e.pointerType === 'mouse') take(e); });
+			slider.addEventListener('pointermove', (e) => { if (!g || e.pointerId !== g.id) return; if (!g.ax) { const dx = e.clientX - g.x0, dy = e.clientY - g.y0; if (Math.hypot(dx, dy) < SLOP) return; if (Math.abs(dy) > Math.abs(dx)) { g.ax = 'y'; return; } take(e); } if (g.ax === 'x') show(at(e)); });
+			slider.addEventListener('pointerup', (e) => { if (!g || e.pointerId !== g.id) return; const ax = g.ax; if (ax === 'y' || $('sheet').classList.contains('dragging')) { drop(); return; } g = null; if (!ax) { slider.focus({ preventScroll: true }); show(at(e)); } drag = -1; pick(s[at(e)]); }); // a tap shows its stop at once
+			slider.addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.id) drop(); }); // the browser took the touch for a scroll
 		}
 		const ultra = h('button', { type: 'button', class: 'ultra' + (pend.ultracode ? ' on' : ''), role: 'switch', 'aria-checked': String(pend.ultracode), title: 'U', onclick: (e) => {
 				if (!e.detail) { pend.ultracode = !pend.ultracode; paintEff('ultra'); return; } // Space by keyboard: pending, like U
@@ -442,6 +446,7 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 			h('button', { class: 'btn sm', type: 'button', onclick: () => { closeSheet(); cancelMove(st); } }, 'Cancel move')) : null,
 		lbl('Open'),
 		h('div', { class: 'row chatbtns' },
+			h('button', { class: 'btn sm', type: 'button', title: 'A copy of this chat to carry on from', onclick: async () => { try { const r = await api('POST', `/api/sessions/${st.id}/fork`, {}); closeSheet(); await loadSessions(); go(`#/s/${r.id}`); toast('Forked. This is the copy.'); } catch (e) { fail(e); } } }, icon('fork', 18), 'Fork'),
 			h('button', { class: 'btn sm', type: 'button', title: `Files (${CTRL}E)`, onclick: () => { closeSheet(); toggleFiles(); } }, icon('files', 18), 'Files'),
 			h('button', { class: 'btn sm', type: 'button', title: kl('A shell in this chat\'s folder and account (⌃` toggles the terminal, ⌃⇧` opens a new one)'), onclick: () => { closeSheet(); openTermHere(st.id); } }, icon('terminal', 18), 'Terminal'), st.machine ? h('button', { class: 'btn sm', type: 'button', title: `Open this chat's folder on ${st.machineName} in VS Code`, onclick: () => { closeSheet(); import('/js/machine-code.js').then((c) => c.openInCode({ id: st.machine, name: st.machineName }, { path: st.cwd }, { desktop: fine, settings: openSheet }), fail); } }, icon('vscode', 18), 'VS Code') : null,
 			h('button', { class: 'btn sm', type: 'button', title: 'Dock a desktop beside this chat: one it started, another one running here, or one of your tunnel machines', onclick: () => deskSheet(st)?.catch?.(fail) }, icon('desktop', 18), 'Desktop'),
@@ -460,7 +465,6 @@ function settingsSheet(focusName) { // true: F2, the name field; anything else: 
 		h('h3', null, 'Context'), ctxLine, compactSection(st), // Auto-compact at, Compact now, Compact and keep a summary note (js/compaction.js)
 		st.bgTasks.length ? [h('h3', null, 'Running in the background'), st.bgTasks.map((t) => h('div', { class: 'opt' }, h('span', { class: 'ol' }, h('b', null, t.description || t.type), h('span', null, t.type === 'local_bash' ? 'shell command' : t.type === 'local_agent' ? 'subagent' : t.type)), t.type === 'local_agent' ? h('button', { class: 'pill-btn', type: 'button', onclick: () => subagentSheet(st.id, t) }, 'Open') : t.hasOutput ? h('button', { class: 'pill-btn', type: 'button', onclick: () => taskOutputSheet(st.id, t) }, 'Output') : null, h('button', { class: 'pill-btn', type: 'button', onclick: async (e) => { e.target.disabled = true; await api('POST', `/api/sessions/${st.id}/stop-task`, { taskId: t.id }).catch(fail); closeSheet(); } }, 'Stop')))] : null,
 		h('div', { class: 'row more' },
-			h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { const r = await api('POST', `/api/sessions/${st.id}/fork`, {}); closeSheet(); await loadSessions(); go(`#/s/${r.id}`); toast('Forked. This is the copy.'); } catch (e) { fail(e); } } }, icon('fork', 18), 'Fork'),
 			h('button', { class: 'btn sm', type: 'button', disabled: Boolean(st.restartWanted), title: 'Loads new settings, MCP servers, plugins and skills. The conversation stays.', onclick: () => import('/js/restart-claude.js').then((m) => m.restartClaude(st.id)).then(closeSheet, fail) }, icon('refresh', 18), st.restartWanted ? 'Restarts when done' : 'Restart Claude'),
 			h('button', { class: 'btn sm', type: 'button', disabled: !st.awake || st.state !== 'idle' || st.bgTasks.length > 0 || st.tasks?.some((t) => t.background), onclick: () => api('POST', `/api/sessions/${st.id}/sleep`, {}).then(closeSheet, fail) }, icon('sleep', 18), 'Sleep now')),
 		h('div', { class: 'sub mt-3' }, `Chat id ${st.id.slice(0, 8)} · claude --resume ${st.id}`)

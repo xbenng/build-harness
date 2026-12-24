@@ -22,7 +22,9 @@ export class MachineProjects {
 		this.cache = new Map(); // id -> { at, home, roots, dirs, platform, flight }
 		this.kept = new Map(); // id -> Kept; loadKept() runs once the machine list is read (lib/machines-wire.mjs)
 	}
-	keptOf(id) { let k = this.kept.get(id); if (!k && this.dir) this.kept.set(id, k = new Kept(path.join(this.dir, id, 'projects.json'))); return k || null; }
+	// a removed machine: its kept file stops being written and is not made again (lib/machines-wire.mjs deletes the folder); -> the write under way
+	forget(id) { (this.gone ||= new Set()).add(id); this.cache.delete(id); const k = this.kept.get(id); this.kept.delete(id); return k ? k.stop() : Promise.resolve(); }
+	keptOf(id) { if (this.gone?.has(id)) return null; let k = this.kept.get(id); if (!k && this.dir) this.kept.set(id, k = new Kept(path.join(this.dir, id, 'projects.json'))); return k || null; }
 	// what each machine had when build last saw it: listed (marked offline) until it is asked again; at 0, so an online one is asked at once
 	async loadKept() {
 		for (const id of this.ids()) {
@@ -74,7 +76,7 @@ export class MachineProjects {
 			await this.keptOf(id)?.save({ home: c.home, roots: c.roots, dirs: c.dirs }); // the flight ends once it is on disk (Kept.save never rejects)
 		}, () => { c.at = this.now(); /* an older agent (no projects.list) or a dropped link: home and recent folders only, asked again later */ })
 			.finally(() => { c.flight = null; });
-		this.cache.set(id, c);
+		if (!this.gone?.has(id)) this.cache.set(id, c);
 		return c.flight;
 	}
 	// folders on machine `id` completing a typed path (absolute or ~)

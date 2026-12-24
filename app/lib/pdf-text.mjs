@@ -46,7 +46,7 @@ export function createPdfText({ dataDir, slot = (fn) => fn(), bin = 'pdftotext',
 	const run = (args) => new Promise((resolve) => execFile(bin, args, { timeout, killSignal: 'SIGKILL', maxBuffer: OUT_MAX }, (err, stdout) => resolve(err ? null : String(stdout))));
 	async function text(real, page, key) {
 		const file = path.join(dir, `${key}-${page}.json`);
-		try { const got = JSON.parse(await fs.readFile(file, 'utf8')); if (got?.v === VERSION) return got; } catch {}
+		try { const got = JSON.parse(await fs.readFile(file, 'utf8')); if (got?.v === VERSION) return got; } catch {} // state-ok: a cache
 		const out = await slot(() => run(['-bbox-layout', '-enc', 'UTF-8', '-f', String(page), '-l', String(page), real, '-']));
 		if (out == null) return null;
 		const ans = parseBboxLayout(out);

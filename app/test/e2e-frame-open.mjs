@@ -53,7 +53,7 @@ try {
 		await f.evaluate(() => nativeOpen('https://example.com/from-frame', '_blank', 'noopener')); // eslint-disable-line no-undef
 		await sleep(200);
 		const o = await topOpened(p), own = await f.evaluate(() => window.__opened);
-		check(`${src}: build's page opened the frame's link`, o.length === 1 && o[0].u === 'https://example.com/from-frame' && o[0].n === '_blank' && o[0].f === 'noopener', JSON.stringify(o));
+		check(`${src}: build's page opened the frame's link`, o.length === 1 && o[0].u === 'https://example.com/from-frame' && o[0].n === '_blank' && o[0].f === '' /* noopener dropped: js/frame-open.js */, JSON.stringify(o));
 		check(`${src}: the frame did not open it itself (the app would refuse that)`, own.length === 0, JSON.stringify(own));
 		await p.evaluate(() => { window.__opened = []; });
 		await f.evaluate(() => nativeOpen('vscode://file/etc/passwd', '_blank', '')); // eslint-disable-line no-undef

@@ -10,12 +10,16 @@
 //   7 style    page JS (app/public/**/*.js, not concepts/ or vendor/) sets no fixed look inline: a style: '…' / cssText = '…' string with
 //              nothing computed in it is a class instead (utilities in public/tokens.css; design guide, audit #19). A line may say
 //              `style-ok: why` for a deliberate one (a value cleared again at run time)                                   absolute
+//   8 state    server code (server.mjs, lib/**, routes/**) parses no file it read in the same expression (JSON.parse(… readFile …)):
+//              a state file goes through loadState()/loadStateSync() in lib/store.mjs, which sets a bad one aside and never saves over
+//              one it could not read (public issue #117). A line may say `state-ok: why` (a cache, a record read and never rewritten from
+//              what was read, another program's file). A read and a parse on different lines is not seen: reviewers   absolute
 // (Rule 6, page modules do nothing at load, is scripts/check-loadtime.mjs: it evaluates them.)
 // Ratchet = a count may stay or fall, never rise. For sync, env and exit a fall must be recorded (a count below its baseline fails:
 // run --update, so the slack cannot be refilled later; these change rarely). A file that got shorter only gets a note: sizes move with
 // every edit, and failing on that would make each edit of a big file a baseline edit and a rebase conflict (Ben asked what the guards
 // cost the iteration cycle, 2026-11-30). A file missing from scripts/arch-baseline.json is allowed 0 (size: 600).
-// Known gaps, left to reviewers (performance lens): helpers that wrap sync IO (readJson, writeJsonAtomic in lib/store.mjs), aliases
+// Known gaps, left to reviewers (performance lens): helpers that wrap sync IO (loadStateSync, writeJsonAtomic in lib/store.mjs), aliases
 // built another way than the forms listed in SYNC_ALIASES/ENV/EXIT, and sync calls on the NAS.
 // Files come from `git ls-files` (tracked or staged) inside a git checkout, else from the folders: git add a new file to have it checked.
 // Usage: node scripts/check-arch.mjs [--root DIR] [--baseline FILE] [--update [--rise "reason"]]
@@ -209,6 +213,16 @@ function compare() {
 		read(f).split('\n').forEach((line, i) => {
 			if (/^\s*(\/\/|\*|\/\*)/.test(line) || /style-ok:/.test(line)) return;
 			for (const re of STATIC_STYLE) for (const m of line.matchAll(re)) problems.push(`rule style: ${f}:${i + 1} sets a fixed look inline (${m[0].slice(0, 60)}): use a class (utilities such as mt-2, gap-2, ai-c in app/public/tokens.css, or a component rule), or add \`style-ok: why\` on the line if it must stay`);
+		});
+	}
+
+	// rule 8: state files through the loader (lib/store.mjs), or a `state-ok: why` on the line
+	const PARSE_READ = /JSON\.parse\([^;]*?\breadFile(?:Sync)?\s*\(/;
+	for (const f of serverFiles) {
+		if (f === 'app/lib/store.mjs') continue;
+		read(f).split('\n').forEach((line, i) => {
+			if (/^\s*(\/\/|\*|\/\*)/.test(line) || /state-ok:/.test(line) || !PARSE_READ.test(line)) return;
+			problems.push(`rule state: ${f}:${i + 1} parses a file it reads in place: a state file goes through loadState() / loadStateSync() in lib/store.mjs (a bad one is set aside, one it cannot read is never saved over); anything else says \`state-ok: why\` on the line (a cache, a record never rewritten from what was read, another program's file)`);
 		});
 	}
 

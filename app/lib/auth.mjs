@@ -14,7 +14,7 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { USER_NAME, cap } from './site.mjs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, chmodSync } from 'node:fs';
-import { readJson } from './store.mjs';
+import { loadStateSync } from './store.mjs';
 import path from 'node:path';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -25,15 +25,14 @@ export class Auth {
 	constructor({ file }) {
 		this.file = file;
 		mkdirSync(path.dirname(file), { recursive: true });
-		this.data = readJson(file, {}); // a bad file is set aside, not a boot crash (architecture review, 2026-11-25)
-		if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
+		const r = loadStateSync(file, () => ({})); this.data = r.data; this.readOnly = !r.writable; // a bad file is set aside, an unreadable one left as it is and never saved over (lib/store.mjs)
 		this.data.passkeys ||= [];
 		this.data.secret ||= randomBytes(32).toString('hex');
 		this.data.userId ||= b64u(randomBytes(16));
 		this.challenges = new Map(); // challenge -> { purpose, exp, reqId }
 		this.save();
 	}
-	save() { const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.data, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
+	save() { if (this.readOnly) return; const tmp = `${this.file}.${process.pid}.tmp`; writeFileSync(tmp, JSON.stringify(this.data, null, 1)); chmodSync(tmp, 0o600); renameSync(tmp, this.file); }
 	get locked() { return this.data.passkeys.length > 0; }
 
 	/* ----- session cookie ----- */

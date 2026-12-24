@@ -31,7 +31,7 @@ import { initViewHistory } from '/js/view-history.js';
 import { initKeyHints } from '/js/keyhints.js';
 import { initHints } from '/js/hints.js';
 import { $, smooth, hooks, h, api, toast, lsSet, tabTitle, pageTitle, setSite, ownsSwipe } from '/js/core.js';
-import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge } from '/js/gesture.js';
+import { upStroke, along, wheelStroke, leftScrollable, initCoastTap, stopCoast, dragEdge, followTouch } from '/js/gesture.js';
 import { paintFailover } from '/js/apicost.js'; import { paintNotFrom } from '/js/sysmsg.js'; import { initSpokenView } from '/js/spoken-view.js'; import { initImeGuard, letter, layoutChar, labels } from '/js/keys.js'; import { initShortcuts } from '/js/shortcuts.js';
 hooks.locked = (...a) => showLock(...a); // api() shows the lock screen on a 401 'locked'
 /* Build client. Consumes one thing per session: a replayable event log over
@@ -378,11 +378,14 @@ const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform 
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 // height of a throwaway fixed element; `name` lets a test override what a unit resolves to
 function probe(name, css) { const d = document.createElement('div'); d.dataset.probe = name; d.style.cssText = `position:fixed;left:0;top:0;width:1px;visibility:hidden;pointer-events:none;${css}`; document.body.append(d); const r = Math.round(d.getBoundingClientRect().height); d.remove(); return r; }
+// tall: the box's no-keyboard height per width; iOS 26 shrinks the box itself under the keyboard (docs/features/sidebar-and-keyboard.md, 2026-12-23)
+const tall = new Map(), touchScreen = matchMedia('(pointer: coarse)'), editing = () => touchScreen.matches && !!document.activeElement?.matches?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 function fit() {
 	const vv = window.visualViewport, root = document.documentElement;
 	const box = probe('fixed', 'bottom:0');
 	const zoomed = !!vv && vv.scale > 1.02, top = vv && !zoomed ? vv.offsetTop : 0, visible = vv && !zoomed ? vv.height : box; // a pinch-zoomed page shrinks visualViewport: not the keyboard
-	const keyboard = box - visible > KEYBOARD_MIN;
+	const keyboard = box - visible > KEYBOARD_MIN || editing() && (tall.get(innerWidth) ?? box) - box > KEYBOARD_MIN;
+	if (!keyboard) tall.set(innerWidth, editing() ? Math.max(tall.get(innerWidth) ?? 0, box) : box); // grows only while typing
 	const lost = standalone() ? Math.max(0, probe('lvh', 'height:100lvh') - box) : 0;
 	root.classList.toggle('kb', keyboard);
 	// Ben, 2026-11-06: in a Safari TAB the form bar (and iOS 26's address pill) already sit above the visual viewport,
@@ -491,7 +494,7 @@ if (fine) $('new').title = `New: a quick thought, or a chat in a project (${ALT}
 	let saved = DEF; try { saved = Number(localStorage.getItem(KEY)) || DEF; } catch {}
 	set(saved, false);
 	addEventListener('resize', () => set(saved, false));
-	dragEdge(grip, { dir: 1, width: () => $('drawer').getBoundingClientRect().width, set: (w, keep) => (saved = set(w, keep)), snaps: () => [DEF], reset: () => { saved = set(DEF, true); }, tap: () => toggleSidebar(true) }); // shared with the viewer's edge (js/gesture.js): touch, a double tap resets, a mouse click hides
+	dragEdge(grip, { dir: 1, width: () => $('drawer').getBoundingClientRect().width, set: (w, keep) => (saved = set(w, keep)), snaps: () => [DEF], reset: () => { saved = set(DEF, true); }, tap: () => toggleSidebar(true) });
 	grip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSidebar(true); $('menu').focus(); return; } const d = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0; if (d) { e.preventDefault(); saved = set(saved + d, true); } });
 })();
 window.visualViewport?.addEventListener('resize', fit); window.visualViewport?.addEventListener('scroll', fit); addEventListener('resize', fit); addEventListener('pageshow', fit); fit(); if (window.ResizeObserver) { const box = document.createElement('div'); box.className = 'vp-watch'; box.setAttribute('aria-hidden', 'true'); document.body.append(box); new ResizeObserver(() => fit()).observe(box); } // iOS 26 shrinks the fixed layout box a moment after visualViewport, with no resize event: without this the keyboard counted twice (Quick thought sheet a keyboard above the keys, 2026-12-20; docs/features/sidebar-and-keyboard.md)
@@ -644,7 +647,7 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 		if (mode === 'open') { e.preventDefault(); set(Math.max(0, Math.min(w, dx))); }
 		else if (dx < -12) { e.preventDefault(); set(Math.max(0, w + dx)); }
 	};
-	document.addEventListener('touchstart', (e) => start(e), { passive: false });
+	document.addEventListener('touchstart', (e) => { start(e); if (x0 != null && !F) followTouch(e, move, end); }, { passive: false }); // the touched line may be redrawn mid-stroke (gesture.js followTouch)
 	document.addEventListener('touchmove', (e) => move(e), { passive: false });
 	const end = (e, fr = null) => {
 		if (x0 == null || fr !== F) return; x0 = null; F = null; FT = null;

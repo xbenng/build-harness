@@ -8,6 +8,7 @@
 //   generated.jsonl   { sha, notes, none, fallback } for commits that came with no Release-Note line (Haiku, or the subject when it fails)
 //   state.json        { seq, seenUpTo, pushedUpTo, lastPushAt, tell }
 import fs from 'node:fs/promises';
+import { loadState } from './store.mjs';
 import path from 'node:path';
 import { parseGenerated, entryNotes, pendingShas, tellable, AREAS, NOTE_MAX } from './release-notes-core.mjs';
 import { inQuiet } from './notify.mjs';
@@ -58,7 +59,7 @@ export class ReleaseNotes {
 		this.entries = (await readLines(path.join(this.dir, 'entries.jsonl'))).filter((e) => Number.isInteger(e.id));
 		for (const e of this.entries) for (const c of e.commits || []) this.shas.add(c.sha);
 		for (const g of await readLines(path.join(this.dir, 'generated.jsonl'))) if (SHA.test(g.sha)) this.gen.set(g.sha, g);
-		try { Object.assign(this.state, JSON.parse(await fs.readFile(path.join(this.dir, 'state.json'), 'utf8'))); } catch {}
+		const st = await loadState(path.join(this.dir, 'state.json'), () => ({})); Object.assign(this.state, st.data); this.readOnly = !st.writable; // unreadable at start: left as it is, never saved over (lib/store.mjs)
 		this.state.seq = Math.max(this.state.seq || 0, ...this.entries.map((e) => e.id));
 		this.sort();
 		this.latest = 0; for (const e of this.entries) if (tellable(e) && e.id > this.latest) this.latest = e.id;
@@ -68,6 +69,7 @@ export class ReleaseNotes {
 	queue(fn) { const w = this.writing.then(fn); this.writing = w.catch((e) => this.log('[release-notes] write', e.message)); return w; }
 	async append(file, obj) { await this.queue(() => fs.appendFile(path.join(this.dir, file), JSON.stringify(obj) + '\n', { mode: 0o600 })); }
 	async saveState() {
+		if (this.readOnly) return;
 		const f = path.join(this.dir, 'state.json'), s = JSON.stringify(this.state);
 		await this.queue(async () => { const t = `${f}.${process.pid}.tmp`; await fs.writeFile(t, s, { mode: 0o600 }); await fs.rename(t, f); });
 	}
@@ -99,7 +101,7 @@ export class ReleaseNotes {
 		let n = 0;
 		for (const name of names) {
 			const f = path.join(this.inbox, name);
-			let body; try { body = JSON.parse(await fs.readFile(f, 'utf8')); } catch (err) { if (err.code === 'ENOENT') continue; await fs.rename(f, `${f}.bad`).catch(() => {}); this.log(`[release-notes] ${name}: ${err.message}`); continue; }
+			let body; try { body = JSON.parse(await fs.readFile(f, 'utf8')); } catch (err) { if (err.code === 'ENOENT') continue; await fs.rename(f, `${f}.bad`).catch(() => {}); this.log(`[release-notes] ${name}: ${err.message}`); continue; } // state-ok: an inbox drop file: a bad one is moved aside as .bad
 			try { for (const item of Array.isArray(body) ? body : body.entries || [body]) if (await this.add(item)) n++; await fs.rm(f, { force: true }); }
 			catch (err) { await fs.rename(f, `${f}.bad`).catch(() => {}); this.log(`[release-notes] ${name}: ${err.message}`); }
 		}

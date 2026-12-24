@@ -169,7 +169,7 @@ export class Glossary {
 			}
 			const ast = await within(fs.stat(path.join(d, AUTO)).catch(() => null), io), as = sigOf(ast);
 			if (as !== c.aSig) {
-				let j = null; if (ast) { try { j = JSON.parse(await within(fs.readFile(path.join(d, AUTO), 'utf8'), io)); } catch {} }
+				let j = null; if (ast) { try { j = JSON.parse(await within(fs.readFile(path.join(d, AUTO), 'utf8'), io)); } catch {} } // state-ok: derived glossary, rebuilt when missing or bad
 				c.auto = Array.isArray(j?.terms) ? j.terms.filter((x) => typeof x === 'string').map((x) => clean(x).slice(0, LIM.TERM)).filter(Boolean).slice(0, LIM.AUTO_MAX) : [];
 				c.autoSig = typeof j?.sig === 'string' ? j.sig : ''; c.aSig = as; c.ver++;
 			}

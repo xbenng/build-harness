@@ -80,7 +80,7 @@ export class History {
 				const { id, file, row } = this.queue.shift();
 				let st; try { st = await fs.stat(file); } catch { continue; }
 				let dg = this.digests.get(id);
-				if (!dg) { try { const j = JSON.parse(await fs.readFile(path.join(this.dir, id + '.json'), 'utf8')); if (j?.v === VERSION && j.id === id && j.files && typeof j.files === 'object') dg = j; } catch {} }
+				if (!dg) { try { const j = JSON.parse(await fs.readFile(path.join(this.dir, id + '.json'), 'utf8')); if (j?.v === VERSION && j.id === id && j.files && typeof j.files === 'object') dg = j; } catch {} } // state-ok: a cache
 				if (!dg || dg.off > st.size || (dg.ino && dg.ino !== st.ino)) dg = { v: VERSION, id, off: 0, cwd: row.cwd || '', files: {} }; // a transcript that shrank or is another file now was rewritten (a rewind, a move): read it again
 				dg.ino = st.ino;
 				dg.title = this.titleOf(id, row) || row.customTitle || row.summary || dg.title || id.slice(0, 8); dg.account = row.account || dg.account || null;
