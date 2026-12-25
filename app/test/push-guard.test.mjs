@@ -295,3 +295,24 @@ test('an ssh alias is a publication; a guard that cannot run stops only a push t
 	g(d, ['config', '--unset', 'build.pushGuardExempt']);
 	const r2 = run2('alias', 'gh:o/r.git'); assert.equal(r2.status, 1); assert.match(r2.stderr, /could not run .*not pushed/);
 });
+
+test('the check on a push of the trunk: run when the repo has one, its failure stops the push, and a repo without scripts/check.sh has nothing to run', () => {
+	const { d } = repo(); const head = g(d, ['rev-parse', 'HEAD']).out.trim();
+	const line = `refs/heads/master ${head} refs/heads/master ${'0'.repeat(40)}\n`;
+	// no scripts/check.sh: the hooks are shared with a repo that has none
+	const none = hook(d, 'pub', '.', line); assert.equal(none.code, 0, none.err); assert.match(none.err, /no scripts\/check\.sh in this repo; nothing to run for refs\/heads\/master/);
+	assert.equal(hook(d, 'pub', '.', line.replace(/master/g, 'main')).code, 0, 'the same for a trunk called main');
+	// the commit being pushed has a check and the tree here does not (the file deleted, another branch checked out): not let through
+	fs.mkdirSync(path.join(d, 'scripts')); fs.writeFileSync(path.join(d, 'scripts/check.sh'), '#!/bin/sh\nexit 0\n'); fs.chmodSync(path.join(d, 'scripts/check.sh'), 0o755);
+	g(d, ['add', '-A']); g(d, ['commit', '-qm', 'a check']); const withCheck = g(d, ['rev-parse', 'HEAD']).out.trim(); fs.rmSync(path.join(d, 'scripts'), { recursive: true });
+	const gone = hook(d, 'pub', '.', `refs/heads/master ${withCheck} refs/heads/master ${'0'.repeat(40)}\n`); assert.equal(gone.code, 1, gone.err); assert.match(gone.err, /scripts\/check\.sh failed/);
+	// one that fails, then one that passes
+	fs.mkdirSync(path.join(d, 'scripts')); const c = path.join(d, 'scripts/check.sh');
+	fs.writeFileSync(c, '#!/bin/sh\necho "check ran" >&2\nexit 1\n'); fs.chmodSync(c, 0o755);
+	const bad = hook(d, 'pub', '.', line); assert.equal(bad.code, 1); assert.match(bad.err, /check ran/); assert.match(bad.err, /scripts\/check\.sh failed/);
+	fs.writeFileSync(c, '#!/bin/sh\necho "check ran" >&2\nexit 0\n');
+	const ok = hook(d, 'pub', '.', line); assert.equal(ok.code, 0, ok.err); assert.match(ok.err, /check ran/);
+	// another branch is not the trunk: nothing runs
+	fs.writeFileSync(c, '#!/bin/sh\nexit 1\n');
+	assert.equal(hook(d, 'pub', '.', `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n`).code, 0);
+});

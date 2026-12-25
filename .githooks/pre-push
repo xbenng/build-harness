@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs scripts/check.sh when the push updates refs/heads/master (or main, the public repo's branch) (master lands by `git push . HEAD:master`, so no merge hook would fire).
 # A tree that already passed check.sh (clean, same tree hash) is not checked again (2026-12-01).
-# Active since 2026-11-26 (Ben: "turn it on"; `git config core.hooksPath .githooks`). Skip once with `git push --no-verify`.
+# Active when `git config core.hooksPath` names this folder. Skip once with `git push --no-verify`.
 # git exports GIT_DIR and friends to hooks: drop them, or a test that runs git in a temp folder would act on this repo.
 unset $(git rev-parse --local-env-vars)
 refs="$(cat)"
@@ -26,6 +26,10 @@ fi
 while read -r _lref lsha rref _rsha; do
 	if [[ ( $rref == refs/heads/master || $rref == refs/heads/main ) && ! $lsha =~ ^0+$ ]]; then
 		root="$(git rev-parse --show-toplevel)"
+		# a repo with no scripts/check.sh has nothing to run here. Only when the commit being pushed has none either: a tree that
+		# merely lacks the file (another branch checked out, the file deleted) is not a reason to let the trunk through unchecked.
+		if [[ ! -f "$root/scripts/check.sh" ]] && ! git cat-file -e "$lsha:scripts/check.sh" 2>/dev/null; then
+			echo "pre-push: no scripts/check.sh in this repo; nothing to run for $rref" >&2; continue; fi
 		# the check runs in the tree being pushed from; a push of another branch's commit needs that tree checked out
 		[[ "$(git rev-parse HEAD)" == "$lsha" ]] || echo "pre-push: checking the working tree, which is not $lsha" >&2
 		# the same tree already passed scripts/check.sh (it writes the tree hash to <git dir>/check-ok on a clean tree): no second run
