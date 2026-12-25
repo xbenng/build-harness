@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.25-2",
+    "edge": "2026.12.25-3",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.25-3",
+      "date": "2026-12-25",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.25-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:8d2594b9792ead36dc2692394565680b7638e8aa7c045d2d28946ce715364a6d",
+          "sizeBytes": 4045267073
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.25-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:abdd07a256328a647052f5a57d0f4b59294d1d0118a6bb4faab8928303739c5f",
+          "sizeBytes": 2682168844
+        }
+      },
+      "changes": [
+        "The control-tool test asks about a chat that really is empty"
+      ]
+    },
     {
       "version": "2026.12.25-2",
       "date": "2026-12-25",
