@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.25-3",
+    "edge": "2026.12.25-4",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.25-4",
+      "date": "2026-12-25",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.25-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:5c0821eca75a11fe4b9312c63e5480344432fbedfaadb66b693b4af0c0a55396",
+          "sizeBytes": 4045288671
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.25-4",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:05be742b597f6c617dcc5abe0a59861cdde5bb248d1e0c39c315ff7d75f245d1",
+          "sizeBytes": 2682168098
+        }
+      },
+      "changes": [
+        "Pre-push: a repo with no scripts/check.sh has nothing to run"
+      ]
+    },
     {
       "version": "2026.12.25-3",
       "date": "2026-12-25",
