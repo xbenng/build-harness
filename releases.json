@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.24-6",
+    "edge": "2026.12.24-7",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.24-7",
+      "date": "2026-12-25",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-7",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:70350c2e4cd0b68645d745e54dce194a03176c68ab9b24749d9944b18956b39a",
+          "sizeBytes": 4045255616
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-7",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:7ae5801d1be908498d2f9b4e38437848beeed7924a29f40cafa6b49ef3f26ddc",
+          "sizeBytes": 2682173662
+        }
+      },
+      "changes": [
+        "README: shorter opening; session and mode detail moves to Two modes, credit to Licence",
+        "README: laid out like the feature tour, with stills from it (made-up demo data); no platform checklist",
+        "README: present build as an app for every platform, not phone-only"
+      ]
+    },
     {
       "version": "2026.12.24-6",
       "date": "2026-12-24",
