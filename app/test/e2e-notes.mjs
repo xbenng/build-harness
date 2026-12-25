@@ -4,8 +4,9 @@
 import { chromium } from 'playwright';
 import { openAllSettings } from './lib/settings.mjs';
 import { SHELL_EXE } from './lib/chrome-path.mjs';
+import { end } from './lib/end.mjs';
 const [base] = process.argv.slice(2);
-if (!base) { console.error('usage: e2e-notes.mjs <base>'); process.exit(2); }
+if (!base) { console.error('usage: e2e-notes.mjs <base>'); process.exitCode = 2; throw new Error('usage'); }
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? ` (${extra})` : ''}`); };
 const req = async (m, p, b) => { const r = await fetch(base + p, { method: m, headers: { 'content-type': 'application/json' }, body: b && JSON.stringify(b) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
@@ -57,4 +58,4 @@ for (const [vp, scheme] of [[{ width: 1300, height: 900 }, 'light'], [{ width: 1
 }
 await browser.close();
 console.log(failed ? `${failed} failed` : 'all ok');
-process.exit(failed ? 1 : 0);
+end(failed ? 1 : 0);
