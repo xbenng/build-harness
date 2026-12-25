@@ -316,9 +316,10 @@ async function merge(r, t) {
 		toast(x.skipped.length ? `Moved ${x.moved.length}; ${x.skipped.length} kept (${trunc(x.skipped[0].why, 60)}).` : `Merged ${x.moved.length} note${x.moved.length === 1 ? '' : 's'} into ${t.name}.`); // no Undo: the notes are in their new folder, where Move can take them on
 	} catch (e) { fail(e); }
 }
-// a leftover worktree's real project: the longest listed folder its name starts with
+// a leftover worktree's real project: the longest listed folder its name starts with (a Windows folder, c--Users-..., in either case: issue #149)
 function suggestFor(r) {
-	let best = null; for (const f of MM.data?.folders || []) if (f.account === r.account && r.folder.startsWith(f.folder + '-') && (!best || f.folder.length > best.folder.length)) best = f;
+	const fold = (f) => (/^[a-z]--/i.test(f) ? f.toLowerCase() : f);
+	let best = null; for (const f of MM.data?.folders || []) if (f.account === r.account && fold(r.folder).startsWith(fold(f.folder) + '-') && (!best || f.folder.length > best.folder.length)) best = f;
 	return best;
 }
 // the places a note can go: listed projects, projects with chats and no memory yet, and each profile's Home
