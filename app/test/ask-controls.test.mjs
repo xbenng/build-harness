@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 const { ChatManager, ASK_ANSWER, askDoneEv } = await import('../lib/chat.mjs');
 const { askTools } = await import('../lib/asktools.mjs');
+const { openSecretIds } = await import('../lib/asks.mjs');
 
 function setup() {
 	const metas = {};
@@ -167,6 +168,16 @@ test('cancel_secret withdraws the newest open form (or all), ends a request_secr
 		const unknown = await call('cancel_secret', { form_id: 'nope' });
 		assert.equal(unknown.isError, true); assert.match(textOf(unknown), /no secret form nope/);
 	} finally { if (old === undefined) delete process.env.SECRET_ROOTS; else process.env.SECRET_ROOTS = old; }
+});
+
+test('forms or cards posted in the same millisecond: the last one posted is the newest', async (t) => {
+	t.mock.method(Date, 'now', () => 1_800_000_000_000);
+	const { mgr, v, call, Q } = setup();
+	for (const id of ['toolu_sa', 'toolu_sb', 'toolu_sc']) mgr.openSecret(v, id, { label: id });
+	assert.deepEqual(openSecretIds(mgr, 's1'), ['toolu_sc', 'toolu_sb', 'toolu_sa']);
+	assert.match(textOf(await call('cancel_secret', {})), /Withdrew secret form \[toolu_sc\]/);
+	for (const id of ['toolu_a', 'toolu_b']) mgr.openAsk(v, id, Q);
+	assert.match(textOf(await call('cancel_question', {})), /Withdrew card \[toolu_b\]/);
 });
 
 test('cancel_secret is not offered when the secret tool is off', async () => {
