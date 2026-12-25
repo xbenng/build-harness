@@ -202,18 +202,19 @@ async function loadSettings(d, body) {
 	const ship = h('select', { class: 'field' }, [['no', 'No: stop after merging'], ['yes', 'Yes: merge and deploy once tests pass'], ['steps', 'Yes, with this project’s own steps']].map(([v, t]) => h('option', { value: v, selected: v === shipKind ? true : null }, t)));
 	const steps = h('textarea', { class: 'field mono', rows: 5, placeholder: 'The steps a task here follows to merge and deploy' }); steps.value = typeof e.ship === 'string' ? e.ship : '';
 	const stepsL = lab('Ship steps', steps); const syncSteps = () => { stepsL.hidden = ship.value !== 'steps'; }; ship.addEventListener('change', syncSteps); syncSteps();
+	const instr = h('textarea', { class: 'field', rows: 4, maxlength: '3000', placeholder: 'Added to the task board note for tasks here, and wins where the two differ. For example: leave changes uncommitted for my review' }); instr.value = e.instructions || '';
 	const msg = h('div', { class: 'sub jb-msg' });
 	let before = e;
 	const save = async () => {
 		const want = { about: about.value.trim(), aliases: aliases.value.split(',').map((x) => x.trim()).filter(Boolean), account: acct.value, auto: auto.checked, merge: merge.checked, hide: hide.checked,
-			ship: ship.value === 'no' ? false : ship.value === 'yes' ? true : steps.value.trim() };
-		const has = { about: before.about || '', aliases: before.aliases || [], account: before.account || '', auto: before.auto ?? DEFAULTS.auto, merge: before.merge ?? DEFAULTS.merge, hide: before.hide ?? DEFAULTS.hide, ship: before.ship ?? false };
+			ship: ship.value === 'no' ? false : ship.value === 'yes' ? true : steps.value.trim(), instructions: instr.value.trim() };
+		const has = { about: before.about || '', aliases: before.aliases || [], account: before.account || '', auto: before.auto ?? DEFAULTS.auto, merge: before.merge ?? DEFAULTS.merge, hide: before.hide ?? DEFAULTS.hide, ship: before.ship ?? false, instructions: before.instructions || '' };
 		const change = {}; for (const k of Object.keys(want)) if (JSON.stringify(want[k]) !== JSON.stringify(has[k])) change[k] = want[k];
 		if (!Object.keys(change).length) { msg.className = 'sub jb-msg'; msg.textContent = 'Nothing changed.'; return; }
 		try { const x = await api('PUT', '/api/memory/project', { key: d.projectKey, change, before }); before = x.entry; msg.className = 'sub jb-msg good'; msg.textContent = 'Saved. The dispatcher uses it from the next thought.'; }
 		catch (err) { msg.className = 'sub jb-msg bad'; msg.textContent = err.message; }
 	};
-	body.replaceChildren(lab('About', about), lab('Aliases', aliases), lab('Profile', acct), autoL, mergeL, lab('Ships', ship), stepsL, hideL, msg,
+	body.replaceChildren(lab('About', about), lab('Aliases', aliases), lab('Profile', acct), autoL, mergeL, lab('Ships', ship), stepsL, lab('Instructions for tasks here', instr), hideL, msg,
 		h('div', { class: 'bd-opts' }, h('button', { class: 'bd-btn pri', type: 'button', onclick: save }, 'Save settings')),
 		h('div', { class: 'sub mm-hint' }, `Entry “${r.key}” in `, h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); openViewer(r.file); } }, r.file)));
 }

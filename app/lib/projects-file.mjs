@@ -1,5 +1,5 @@
 // The projects file (DATA_DIR/projects.json, or PROJECTS_FILE): per-project facts for the task board's dispatcher (about, aliases,
-// account, auto, merge, ship, hide; see docs/features/task-board.md "Projects file"). This module is its one owner: the dispatcher's
+// account, auto, merge, ship, hide, instructions; see docs/features/task-board.md "Projects file"). This module is its one owner: the dispatcher's
 // read (Board.catalog(), moved here unchanged from lib/board.mjs: synchronous, re-read only when the mtime changes) and the memory
 // explorer's project settings (Ben, 2026-12-01: "Project settings" on the #/projects page): an async read and a write of one entry,
 // one at a time, temp file + rename, refused when the entry changed since the page loaded it, other entries and fields kept as written.
@@ -23,6 +23,8 @@ export const FIELDS = {
 	merge: (v) => bool(v, 'merge'),
 	ship: (v) => { if (v === false) return null; if (v === true) return true; const s = typeof v === 'string' ? v.trim() : null; if (s == null || s.length > 3000) throw bad('ship: true, false or the project’s own steps (at most 3000 characters, what the dispatcher passes on)'); if (!s) throw bad('ship: write the steps, or pick Yes or No'); return s; },
 	hide: (v) => bool(v, 'hide') || null,
+	// the user's own instructions for tasks in this project, added to the board's note (lib/task-notes.mjs; issue #148). Line breaks kept
+	instructions: (v) => { if (typeof v !== 'string') throw bad('instructions: text'); v = v.replace(/\r\n/g, '\n').trim(); if (v.length > 3000) throw bad('instructions: at most 3000 characters'); return v || null; },
 };
 // the file's own layout: one entry per line, `{ "k": v, ... }`, as it was written by hand
 const inline = (v) => (Array.isArray(v) ? `[${v.map(inline).join(', ')}]` : v && typeof v === 'object' ? `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`).join(', ')} }` : JSON.stringify(v));

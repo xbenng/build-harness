@@ -9,7 +9,7 @@ import { h, $, api, ago, trunc, toast, fail, lsGet, lsSet, SITE } from '/js/core
 import { MSG_STYLES, setMsgStyle, TEXT_SIZES, setTextSize } from '/js/theme.js';
 import { askConfirm } from '/js/confirm.js'; import { enablePush as signUp, pushSub, swReady, canPush, LEVEL_NAMES, LEVEL_DESC, nativePushBox, pushTestBox, pushLogBox, isAndroid, isMacApp, isWinApp } from '/js/notices.js';
 import { settingsGroups } from '/js/settings-groups.js';
-import { sharedPromptBox } from '/js/settings-prompts.js'; import { icon } from '/js/icons.js'; import { newFolderPref } from '/js/folder-pick.js'; import { apiPolicy } from '/js/apicost.js';
+import { sharedPromptBox } from '/js/settings-prompts.js'; import { notesBox } from '/js/settings-notes.js'; import { icon } from '/js/icons.js'; import { newFolderPref } from '/js/folder-pick.js'; import { apiPolicy } from '/js/apicost.js';
 const appName = () => (isAndroid() ? 'Android app' : isMacApp() ? 'Mac app' : isWinApp() ? 'Windows app' : 'iPhone app'); // the Android app's shim looks like the iPhone bridge (js/notices.js)
 const NATIVE_APP = Boolean(window.webkit?.messageHandlers?.build); // the native iPhone app: no Web Push, its own APNs push (js/notices.js)
 export function initSettings(ctx) {
@@ -298,7 +298,7 @@ const vaultSummary = () => h('div', null, h('div', { class: 'sub' }, 'Every secr
 // "\u2190 Settings" at the top of a sub-sheet opened from App Settings (shared prompt, system prompts)
 const backBtn = () => h('button', { class: 'pill-btn sheet-back', type: 'button', onclick: () => appSettingsSheet({ again: true }) }, '\u2190 Settings');
 // the system prompt segments in a sheet of their own (also where a chat's "Edit" on its prompt lands: appSettingsSheet({ prompts: true }))
-const promptsSheet = () => openSheet(h('div', { id: 'prompts-sheet' }, backBtn(), h('h2', null, 'System prompts'), promptsBox()));
+const promptsSheet = () => openSheet(h('div', { id: 'prompts-sheet' }, backBtn(), h('h2', null, 'System prompts'), promptsBox(), notesBox()));
 let SQ = ''; // App Settings filter text, kept over the sheet's own repaints (a change repaints it) and cleared when it is opened afresh
 async function appSettingsSheet(o) {
 	if (o?.prompts) { SQ = ''; return promptsSheet(); }
