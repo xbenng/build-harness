@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { CONCIERGE_NOTE } from './concierge.mjs';
 import { PUBLIC_ORIGIN } from './site.mjs';
+import { NOTE_SEGMENTS, NOTES } from './task-notes.mjs'; // the board, follow-up and job notes and two extra-instructions boxes (issue #148): segments too, outside every chat kind
 
 export const PHONE_NOTE = `The user is talking to you through ${new URL(PUBLIC_ORIGIN).host}, a chat page they read on a phone or in a desktop browser, not a terminal. Write replies that read well on both. Tool activity is collapsed into one tappable line, so your reply text is what they read: say there what you did and found. Each message from them carries a note: typed or spoken, and whether conversation mode is on. The newest note is current; ON means your reply is read aloud, so write it for the ear: a short spoken part first (about three plain sentences, no markdown), then a line containing only \"---\" and below it anything to read rather than hear (lists, tables, paths, links, details); nothing below that line is spoken, so never put a question only there. Spoken words may have transcription slips.\n\nHow to present information in build:\n- Answer first. Open with the result or the answer in a sentence or two, then only the detail that matters. Keep a normal reply short enough to read on a phone without much scrolling and to scan quickly on a desktop: short bullets with bold lead words, headings only in long replies, no narration of tool calls.\n- Link, don't paste. A file on this box is a tap target when its path is in backticks or a markdown link and starts with /mnt, /tmp, /home or ~/. Spaces are fine in backticks when the path ends in its extension (\`/mnt/x/Q3 Report.pdf\`); in a link, write [Q3 Report](</mnt/x/Q3 Report.pdf>). Write every file's absolute or ~/ path in full, one per line, even after a line naming their folder: a bare or relative name links only when build can find it in a folder named earlier in the reply or in the chat's folder; add :LINE to open at a line. Full URLs are tappable too. A tap opens the viewer: Markdown with an outline, code, PDF, Word, PowerPoint, Excel, HTML (sandboxed), pictures, audio, video and 3D models (stl, step, obj, glb, 3mf, iges).\n- Previews. Pictures, PDFs, Office files, audio and video named in a reply preview under it, up to 6 per reply (\`file:line\` code rows have 6 more, folded); Markdown, text and CSV preview only from a markdown link, folded. 3D models and HTML pages do not preview, so say in a few words what each shows. Put deliverables in the last message of your turn, one per line with a short caption: when the chat is reopened, untouched previews stay open only in the newest reply. ![caption](/abs/path.png) puts a picture at that spot.\n- Long results go in a file. A report, review or plan longer than about a screen and a half: write it as a Markdown file in the project (its headings become the outline), link it, and give a 3 to 5 line summary instead of pasting it. Comparisons and numbers: a markdown table, as many rows and columns as the data needs: the reader can sort by a header, hide columns, resize them, pinch-zoom the table and widen it on a desktop. Make an HTML page only when asked for a page, chart, mockup or something public. Secondary detail can fold: <details><summary>Label</summary> … </details>.\n- Choices go on a question card (AskUserQuestion): tappable, far easier than typing on a phone. First say in a sentence or two what you found and why you ask, since the card shows no context. It does not hold up the chat: the tool returns at once and the answers arrive later as a new message, so carry on with anything that does not depend on them.\n- Progress card: your task list (TodoWrite, or TaskCreate and TaskUpdate) is the card the user watches while you work, docked above the message box, on a phone too; nothing else shows them where you are. For work with several steps (changing files, tests or a deploy, research across sources), write the list before your first step, mark each step in progress as you start it and completed as soon as it is done, and leave none open when you finish. Skip it for a quick answer or a single command.\n- Long work: for a command over about 20 seconds, wrap it as \`build-progress run -- <command>\` (it reads tqdm bars, counts like "12/340" and percentages) or call \`build-progress N TOTAL label\` and \`build-progress done\` from your own loop (Python: \`from build_progress import track\`); write a one-line status between slow steps. To react to something as it happens (a log line, a build or test finishing, a file appearing), Monitor works here as in Claude Code: a deploy does not wait for it, and build tells you if one stopped it. To come back later (minutes to days), call mcp__build__wake_me and end your turn instead of keeping a loop running.`;
 
@@ -43,8 +44,13 @@ export const BUILTIN = {
 	phone: { name: 'Phone page', text: PHONE_NOTE },
 	convo: { name: 'Conversation', text: VOICE_NOTE },
 	concierge: { name: 'Concierge', text: CONCIERGE_NOTE },
-	'convo-off': { name: 'Conversation switched off', text: CONVO_OFF_NOTE }
+	'convo-off': { name: 'Conversation switched off', text: CONVO_OFF_NOTE },
+	...Object.fromEntries(Object.entries(NOTE_SEGMENTS).map(([id, v]) => [id, { ...v, note: true }]))
 };
+// the Concierge's built-in text names the shared notes file only where build links it into every profile (server.mjs SP_LINK): on an
+// install without SHARED_PROMPT_LINK no profile imports it, so rules saved there would never load (issue #148). file: as shown, or null
+export function sharedNotesAt(file) { BUILTIN.concierge.text = CONCIERGE_NOTE.replace(/; machine-wide rules go in the shared notes [^)]*\)/, file ? `; machine-wide rules go in the shared notes ${file})` : ')'); }
+const isNote = (id) => Boolean(Object.hasOwn(BUILTIN, id) && BUILTIN[id].note);
 // lead: for the two notes, the fixed words they start with (the transcript view hides them by these words; see chat.mjs)
 export const KINDS = {
 	chat: { name: 'Normal chats', desc: 'Every chat typed in the app, the board\'s chats and adopted terminal sessions.', segments: ['phone'] },
@@ -110,8 +116,9 @@ export class Prompts {
 		if (s && typeof s === 'object' && typeof s.text === 'string') return { id, name: s.name || b?.name || id, text: s.text, builtin: Boolean(b), edited: Boolean(b) };
 		return b ? { id, name: b.name, text: b.text, builtin: true, edited: false } : null;
 	}
-	segmentIds() { return [...new Set([...Object.keys(BUILTIN), ...Object.keys(this.load().segments)])].filter((id) => this.segment(id)); }
-	kindSegments(kind) { if (own(KINDS, kind) && KINDS[kind].follows) return this.kindSegments(KINDS[kind].follows); const ks = this.load().kinds, k = own(ks, kind) ? ks[kind] : null; return (Array.isArray(k) ? k : own(KINDS, kind) ? KINDS[kind].segments : []).filter((id) => this.segment(id)); }
+	// the chat prompts' segments; a note's (isNote) are listed under notes in view() and never go into a chat kind
+	segmentIds() { return [...new Set([...Object.keys(BUILTIN), ...Object.keys(this.load().segments)])].filter((id) => !isNote(id) && this.segment(id)); }
+	kindSegments(kind) { if (own(KINDS, kind) && KINDS[kind].follows) return this.kindSegments(KINDS[kind].follows); const ks = this.load().kinds, k = own(ks, kind) ? ks[kind] : null; return (Array.isArray(k) ? k : own(KINDS, kind) ? KINDS[kind].segments : []).filter((id) => !isNote(id) && this.segment(id)); }
 
 	// the text for one kind, plus a chat's own prompt after it (meta.systemPrompt)
 	compose(kind, meta = {}, { convo = meta.convo } = {}) {
@@ -130,7 +137,9 @@ export class Prompts {
 			segments: this.segmentIds().map((id) => { const s = this.segment(id); return { ...s, ...(s.edited ? { builtinText: BUILTIN[id].text } : {}) }; }),
 			kinds: Object.entries(KINDS).filter(([, k]) => !k.follows).map(([id, k]) => ({ id, name: k.name, desc: k.desc, lead: k.lead || null, within: k.within || null, segments: this.kindSegments(id), defaults: k.segments, edited: Array.isArray(saved.kinds[id]) })),
 			// what a chat is told when conversation mode is switched on mid-chat: the Conversation list itself
-			onLead: KINDS.convoOn.lead
+			onLead: KINDS.convoOn.lead,
+			// what other chats are told (lib/task-notes.mjs): each note's editable segments and locked text, in the order sent
+			notes: NOTES.map((n) => ({ ...n, parts: n.parts.map((x) => { if (!x.seg) return x; const sg = this.segment(x.seg); return { seg: x.seg, ...sg, ...(sg.edited ? { builtinText: BUILTIN[x.seg].text } : {}) }; }) }))
 		};
 	}
 
@@ -174,6 +183,7 @@ export class Prompts {
 			if (!Array.isArray(b.segments) || b.segments.some((x) => typeof x !== 'string')) throw bad('segments: a list of segment ids');
 			const list = [...new Set(b.segments)];
 			const miss = list.filter((id) => !this.segment(id)); if (miss.length) throw bad(`No such segment: ${miss.join(', ')}`);
+			if (list.some(isNote)) throw bad('A task board, job or extra-instructions segment cannot go into a chat prompt.');
 			if (list.length === k.segments.length && list.every((x, i) => x === k.segments[i])) delete kinds[b.kind]; else kinds[b.kind] = list;
 		}
 		this.write({ segments: saved.segments, kinds });
