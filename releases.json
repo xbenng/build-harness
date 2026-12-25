@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.24-7",
+    "edge": "2026.12.24-8",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.24-8",
+      "date": "2026-12-25",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.24-8",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:c1759f0727e5e5fe687e19f999f6540bd1410389896f7d4577579360fa634178",
+          "sizeBytes": 4045261722
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.24-8",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:fbd3caaf91215a95a6686f17ef8fe756e7f3b60aab0ae540de17d48148f624e8",
+          "sizeBytes": 2682175332
+        }
+      },
+      "changes": [
+        "The scope CPU test bounds its reading by the time that really passed, so a slow machine no longer fails it"
+      ]
+    },
     {
       "version": "2026.12.24-7",
       "date": "2026-12-25",

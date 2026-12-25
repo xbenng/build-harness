@@ -146,12 +146,14 @@ test('scopeUsage: sums a chat\'s scopes, cpu from two readings', async () => {
 	const put = (n, usec, mem) => { mkdirSync(path.join(d, n), { recursive: true }); writeFileSync(path.join(d, n, 'cpu.stat'), `usage_usec ${usec}\nuser_usec 1\n`); writeFileSync(path.join(d, n, 'memory.current'), mem + '\n'); };
 	try {
 		put('build-chat-abcdef12-m1.scope', 1_000_000, 100); put('build-chat-abcdef12-m2.scope', 0, 50); put('build-chat-99999999-m3.scope', 5, 7); mkdirSync(path.join(d, 'other.scope'));
-		let u = await scopeUsage(d);
+		const a0 = Date.now(); let u = await scopeUsage(d); const a1 = Date.now();
 		assert.equal(u.get('abcdef12').ram, 150); assert.equal(u.get('abcdef12').cpu, null); assert.equal(u.get('99999999').ram, 7); assert.equal(u.size, 2);
-		const t0 = Date.now(); await new Promise((r) => setTimeout(r, 150));
-		put('build-chat-abcdef12-m1.scope', 1_000_000 + (Date.now() - t0) * 500, 100); // half a core over the time that really passed
-		u = await scopeUsage(d);
-		const c = u.get('abcdef12').cpu; assert.ok(c > 30 && c < 60, 'about 50% of a core, got ' + c);
+		await new Promise((r) => setTimeout(r, 150));
+		put('build-chat-abcdef12-m1.scope', 1_075_000, 100); // 75 ms of CPU
+		const b0 = Date.now(); u = await scopeUsage(d); const b1 = Date.now();
+		// each reading happened somewhere inside its call, so the share lies between these two however slow the machine is (2 ms and 1 % for rounding)
+		const c = u.get('abcdef12').cpu, lo = 7500 / (b1 - a0 + 2) - 1, hi = 7500 / (b0 - a1 - 2) + 1;
+		assert.ok(c >= lo && c <= hi, `75 ms of CPU is ${lo.toFixed(1)} to ${hi.toFixed(1)} % here, got ${c}`);
 		assert.equal(u.get('99999999').cpu, 0);
 		assert.equal((await scopeUsage(path.join(d, 'missing'))).size, 0);
 	} finally { rmSync(d, { recursive: true, force: true }); }
