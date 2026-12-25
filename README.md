@@ -1,14 +1,10 @@
-# build
+# Claude Code, everywhere you are
 
-**Claude Code from your phone.** build is a self-hosted web app for running Claude Code when you are away from a
-terminal. Each chat is a real Claude Code session driven through the Claude Agent SDK. In [host mode](#two-modes) it uses
-your own login, `CLAUDE.md`, memory, skills and hooks, and `claude --resume <id>` opens any chat in a terminal. The default
-sandboxed mode keeps its own inside the container (chat history can be shared).
+build is a self-hosted web app for [Claude Code](https://claude.com/claude-code). Start a task from your phone, pick it up
+at your desk, and keep many agents going at once, by touch, keyboard or voice. Each chat is a real Claude Code session,
+with its files, desktops and meetings right beside it.
 
-It began as a friendlier replacement for SSH and tmux on an iPhone, and grew into a place to start, watch and steer
-many agents at once: from a phone, a desktop browser, or by voice.
-
-Originally written by Sean Kulinski for his own server; adapted and packaged by Ben Ng.
+<p><img src="docs/media/chats.jpg" width="72%" alt="A working chat on a desktop: progress bar, subagent and background command"> <img src="docs/media/chats-phone.jpg" width="23%" alt="The same chat on a phone"></p>
 
 ## ⚠️ Read first
 
@@ -19,31 +15,80 @@ pairing, on your LAN, your tailnet, or (the one internet path) a Cloudflare Tunn
 
 ## What it does
 
-**Chat with real Claude Code**
-- Replies stream in with thinking summaries; tool steps fold into one line you can open
-- Claude's questions arrive as tappable cards that do not block the chat; plans and approvals are cards too
-- Attach any file; send now or queue for after the current turn; rewind, fork, or open a side chat
-- Pick the model and effort per chat, set where it auto-compacts, search across chats, meetings and files
+### Chats that show their work
 
-**Run many at once**
-- **Quick thought:** type or say one line and a chat starts in the right project; a task board tracks each one
-- Chats can message, follow and start other chats, and a concierge chat can steer them for you
-- Chats on your other computers (Linux, Mac, Windows) in the same list, end-to-end encrypted through a relay you host
-- Scheduled jobs, and "wake me when" hooks so a waiting chat ends its turn instead of looping
-- Sidebar with pins, your own sections and unread marks; notifications when a chat needs you or fails
+Talk to Claude Code from any screen. Replies stream in smoothly, and every turn's tool use folds into one line you can open.
 
-**See what Claude made, without a laptop**
-- A file viewer for code, Markdown (editable), PDF, HTML, CSV, pictures, audio, video and 3D models
-- An in-browser terminal (tmux), virtual desktops you can watch and take over, and RDP/VNC to other computers
+- **Steps fold, details on tap.** Commands, reads, edits and subagents collapse to one summary line per turn.
+- **Rewind, fork, side chats.** Go back to any message without losing what came after.
+- **Model and effort per chat.** With a ring showing how full the context is, and where to auto-compact.
 
-**Talk to it**
-- Hands-free conversation mode in any chat, and read aloud, with speech recognition and synthesis running locally
-- Meeting mode: a live transcript with speakers told apart by voice, running minutes, and questions while you talk
+### See what is running, at a glance
 
-**Fits your setup**
-- Phone first, with a sidebar layout and full keyboard control on a desktop; dark and light themes
-- Several Claude logins in one list, spare logins for when a usage limit is hit, and usage meters
-- Your MCP servers, plugins and connectors (switch them per profile), and a browser for each project's memory
+Background commands, subagents and progress bars sit above the message box. The chat list shows which chats are working, waiting for you, or unread.
+
+- **Activity panel.** One row per background command, subagent or workflow, with elapsed time, latest action and Stop.
+- **Living chat marks.** Each chat has its own pixel identicon, which animates while it works.
+- **Organised your way.** Pins, your own sections, project groups, and filters for unread, waiting and working.
+- **Wake-ups.** A chat can schedule itself to come back instead of sitting and waiting.
+
+### Questions and approvals that wait for you
+
+When Claude needs a decision it asks with a card, with a note on any answer. Cards never hold up your other chats.
+
+<p><img src="docs/media/questions.jpg" width="72%" alt="Picking answers on a question card"> <img src="docs/media/questions-phone.jpg" width="23%" alt="The same card on a phone"></p>
+
+- **Question, plan and approval cards.** Permission requests show the command and an independent risk check.
+- **Secret forms.** A key typed into a hidden field goes to a private file and never enters the chat.
+- **Queue and stash.** Type while Claude works and send now or later.
+- **Attach anything.** Pictures, PDFs or any file, from the + button, paste or drop.
+
+### Files and documents, beside the chat
+
+File paths in replies open a viewer next to the conversation: code, Markdown, pictures, PDFs, CSV, audio, video and 3D models.
+
+<p><img src="docs/media/files.jpg" width="100%" alt="A README open beside the chat that wrote it"></p>
+
+- **Files pane.** What this chat linked, read or edited, your pins, and the folder to browse.
+- **Edit Markdown in place.** It formats as you type, autosaves, and Claude's edits merge in.
+- **Live redraw.** When a file changes on disk, the view updates and what changed shines.
+
+### Desktops Claude can drive
+
+A chat can start a real Linux desktop, open apps, click, type and take screenshots, while you watch live and take over when you want.
+
+<p><img src="docs/media/desktops.jpg" width="100%" alt="A chat's desktop docked beside its transcript"></p>
+
+- **Beside the chat.** Docked on a computer, on top of the chat on a phone, with touch keys and a trackpad mode.
+- **Remote computers.** RDP and VNC with logins you save once; Claude never sees them.
+
+### Chats that work together
+
+A chat can hand work to another chat and get the answer back. Messages carry the sender's mark and title.
+
+<p><img src="docs/media/together.jpg" width="100%" alt="A message arriving from another chat"></p>
+
+- **Chats as tools.** Search, ask, follow, start and organise other chats from inside one.
+- **Concierge.** A pinned chat you can talk to that routes work and reports on the rest.
+- **Other computers.** Run chats on your other machines, end-to-end encrypted through a relay you host.
+
+### Talk to it, or let it take minutes
+
+Conversation mode lets you talk to a chat and hear it answer. Meeting mode tells speakers apart and keeps the minutes. Speech runs locally.
+
+<p><img src="docs/media/meetings.jpg" width="100%" alt="A meeting's minutes"></p>
+
+- **Conversation mode and read aloud.** In any chat, hands-free.
+- **Meeting mode.** Mic or call audio, a live transcript, and Claude answers when asked.
+- **Minutes and transcript.** Decisions, action items and open questions, searchable later.
+
+### And the rest
+
+- **Search everything.** One box over chat transcripts, files and meetings, including matches by meaning.
+- **Jobs and terminal.** Scheduled shell commands or Claude prompts, and a tmux-backed terminal in the page.
+- **Memory and agents.** Browse and edit each project's memory, and watch which chats touch which files.
+- **Notifications and profiles.** Pushes when a chat needs you; several Claude logins, with failover when a limit hits.
+- **Keyboard first.** Every action has a key or is reachable by name from the shortcuts sheet.
 
 ## Design philosophy
 
@@ -103,6 +148,10 @@ pulls the images; add `--build` to build them here).
 Then open the address it prints and sign Claude in from **Settings → Claude account**.
 
 ### Two modes
+
+Chats are ordinary Claude Code sessions. In host mode they use your own login, `CLAUDE.md`, memory, skills and hooks, and
+`claude --resume <id>` opens any of them in a terminal. The default sandboxed mode keeps its own inside the container
+(chat history can be shared).
 
 | | `--mode sandboxed` (default) | `--mode host` |
 |---|---|---|
@@ -296,4 +345,4 @@ Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) for how a cha
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Originally written by Sean Kulinski for his own server; adapted and packaged by Ben Ng.
