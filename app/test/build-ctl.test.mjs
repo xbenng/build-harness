@@ -160,10 +160,12 @@ try {
 		check('a tool about the calling chat itself adds no link', !self.result.isError && t3.includes(id) && !/"linked"/.test(t3), t3.slice(0, 200));
 		m3.kill();
 	}
-	const sm = await call('get_chat_summary', { chat: id });
+	// a chat of its own: the one above was sent "hi", which reaches its transcript sooner or later (it did first on a GitHub runner, 2026-12-25)
+	const quiet = JSON.parse((await raw({ socketPath: SOCK, path: '/api/sessions', method: 'POST', headers: { 'content-type': 'application/json' } }, JSON.stringify({ cwd: `${D}/scratch` }))).body || '{}').id;
+	const sm = await call('get_chat_summary', { chat: quiet });
 	check('get_chat_summary of a chat with no messages: a clear error, no model call', sm.err && /nothing in this chat/i.test(sm.v), JSON.stringify(sm.v));
 	check('get_chat_summary refuses a malformed target', (await call('get_chat_summary', { chat: 'x' })).err);
-	const ak = await call('ask_chat', { chat: id, question: 'what did you decide?' });
+	const ak = await call('ask_chat', { chat: quiet, question: 'what did you decide?' });
 	check('ask_chat of a chat with no messages: a clear error, no model call', ak.err && /nothing to ask about/i.test(ak.v), JSON.stringify(ak.v));
 	check('ask_chat refuses no chat, a malformed one and an empty question', (await call('ask_chat', { question: 'q' })).err && (await call('ask_chat', { chat: 'x', question: 'q' })).err && (await call('ask_chat', { chat: id, question: ' ' })).err);
 	mcp.kill();
