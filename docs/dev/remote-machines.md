@@ -310,6 +310,8 @@ Each paired machine's Claude Code memory shows in the Projects page (`#/projects
 - **Where it runs.** The agent runs the server's own `lib/memory.mjs` over that machine's Claude folder (`agent/memory.mjs`:
   `memory.list`, `.folder`, `.note`, `.save`, `.remove`, `.undo`, `.move`, `.fix`, `.drop`, `.merge`). Each call carries the names
   this server knows for that machine's folders (its projects there, its chats' folders), so folders are named as on the server.
+  On Windows and macOS the names match without regard to case (issue #149): a Windows chat started from `c:\` and one from `C:\` share
+  one Claude Code folder, named by whichever ran first. On Linux they match exactly.
 - **Changes** are the same as for this server's notes: edit, delete (to `memory-trash` in the agent's folder; Undo brings it back,
   its id is `m:<machine id>:<id>`), move between that machine's folders, index fixes, a leftover folder's merge or removal. Notes
   do not move between computers, and Promote (the shared notes) is for this server's notes only.
