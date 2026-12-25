@@ -164,6 +164,54 @@ test('leftovers: merge into the real project, drop with undo; real folders refus
 	} finally { await f.done(); }
 });
 
+// A Windows machine (issue #149): the drive letter's case varies by the program that started the chat, so Claude Code's folder can be
+// c--Users-... for a project build knows as C:\Users\...; the folders are on this disk under their Windows names, the paths are not looked at.
+async function winFixture(opts = {}) {
+	const T = await fs.mkdtemp(path.join(os.tmpdir(), 'memtest-')); const cfg = path.join(T, 'cfg');
+	const HOME = 'c--Users-me', PROJ = 'c--Users-me-projects-proj', RECENT = 'c--Users-me-Dropbox-Projects-boat', LOST = 'c--Users-me-projects-lost';
+	for (const [folder, name] of [[HOME, 'h'], [PROJ, 'p'], [RECENT, 'r'], [LOST, 'l']]) {
+		const dir = path.join(cfg, 'projects', folder, 'memory'); await fs.mkdir(dir, { recursive: true });
+		await fs.writeFile(path.join(dir, `${name}.md`), note(name, 'd', 'project')); await fs.writeFile(path.join(dir, 'MEMORY.md'), `- [${name}](${name}.md) — d\n`);
+	}
+	const m = new Memory({ accounts: [{ name: 'machine', dir: cfg }], home: 'C:\\Users\\me', dataDir: path.join(T, 'data'), live: true, platform: 'win32', skip: async () => true,
+		places: () => [{ name: 'Home', path: 'C:\\Users\\me' }, { name: 'proj', path: 'C:\\Users\\me\\projects\\proj' }], cwds: async () => ['c:\\Users\\me\\projects\\proj', 'C:\\Users\\me\\Dropbox\\Projects\\boat'], ...opts });
+	return { m, HOME, PROJ, RECENT, LOST, dir: (f) => path.join(cfg, 'projects', f, 'memory'), done: () => fs.rm(T, { recursive: true, force: true }) };
+}
+test('Windows: a folder matches its project whatever the case of the drive letter', async () => {
+	const f = await winFixture();
+	try {
+		const L = await f.m.list(); const by = Object.fromEntries(L.folders.map((r) => [r.folder, r]));
+		assert.deepEqual(L.leftovers.map((r) => [r.folder, r.why]), [[f.LOST, 'unknown']], 'only the folder nothing matches');
+		assert.equal(by[f.PROJ].name, 'proj', 'the project, not the chat that ran there as c:\\'); assert.equal(by[f.PROJ].path, 'C:\\Users\\me\\projects\\proj');
+		assert.equal(by[f.HOME].name, 'Home'); assert.equal(by[f.RECENT].path, 'C:\\Users\\me\\Dropbox\\Projects\\boat', 'known from a chat only');
+		assert.equal(L.accounts[0].home, f.HOME, 'Home by its name on disk, so the page does not offer it twice');
+	} finally { await f.done(); }
+});
+test('Windows: open, merge and remove use the folder’s name on disk', async () => {
+	const f = await winFixture();
+	try {
+		const d = await f.m.folder('machine', f.PROJ); assert.equal(d.name, 'proj'); assert.equal(d.path, 'C:\\Users\\me\\projects\\proj'); assert.equal(d.dir, f.dir(f.PROJ));
+		await assert.rejects(f.m.drop({ account: 'machine', folder: f.PROJ }), /Only a leftover/, 'a real project cannot be removed as a leftover');
+		await assert.rejects(f.m.move({ account: 'machine', folder: f.HOME, file: 'h.md', toAccount: 'machine', toFolder: 'C--Users-me' }), /the folder it is in/);
+		const r = await f.m.merge({ account: 'machine', folder: f.LOST, toAccount: 'machine', toFolder: f.PROJ });
+		assert.deepEqual(r.moved, ['l.md']); await fs.access(path.join(f.dir(f.PROJ), 'l.md')); await assert.rejects(fs.access(f.dir(f.LOST)));
+	} finally { await f.done(); }
+	const g = await winFixture();
+	try {
+		const x = await g.m.drop({ account: 'machine', folder: g.LOST }); await assert.rejects(fs.access(g.dir(g.LOST))); await fs.access(g.dir(g.PROJ));
+		await g.m.undo({ id: x.undo }); await fs.access(path.join(g.dir(g.LOST), 'l.md'));
+	} finally { await g.done(); }
+});
+test('Linux: folder names match exactly (macOS does not), so two that differ only in case stay two', async () => {
+	const T = await fs.mkdtemp(path.join(os.tmpdir(), 'memtest-'));
+	try {
+		for (const f of ['-srv-App', '-srv-app']) { const dir = path.join(T, 'projects', f, 'memory'); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'a.md'), note('a', 'd', 'project')); }
+		const mk = (platform) => new Memory({ accounts: [{ name: 'p', dir: T }], home: '/home/me', dataDir: path.join(T, 'd'), live: true, platform, places: () => [{ name: 'App', path: '/srv/App' }] });
+		const L = await mk('linux').list(); assert.deepEqual(L.folders.map((r) => r.folder), ['-srv-App']); assert.deepEqual(L.leftovers.map((r) => [r.folder, r.why]), [['-srv-app', 'unknown']]);
+		assert.equal((await mk('darwin').list()).leftovers.length, 0, 'macOS ignores case');
+	} finally { await fs.rm(T, { recursive: true, force: true }); }
+});
+
 test('a test instance never writes the real ~/.claude profiles', async () => {
 	const T = await fs.mkdtemp(path.join(os.tmpdir(), 'memtest-'));
 	try {

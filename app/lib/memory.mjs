@@ -121,9 +121,11 @@ export class Memory {
    busy}: lib/shared-prompt.mjs readShared/writeShared, whether this instance may write it, and whether memory-dream-unify is running). tmpRoots: folders whose memory counts as a test leftover.
 	   places(): [{name, path}] the project folders (Home, the workspace's folders, Scratch). cwds(): async, every chat's cwd (to
 	   name folders no project matches). memlog: lib/memlog.mjs's MemLog. trashDays: how long a deleted note can be brought back.
-	   skip(path): async, true = never look in that folder (a paired Mac's Documents and the like: agent/memory.mjs). */
-	constructor({ accounts, home, root = '', projectName = null, shared = null, dataDir, dreamDir = '', live = false, tmpRoots = ['/tmp'], places = () => [], cwds = async () => [], memlog = null, logFile = '', sharedFile = '', trashDays = 30, now = Date.now, skip = null }) {
+	   skip(path): async, true = never look in that folder (a paired Mac's Documents and the like: agent/memory.mjs). platform: whose
+	   paths and folders these are (tests); Windows and macOS ignore case in names, so folders match their projects without it there. */
+	constructor({ accounts, home, root = '', projectName = null, shared = null, dataDir, dreamDir = '', live = false, tmpRoots = ['/tmp'], places = () => [], cwds = async () => [], memlog = null, logFile = '', sharedFile = '', trashDays = 30, now = Date.now, skip = null, platform = process.platform }) {
 		Object.assign(this, { accounts, home, root, projectName, shared, dataDir, dreamDir, live, tmpRoots, places, cwds, memlog, logFile, sharedFile, trashDays, now, skip });
+		this.anyCase = platform === 'win32' || platform === 'darwin'; this.paths = platform === 'win32' ? path.win32 : path; // paths: for reading a path's text, never for disk calls
 		this.trash = dataDir ? path.join(dataDir, 'memory-trash') : '';
 		this.notes = new Map(); // path -> {mtimeMs, size, sum}
 		this.chatN = new Map(); // folder dir -> {mtimeMs, n}
@@ -174,17 +176,22 @@ export class Memory {
 		let n = 0; try { for (const e of await fs.readdir(dir)) if (e.endsWith('.jsonl')) n++; } catch {}
 		this.chatN.set(dir, { mtimeMs: st.mtimeMs, n }); return n;
 	}
-	// folder name -> {name, path} from the project folders, then every chat's cwd
+	fold(s) { return this.anyCase ? s.toLowerCase() : s; }
+	same(a, b) { return this.fold(a) === this.fold(b); }
+	// the part of p below dir ('' = dir itself), or null when p is not in it
+	below(p, dir) { return !dir ? null : this.same(p, dir) ? '' : this.fold(p).startsWith(this.fold(dir + this.paths.sep)) ? p.slice(dir.length + 1) : null; }
+	// {get(folder name) -> {name, path, place}} from the project folders, then every chat's cwd. Where case is ignored (issue #149: on Windows
+	// a chat started from C:\x and one from c:\x share one folder, named by whichever came first) a project of either case beats a chat's folder
 	async names() {
-		const map = new Map(); const ws = this.root;
-		const add = (p, name) => { const k = encodeFolder(p); if (!map.has(k)) map.set(k, { path: p, name, place: Boolean(name) }); };
-		for (const p of this.places()) if (p.path) add(p.path, p.name);
+		const map = new Map(), any = new Map();
+		const add = (p, info) => { const k = encodeFolder(p), l = this.fold(k); if (!map.has(k)) map.set(k, info); if (!any.has(l)) any.set(l, info); };
+		for (const p of this.places()) if (p.path) add(p.path, { path: p.path, name: p.name, place: Boolean(p.name) });
 		let cwds = []; try { cwds = await this.cwds(); } catch {}
-		for (const c of cwds) if (c && typeof c === 'string' && path.isAbsolute(c)) { // path.sep: a Windows machine's agent runs this too (agent/memory.mjs)
-			const rel = ws && c.startsWith(ws + path.sep) ? c.slice(ws.length + 1) : c === this.home ? 'Home' : c.startsWith(this.home + path.sep) ? '~/' + c.slice(this.home.length + 1) : c;
-			if (!map.has(encodeFolder(c))) map.set(encodeFolder(c), { path: c, name: rel, place: false });
+		for (const c of cwds) if (c && typeof c === 'string' && this.paths.isAbsolute(c)) { // a Windows machine's agent runs this too (agent/memory.mjs)
+			const inWs = this.below(c, this.root), inHome = this.below(c, this.home);
+			add(c, { path: c, name: inWs || (inHome === '' ? 'Home' : inHome ? '~/' + inHome : c), place: false });
 		}
-		return map;
+		return { get: (folder) => { const x = map.get(folder); if (x?.place) return x; const y = any.get(this.fold(folder)); return y?.place ? y : x || y; } };
 	}
 	// memory-dream's run logs: runs/<folder>/<YYYY-MM-DD_HHMM>.md per profile; read in the background (NAS), last good copy kept
 	dreamRuns() {
@@ -239,9 +246,9 @@ export class Memory {
 		const names = await this.names(); const dream = this.dreamRuns();
 		const folders = [], leftovers = [], gaps = [], accounts = [];
 		for (const a of [...this.accounts]) {
-			accounts.push({ name: a.name, writable: await this.writable(a), home: encodeFolder(this.home) });
-			const root = this.projectsDir(a);
+			const root = this.projectsDir(a), home = encodeFolder(this.home);
 			let ents = []; try { ents = await fs.readdir(root, { withFileTypes: true }); } catch {}
+			accounts.push({ name: a.name, writable: await this.writable(a), home: ents.some((e) => e.name === home) ? home : ents.find((e) => this.same(e.name, home))?.name || home }); // as it is on disk
 			await Promise.all(ents.map(async (e) => {
 				if (!(e.isDirectory() || e.isSymbolicLink()) || !validFolder(e.name)) return; // a link: a Windows host's folder (lib/host-history.mjs)
 				const dir = path.join(root, e.name);
@@ -426,12 +433,12 @@ export class Memory {
 	async target(account, folder) {
 		const a = this.acct(account); if (!validFolder(folder)) throw bad('bad folder');
 		const L = await this.list();
-		if (folder === encodeFolder(this.home) || L.folders.some((f) => f.account === a.name && f.folder === folder) || L.gaps.some((g) => g.account === a.name && g.folder === folder)) return a;
+		if (this.same(folder, encodeFolder(this.home)) || L.folders.some((f) => f.account === a.name && f.folder === folder) || L.gaps.some((g) => g.account === a.name && g.folder === folder)) return a;
 		throw bad('You can only move notes into a project in the list, or Home.');
 	}
 	async moveOne(a, folder, file, to, toFolder) {
 		const dir = this.memDir(a, folder), tdir = this.memDir(to, toFolder);
-		if (dir === tdir) throw bad('That is the folder it is in.');
+		if (this.same(dir, tdir)) throw bad('That is the folder it is in.');
 		const p = path.join(dir, file), tp = path.join(tdir, file);
 		let text; try { text = await fs.readFile(p, 'utf8'); } catch (e) { if (errno(e, 'ENOENT')) throw new MemError(404, 'That note is gone.'); throw e; }
 		try { await fs.access(tp); throw new MemError(409, `${file} already exists there.`); } catch (e) { if (e instanceof MemError) throw e; }
