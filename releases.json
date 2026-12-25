@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.25-1",
+    "edge": "2026.12.25-2",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.25-2",
+      "date": "2026-12-25",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.25-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:1263ea04ffa85baa7a4f1a0a9171fee5f36bd580902f9fc05fe70341ba6908dc",
+          "sizeBytes": 4045284512
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.25-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:2a5b9d1aaa35c722e800baa62f35431d978ca4f70077eaef2c50b97d0f9e524e",
+          "sizeBytes": 2682167997
+        }
+      },
+      "changes": [
+        "Chats: When Claude withdraws a secret form without naming one, it is always the one posted last."
+      ]
+    },
     {
       "version": "2026.12.25-1",
       "date": "2026-12-25",

@@ -52,6 +52,11 @@ test('config: https origin only, http with the test switch, empty = off', () => 
 	assert.ok(pushRelayFor({ url: 'https://p.example' }, true, '/x') instanceof PushRelay);
 });
 
+// what Apple gets holds a random hex device token and a base64 ciphertext, so a short id or name ('abc', 'Home') can turn up in it by
+// chance. These can't (hyphens: not in hex or in the ciphertext's base64), and the id still fits whole in the 22-character collapse id,
+// so a raw id leaking there, even cut to that length, is caught.
+const SID = 'zq-sid-5f0e7c1a-92bd', PROJECT = 'zq-project-Home-7d21';
+
 test('end to end: sign-up on first push, an encrypted alert, what Apple gets reveals nothing, the app decrypts it', async () => {
 	const k = appKeys(), dev = await register();
 	assert.match(dev.endpoint, new RegExp(`^${base}/v1/push/[A-Za-z0-9_-]{22}$`));
@@ -60,22 +65,22 @@ test('end to end: sign-up on first push, an encrypted alert, what Apple gets rev
 	push.subscribeApp(dev.endpoint, 'relay', 'iPhone app', { p256dh: k.p256dh, auth: k.authB64, install: 'i1' });
 	assert.equal(push.list()[0].env, 'relay');
 	const secret = 'The deploy of the secret thing finished';
-	const r = await push.send({ title: 'Home: deploy', body: secret, url: '/#/s/abc', tag: 'abc', badge: 3, rich: { sid: 'abc', kind: 'done', chat: 'deploy', project: 'Home', text: secret + ' in full' } }, { detail: true });
+	const r = await push.send({ title: `${PROJECT}: deploy`, body: secret, url: `/#/s/${SID}`, tag: SID, badge: 3, rich: { sid: SID, kind: 'done', chat: 'deploy', project: PROJECT, text: secret + ' in full' } }, { detail: true });
 	assert.equal(r.sent, 1, JSON.stringify(r.results));
 	assert.equal(statSync(file).mode & 0o777, 0o600, 'the instance token file is private');
 	const got = apple().at(-1);
-	assert.ok(!JSON.stringify(got).includes('secret') && !JSON.stringify(got).includes('Home') && !JSON.stringify(got).includes('abc'), 'nothing of the message reaches Apple or the relay in the clear');
+	assert.ok(!JSON.stringify(got).includes('secret') && !JSON.stringify(got).includes(PROJECT) && !JSON.stringify(got).includes(SID), 'nothing of the message reaches Apple or the relay in the clear');
 	assert.deepEqual(got.payload.aps.alert, { title: 'Build', body: 'New notification' }); assert.equal(got.payload.aps['mutable-content'], 1);
 	assert.equal(got.headers['apns-push-type'], 'alert'); assert.equal(got.headers['apns-priority'], '10');
-	assert.equal(got.headers['apns-collapse-id'], topicFor(k.authB64, 'abc'), 'one entry per chat, by an HMAC the relay cannot reverse');
+	assert.equal(got.headers['apns-collapse-id'], topicFor(k.authB64, SID), 'one entry per chat, by an HMAC the relay cannot reverse');
 	const pt = decrypt(Buffer.from(got.payload.e, 'base64'), k);
-	assert.equal(pt.aps.alert.body, secret); assert.equal(pt.aps.badge, 3); assert.equal(pt.aps['thread-id'], 'abc'); assert.equal(pt.url, '/#/s/abc');
+	assert.equal(pt.aps.alert.body, secret); assert.equal(pt.aps.badge, 3); assert.equal(pt.aps['thread-id'], SID); assert.equal(pt.url, `/#/s/${SID}`);
 	assert.equal(pt.build.text, secret + ' in full'); assert.equal(pt.aps.category, 'build.chat');
 	// background: the widget snapshot and a dismissed chat's clear, both encrypted; 'apns'-only sends include the relay
-	assert.equal(await push.sendBackground({ clear: { sid: 'abc' } }, { only: 'apns', collapse: 'clear-abc' }), 1);
+	assert.equal(await push.sendBackground({ clear: { sid: SID } }, { only: 'apns', collapse: `clear-${SID}` }), 1);
 	const bg = apple().at(-1);
 	assert.equal(bg.headers['apns-push-type'], 'background'); assert.equal(bg.headers['apns-priority'], '5'); assert.deepEqual(bg.payload.aps, { 'content-available': 1 });
-	assert.deepEqual(decrypt(Buffer.from(bg.payload.e, 'base64'), k), { clear: { sid: 'abc' } });
+	assert.deepEqual(decrypt(Buffer.from(bg.payload.e, 'base64'), k), { clear: { sid: SID } });
 });
 
 test('a big reply is cut to fit, the relay takes it and Apple gets under 4096 bytes', async () => {

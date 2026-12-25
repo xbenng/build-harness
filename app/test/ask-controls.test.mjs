@@ -169,6 +169,18 @@ test('cancel_secret withdraws the newest open form (or all), ends a request_secr
 	} finally { if (old === undefined) delete process.env.SECRET_ROOTS; else process.env.SECRET_ROOTS = old; }
 });
 
+// Two forms (or cards) posted in the same millisecond carry the same `at`: the one posted last is still the newest (2026-12-25)
+test('with equal times, the form or card posted last is the newest', async (t) => {
+	t.mock.method(Date, 'now', () => 1_800_000_000_000);
+	const { mgr, v, call, Q } = setup();
+	for (const id of ['toolu_s1', 'toolu_s2', 'toolu_s3']) mgr.openSecret(v, id, { label: id, path: `/tmp/${id}` });
+	assert.equal(new Set(Object.values(mgr.secretsOf('s1')).map((f) => f.at)).size, 1, 'one shared time');
+	for (const id of ['toolu_s3', 'toolu_s2', 'toolu_s1']) assert.match(textOf(await call('cancel_secret', {})), new RegExp(`Withdrew secret form \\[${id}\\]`));
+	for (const id of ['toolu_q1', 'toolu_q2', 'toolu_q3']) mgr.openAsk(v, id, Q);
+	assert.equal(new Set(Object.values(mgr.asksOf('s1')).map((a) => a.at)).size, 1, 'one shared time');
+	for (const id of ['toolu_q3', 'toolu_q2', 'toolu_q1']) assert.match(textOf(await call('cancel_question', {})), new RegExp(`Withdrew card \\[${id}\\]`));
+});
+
 test('cancel_secret is not offered when the secret tool is off', async () => {
 	const old = process.env.SECRET_TOOL; process.env.SECRET_TOOL = '0';
 	try { const { live } = setup(); assert.equal(askTools(live).some((t) => t.name === 'cancel_secret'), false); }
