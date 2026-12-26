@@ -266,6 +266,31 @@ Everything is in `.env` (see [.env.example](.env.example) for every setting). Th
 The task board reads optional per-project notes from `DATA_DIR/projects.json`; start from
 [app/projects.sample.json](app/projects.sample.json).
 
+## Secrets vault
+
+An optional container that keeps API keys and passwords so a chat can use them without reading them. Claude asks the vault
+to run a command with a secret or type it into a virtual desktop; you approve each use with Face ID, Touch ID or a security key.
+
+Turn it on (sandboxed mode only), in `.env`:
+
+```
+COMPOSE_FILE=compose.yaml:compose.vault.yaml
+VAULT_ORIGIN=https://build.example.com
+```
+
+Then `docker compose up -d`, register a passkey in App Settings, run `docker compose exec vault vault enroll` on this computer
+and enter the code on the Vault page. Without https (or `http://localhost`) there is no passkey, so only secrets you set to
+`allow` from this computer (`docker compose exec vault vault policy NAME --policy allow`) can be used.
+
+If you cannot use a passkey and accept less, set `VAULT_APPROVAL=tap`: a plain Approve on the card then counts. This stops
+accidents only. A chat that means to can fake the tap and use any secret that asks, cards and bank logins included. Changing
+or removing a secret still takes a passkey or a command on this computer.
+
+What it protects: a chat cannot read a stored value, change how it is guarded, or use it without your approval. What it does
+not: once you approve a use, treat the value as seen by that chat (any process in the app container can watch the command, and
+a script the chat wrote runs what the chat put in it). Whoever controls Docker on this computer can read everything. The
+secrets are in the `vault-data` volume and their key in `vault-key`: back up both, and keep the copies apart.
+
 ## Other machines (remote machines)
 
 build can run chats on other computers, Linux, macOS or Windows, behind any firewall: each runs **build-agent**, and build and the

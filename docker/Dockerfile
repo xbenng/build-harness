@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       poppler-utils openssh-client git ripgrep python3 tmux bsdutils iproute2 \
-      bash ca-certificates curl procps \
+      bash ca-certificates curl procps python3-cryptography \
     && rm -rf /var/lib/apt/lists/*
 
 # Virtual desktops and remote_connect (docs/features/desktop.md "In Docker"): TigerVNC's Xvnc (+ x0vncserver) with openbox, xdotool for input,
@@ -48,6 +48,13 @@ COPY tools/build-progress tools/build_progress.py /opt/build/tools/
 # The public keys releases are signed with (release-keys/, docs/features/packaging.md "Signed releases"): the updater and the app's release check
 # trust exactly these, read from this fixed path (RELEASE_KEYS_DIR overrides it in tests). A new key is a new .pem here and ships with a release.
 COPY release-keys /opt/build/release-keys
+# The optional secrets vault (compose.vault.yaml): its daemon, the helper that runs a use in the build container, the start script.
+# The folders its volumes mount over are made here so a new volume takes their owner (10601 is the vault's own user).
+COPY vault /opt/build/vault
+COPY docker/vault-entry.sh /opt/build/docker/vault-entry.sh
+RUN chmod 755 /opt/build/vault/vault /opt/build/docker/vault-entry.sh && ln -s /opt/build/vault/vault /usr/local/bin/vault \
+    && install -d -m 0755 -o 10601 -g 10601 /run/vault && install -d -m 0700 -o 10601 -g 10601 /var/lib/vault /var/lib/vault-key
+
 # FreeRDP only (docker/openssl-legacy.cnf): OpenSSL 3's legacy provider for NTLM's MD4/RC4, so an RDP sign-in to a domain PC works;
 # build sets it as OPENSSL_CONF for xfreerdp3 alone (lib/remoteconnect.mjs), Node's own OpenSSL keeps the default (David, 2026-12-16).
 COPY docker/openssl-legacy.cnf /etc/ssl/openssl-legacy.cnf

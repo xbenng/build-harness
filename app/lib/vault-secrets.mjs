@@ -5,7 +5,7 @@
 // `fields` forms work too: each field a name of its own (a card's number, expiry and CVC are three secrets).
 import { USER_NAME, USER_S, cap } from './site.mjs';
 import { secretBody, secretLabel, secretNote, secretSite, looksLikeCard, MAX_FIELDS, SECRET_POSTED } from './secrets.mjs';
-import { vaultList, vaultPut, vaultDelete, validName, kindFromLabel, KINDS, NOT_RUNNING } from './vault.mjs';
+import { vaultList, vaultPut, vaultDelete, vaultCall, validName, kindFromLabel, KINDS, NOT_RUNNING } from './vault.mjs';
 
 const MAX_OPEN = 5;
 const clean = (s, n) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
@@ -21,6 +21,9 @@ async function existing(names) {
 	try { const have = new Set((await vaultList()).map((s) => s.name)); return names.filter((n) => have.has(n)); }
 	catch (e) { throw new Error(`${e.down ? NOT_RUNNING : `the vault: ${e.message}`}; save to a file with path instead, or ask ${USER_NAME} to start the vault`); }
 }
+// a container vault (compose.vault.yaml) replaces a value only with Face ID, which this form does not ask for
+const NO_REPLACE = 'this vault replaces a value only with Face ID: ask them to use "Replace value" on the Vault page (App Settings), then use the secret as before.';
+const inContainer = () => vaultCall({ op: 'stage2_status' }).then((r) => r.container === true, () => false);
 const kindOf = (args, label, multiline) => (KINDS.includes(args.kind) ? args.kind : kindFromLabel(label, { card: looksLikeCard(args), multiline }));
 
 // the tool: `text` is requestSecret's reply builder; `id`, `call` its tool-use id and hook note
@@ -44,6 +47,7 @@ export async function requestVaultSecret(live, args, extra, { id, call, text }) 
 		}
 		let have; try { have = await existing(fields.map((f) => f.vault)); } catch (e) { return no(e.message); }
 		for (const f of fields) { f.replace = have.includes(f.vault); if (f.replace && (list.find((x) => x.name === f.vault).replace ?? args.replace) !== true) return no(`${f.vault} already exists in the vault. If it is meant to be replaced, give that field replace: true.`); }
+		if (fields.some((f) => f.replace) && await inContainer()) return no(NO_REPLACE);
 		const label = secretLabel(args.label), note = secretNote(args.note);
 		mgr.openSecret(v, id, { label, note, fields, vault: true, card: looksLikeCard(args), ...(sub ? { agent: true } : {}) });
 		const names = fields.map((f) => `${f.vault} (${f.label})`).join(', ');
@@ -57,6 +61,7 @@ export async function requestVaultSecret(live, args, extra, { id, call, text }) 
 	if (mgr.openSecrets(v.id) >= MAX_OPEN) return no(`${MAX_OPEN} secret forms already wait in this chat. Wait for ${USER_NAME} to fill them in or cancel them.`);
 	let have; try { have = await existing([args.name]); } catch (e) { return no(e.message); }
 	if (have.length && args.replace !== true) return no(`${args.name} already exists in the vault. If it is meant to be replaced (a new key for an old one), call again with replace: true; the form then says it replaces it.`);
+	if (have.length && await inContainer()) return no(NO_REPLACE);
 	const label = secretLabel(args.label), note = secretNote(args.note), passwords = args.passwords === true, site = passwords ? secretSite(args.site) : '';
 	mgr.openSecret(v, id, { label, note, vault: args.name, kind: kindOf(args, label, multiline), multiline, replace: have.length > 0, ...(passwords ? { passwords, site } : {}), ...(sub ? { agent: true } : {}) });
 	if (!wait) return text(VAULT_POSTED_TEXT(id, label, args.name, { replace: have.length > 0 }));
