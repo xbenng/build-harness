@@ -29,7 +29,7 @@ import { parse as parseSchedule, next as nextFire, upcoming as calUpcoming } fro
 import { NAS_PROBE, JOBS_READ_TIMEOUT_MS, JOBS_RELOAD_MS, JOBS_RUNNER_DEFAULT } from './config.mjs';
 import { parseDuration, stamp, clip, KEEP_RUNS, cwdOf, nasOk, runCmd, finishRun, pruneRuns, lastRun, markPushed, pushArgs, bounded, checkFields, jobWarnings, needsPrint, runClaudeJob, UNTRUSTED_MODES, maxTurnsOf } from './job-exec.mjs';
 import { markRunChat } from './job-chats.mjs';
-import { folderThere } from './machine-projects.mjs';
+import { folderThere } from './machine-projects.mjs'; import { jobNote, NOTE_SEGMENTS } from './task-notes.mjs'; // a chat job's note, editable (issue #148)
 const WATCH_RETRY_MS = 60_000, WATCH_SLOW_MS = 1000, SHARE_ERRS = new Set(['ENODEV', 'ETIMEDOUT', 'EIO', 'ESTALE', 'ENOTCONN', 'EHOSTDOWN']); // syncWatchers: after a share-level failure or a slow watch() call, wait WATCH_RETRY_MS
 export { parseDuration };
 
@@ -450,7 +450,7 @@ export class BuiltinJobs {
 		for (const w of jobWarnings(job, { chat: true })) log.write(`[build] warning: ${w}\n`); // a chat run applies none of allowed_tools, max_turns, max_cost_usd: the warning says so
 		log.write('\n');
 		const seq0 = v.seq || 0;
-		await this.chat.message(v, { src: 'job', text: `(Scheduled job "${name}" from build's Jobs panel; nobody is watching this chat live. Do the task, then end with a one-line summary of the outcome.)\n\n${job.prompt}` });
+		await this.chat.message(v, { src: 'job', text: `${jobNote(name, { seg: (id) => this.chat.prompts?.segment(id)?.text ?? NOTE_SEGMENTS[id].text })}\n\n${job.prompt}` });
 		const ms = parseDuration(job.timeout, '30min');
 		const deadline = this.now() + ms;
 		let timedOut = false;

@@ -26,9 +26,9 @@ import { chatLink } from './applink.mjs';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { runnerSpawner } from './runner.mjs'; // host mode: claude on the host (undefined otherwise)
 import { randomUUID } from 'node:crypto';
-import { ProjectsFile } from './projects-file.mjs';
+import { ProjectsFile } from './projects-file.mjs'; import { boardNote, followNote, NOTE_SEGMENTS, extra } from './task-notes.mjs';
 import { PUBLIC_ORIGIN, USER_NAME } from './config.mjs';
-import { accountHint, USER_S, cap } from './site.mjs';
+import { accountHint, USER_S } from './site.mjs';
 import fs from 'node:fs/promises';
 import { mkdirSync, readFileSync, statSync } from 'node:fs'; import { loadState } from './store.mjs'; // loadState: board.json is never saved over when it cannot be read
 import path from 'node:path'; import { cardAnswer } from './concierge.mjs'; import { TITLE_RULES } from './autoname.mjs'; import { shortOf, shortFromText } from './shorttitle.mjs';
@@ -115,12 +115,8 @@ export async function inRepo(dir, ms = 1500) {
 	let t; const late = new Promise((r) => { t = setTimeout(() => r(null), ms); t.unref?.(); });
 	try { return await Promise.race([walk, late]); } finally { clearTimeout(t); }
 }
-/* Ask and wait (Ben, 2026-11-18: "if a chat has open questions, or Ben's input would help, it should ask him directly and wait.
-   Don't assume he isn't monitoring the chat"; "dispatch should almost always open a chat, but that chat should be able to block").
-   Every dispatch note says this instead of the old "he is not watching; state your assumption and get on with it". Trimmed 2026-12-10 (Ben: "trim the dispatch one"): card mechanics are in the Phone note. */
-export const ASK_WAIT = `${cap(USER_NAME)} may well be following this chat: when something is unclear or their input would change the result, ask with a question card instead of guessing, and do that part only after they answer. Start on what is clear meanwhile.`;
-// the board sends the push when a card finishes (held and combined, see notify()); a chat that also ran `notify` doubled it
-const NO_NOTIFY = ` Do not run \`notify\` or notify ${USER_NAME} any other way: the board tells them when you finish.`;
+// Ask and wait, the board's note, the follow-up note: lib/task-notes.mjs (issue #148: editable in Settings → System prompts)
+export { ASK_WAIT } from './task-notes.mjs';
 // pushes wait this long so a chat he has open, a card that moves on, or several cards at once make one push or none (Ben, 2026-11-17: "so noisy")
 const PUSH_HOLD = Number(process.env.BOARD_PUSH_HOLD_MS) || 30000;
 const ASKS = /\?\s*$|^(what|how|why|where|who|when|which|is|are|was|were|does|did|do|can you (find|tell|check)|could you (find|tell|check))\b/i;
@@ -212,25 +208,8 @@ export function pushText(c, reply) {
 	const line = `${task} (${project}): ${clip(kind === 'failed' || kind === 'notdone' || /^Merged, not/.test(outcome) || !first ? outcome : `${outcome}. ${first}`, 150)}`;
 	return { kind, project, task, outcome, line, title: `${project}: ${task}`, body };
 }
-
-/* The one note every dispatched chat gets (2026-11-19, Ben: "drop the types"). The dispatcher no longer labels a thought question,
-   task, risky or unclear, or code or other work: the chat works out which it is and ends with the matching status line (closes()).
-   proj: the catalog row of where it runs ({merge, ship}); ok: he tapped Go ahead on a card held for a risky phrase of his, which
-   approves what the thought itself explicitly asks for. */
-export function dispatchNote(proj = {}, { ok = false } = {}) {
-	const ship = proj?.ship, steps = typeof ship === 'string' && ship ? ` Project steps: ${ship}` : '';
-	const code = ship
-		? `test your work properly. Once the tests pass, ${USER_NAME} has approved that you merge it into the main branch and deploy it yourself, without waiting for their review; if the tests fail or you could not test it, do not merge or deploy: stop and say why. Last line: "Merged and deployed: <branch> into <main branch>, live <commit>", "Merged, not deployed: <reason>" or "Not merged: <reason>".${steps}`
-		: proj?.merge === false
-			? `do not merge: stop when the work is ready for their review. Last line: "Not merged: ready for review" or "Not merged: <reason>".`
-			: 'when its tests or checks pass, merge your branch into the repository\'s main branch yourself (main or master, locally), then remove your worktree. Leave it unmerged if the checkout holding the main branch has uncommitted changes, if there are conflicts you cannot resolve with confidence, or if the checks fail. Never rewrite history, never force anything. Last line: "Merged: <branch> into <main branch>" or "Not merged: <reason>".';
-	const out = `${ship ? 'Apart from deploying tested work as above, do' : 'Do'} not push, deploy, send, post, publish, buy, book, pay for or delete anything outside this machine${ok ? ` beyond what the thought itself explicitly asks for, which they have approved` : `; if the thought asks for that, prepare it and ask them with a question card before that step`}.`;
-	return `(From ${USER_S} task board. Work in this folder only. Work out what they are asking for:
-- A question: answer it directly and briefly without changing any files or settings. Last line: "Answered: <the answer in one line>".
-- A change to code in a git repository: work on a new branch or worktree, never on the checked-out branch; ${code}
-- Anything else (research, writing, planning, organising, admin): put the result in a file in this folder (or in your reply when it is short) and give its full path (absolute or ~/) in your final message, above the status line. If this folder is a git repository, never leave files in its checked-out branch: commit them on a branch or worktree of their own. Ask them with a question card before deleting, moving or overwriting any of their own files. Last line: "Done: <one line on what you did or produced>" or "Not done: <reason>".
-${out} ${ASK_WAIT}${NO_NOTIFY} End with a short summary of what you did; the very last line of your final message must be one of the status lines above, as plain text: the board moves the card by that line.)`;
-}
+// the one note every dispatched chat gets (2026-11-19, Ben: "drop the types"): lib/task-notes.mjs boardNote(); seg: the edited segments
+export const dispatchNote = (proj = {}, o = {}) => boardNote(proj, o);
 /* Tacking a thought onto an open chat (Ben, 2026-11-17: "a thin layer that checks whether a thought is relevant enough to tack onto an
    existing session"; 2026-11-19: "dispatch should take a good look at each of the recent chats using the summary tools, up to past 25",
    and the bar loosened from "a plain follow-up" to "the same topic"). candidates(): the CAND_MAIN most recent chats of the main list,
@@ -276,8 +255,6 @@ export function guardNote(g = {}) {
 	if (g.askFirst) out.push(`Tasks in ${g.askFirst} need their OK before anything changes: look into it and work out a plan, then ask them with a question card before making any change.`);
 	return out.length ? `(${out.join(' ')})` : '';
 }
-// what a chat he sent the card to is told on top of the usual note: carry on with what it already has, do not fork a second branch
-const FOLLOW_UP = `(From ${USER_S} task board, sent to this chat because it is on the same topic as the work earlier in it. Where the note below says to work on a new branch: if this continues or corrects the change you made earlier and that branch or worktree is still there and not merged, carry on in it; if it is a separate change, or the earlier branch was merged or removed, start a fresh branch from the current main branch.)`;
 // keyword rules: the fallback when the dispatcher's call fails, and for tests. Only WHERE: a named project (or Home); a scrap of
 // two words or fewer that names nothing gets a question for its chat to ask first.
 export function triageRules(text, { projects }) {
@@ -313,7 +290,7 @@ Every thought starts a chat right away, and that chat asks them and waits whenev
 export class Board {
 	constructor({ chat, dataDir, projects, root, onChange, origin, defaults = null, finder = null, toConcierge = null }) {
 		this.root = root || null; this.defaults = defaults; this.finder = finder; this.toConcierge = toConcierge; /* lib/board-route.mjs: the Quick thought search (makeFind) and the "concierge" outcome; none = recent chats only, no hand-off */ this.projectsFile = new ProjectsFile(process.env.PROJECTS_FILE || path.join(dataDir, 'projects.json')); // lib/projects-file.mjs owns it; defaults: lib/default-folder.mjs
-		this.chat = chat; this.file = path.join(dataDir, 'board.json'); this.dir = path.join(dataDir, 'dispatch'); this.projects = projects;
+		this.chat = chat; this.seg = (id) => this.chat?.prompts?.segment(id)?.text ?? NOTE_SEGMENTS[id].text; /* the notes' segments, edited or built-in (lib/task-notes.mjs) */ this.file = path.join(dataDir, 'board.json'); this.dir = path.join(dataDir, 'dispatch'); this.projects = projects;
 		this.onChange = onChange || (() => {}); this.origin = origin || PUBLIC_ORIGIN;
 		this.data = null; this.writing = Promise.resolve(); this.timers = new Map(); this.sorting = new Map(); this.answering = new Set(); this.dispatching = new Set(); this.syncTimer = null;
 		this.pushes = []; this.pushTimer = null; this.send = () => {}; /* server.mjs points this at the notification router; a bare Board (tests, board-ship's fake "a"/"b" cards) pushes nothing */
@@ -473,7 +450,7 @@ export class Board {
 	}
 	catalog() {
 		const info = this.projectsFile.info(), has = (a) => ACCOUNTS.some((x) => x.name === a);
-		const row = (name, p) => { const i = info[name] || {}; return { name, path: p, about: i.about || '', aliases: Array.isArray(i.aliases) ? i.aliases.map(String).slice(0, 12) : [], account: has(i.account) ? i.account : accountHint(p, has) || DEFAULT_ACCOUNT, auto: i.auto !== false, merge: i.merge !== false, ship: typeof i.ship === 'string' ? this.shipText(name, i.ship) : i.ship === true, hide: i.hide === true }; };
+		const row = (name, p) => { const i = info[name] || {}; return { name, path: p, about: i.about || '', aliases: Array.isArray(i.aliases) ? i.aliases.map(String).slice(0, 12) : [], account: has(i.account) ? i.account : accountHint(p, has) || DEFAULT_ACCOUNT, auto: i.auto !== false, merge: i.merge !== false, ship: typeof i.ship === 'string' ? this.shipText(name, i.ship) : i.ship === true, hide: i.hide === true, instructions: typeof i.instructions === 'string' ? i.instructions.slice(0, 3000) : '' }; };
 		const out = this.projects().map((p) => row(p.name, p.path));
 		if (this.root) for (const key of Object.keys(info)) { if (!key.includes('/') || key.includes('..') || key.startsWith('/')) continue; const p = path.join(this.root, key); if (this.isDir(p)) out.push(row(key, p)); }
 		return [...out, ...machineCatalog(this.chat, DEFAULT_ACCOUNT)].filter((p) => !p.hide);
@@ -551,7 +528,7 @@ export class Board {
 		const chats = cands.map((r) => this.candOut(r));
 		const prompt = `Accounts: ${ACCOUNTS.map((a) => a.name).join(', ')} (default ${DEFAULT_ACCOUNT}).\nModels: ${JSON.stringify(this.modelRows().filter((r) => r.value !== 'default' && !r.local && !/^claude-/.test(r.value)).map((r) => ({ value: r.value, name: r.name, about: r.description })))}\n${machinesLine(this.chat)}Projects: ${JSON.stringify(projects)}\nRecent chats: ${JSON.stringify(chats)}\nSearch guess: ${JSON.stringify(guessPrior(guess))}\nConcierge available: ${concierge ? 'yes' : 'no'}\n${hint ? `They already said this belongs to the "${hint}" account.\n` : ''}${asked.length ? `You already asked them about this thought, and they answered (their answers are also appended to the thought in brackets). Do not ask the same thing again; ${asked.length >= MAX_ASKS ? 'do not ask any more questions ("question": null): decide with what you have.' : 'ask again only if something different is still missing.'}\n${asked.map((x) => `- Asked: ${JSON.stringify(x.q)} They answered: ${JSON.stringify(x.a)}`).join('\n')}\n` : ''}\nThe thought:\n"""\n${text}\n"""`;
 		try {
-			const q = query({ prompt, options: { cwd: this.dir, env: accountEnv(DEFAULT_ACCOUNT), model: process.env.BOARD_MODEL || 'haiku', allowedTools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: SYS, permissionMode: 'default', mcpServers: {}, strictMcpConfig: true, spawnClaudeCodeProcess: runnerSpawner() } }); // no MCP (MCP review, 2026-11-28)
+			const q = query({ prompt, options: { cwd: this.dir, env: accountEnv(DEFAULT_ACCOUNT), model: process.env.BOARD_MODEL || 'haiku', allowedTools: [], maxTurns: 1, persistSession: false, settingSources: [], systemPrompt: SYS + extra(this.seg, 'router-extra'), permissionMode: 'default', mcpServers: {}, strictMcpConfig: true, spawnClaudeCodeProcess: runnerSpawner() } }); // no MCP (MCP review, 2026-11-28)
 			let said = '';
 			const run = (async () => { for await (const m of q) if (m.type === 'result') said = m.result || ''; })();
 			await Promise.race([run, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), 45_000))]).finally(() => { try { q.close?.(); } catch {} });
@@ -649,7 +626,7 @@ export class Board {
 		const base = p.project || (this.defaults ? (await this.defaults.resolve(p.account)).cwd : home); // no project: the profile's default folder
 		const proj = p.project ? this.catalog().find((x) => x.path === p.project) : projectFor(base, this.catalog());
 		// one note for every chat (dispatchNote()): it works out for itself whether it is a question, code work or anything else
-		const rules = dispatchNote(proj, { ok });
+		const rules = dispatchNote(proj, { ok, seg: this.seg });
 		// what would have held it before (risky words, unclear, auto:false) goes to the chat; a Go ahead he tapped approves the risky step
 		// (old proposals have no p.g and no guard). ok drops only the risky part: an unclear question or an auto:false note stays.
 		const gn = p.g ? guardNote({ ...p.g, ...(ok ? { held: null } : {}) }) : p.guard || '', guard = gn ? gn + '\n\n' : '';
@@ -660,7 +637,7 @@ export class Board {
 			const why = p.pickedBy === 'ben' ? (v ? null : 'that chat is not there any more') : this.mayNot(v) || reuseBlock(v && this.facts(v), { cwd: base, account: p.account, home, machine: p.machine });
 			if (why) { v = null; p.reason = `${p.reason ? p.reason + ' ' : ''}Started a new chat instead of "${clip(p.targetTitle || 'that chat', 40)}": ${why}.`.trim(); p.target = 'new'; p.where = this.where(p); }
 		}
-		if (v) await this.chat.message(v, { text: `${p.brief}\n\n${guard}${FOLLOW_UP}\n\n${rules}`, when: 'after' });
+		if (v) await this.chat.message(v, { text: `${p.brief}\n\n${guard}${followNote({ seg: this.seg })}\n\n${rules}`, when: 'after' });
 		else {
 			let cwd = base;
 			const remote = p.machine && p.machine !== 'local'; if (!remote && this.chat.mayRun && !this.chat.mayRun(cwd)) cwd = this.projects().find((x) => x.name === 'Scratch')?.path || cwd; // a test instance may only run inside its scratch folder

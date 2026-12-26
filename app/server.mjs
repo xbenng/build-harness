@@ -51,7 +51,7 @@ import { meRoutes } from './routes/me.mjs';
 import { modelsRoutes } from './routes/models.mjs';
 import { micsRoutes } from './routes/mics.mjs';
 import { toolsRoutes } from './routes/tools.mjs';
-import { promptsRoutes } from './routes/prompts.mjs';
+import { promptsRoutes } from './routes/prompts.mjs'; import { sharedNotesAt } from './lib/prompts.mjs';
 import { sharedPromptRoutes } from './routes/shared-prompt.mjs';
 import { accountsRoutes } from './routes/accounts.mjs';
 import { memoryRoutes } from './routes/memory.mjs'; import { recapRoutes } from './routes/recap.mjs'; import { releaseNotesRoutes } from './routes/release-notes.mjs'; import { wireReleaseNotes } from './lib/release-notes.mjs'; import { askModel } from './lib/autoname.mjs';
@@ -67,7 +67,7 @@ import { Meeting } from './lib/meeting.mjs';
 import { Voices } from './lib/voices.mjs';
 import { Watcher, ME } from './lib/meeting-watch.mjs';
 import { wireInsights } from './lib/meeting-insights.mjs';
-import { Keeper } from './lib/meeting-minutes.mjs'; import { setupGlossary } from './lib/meeting-glossary.mjs';
+import { Keeper } from './lib/meeting-minutes.mjs'; import { extra as notesExtra } from './lib/task-notes.mjs'; import { setupGlossary } from './lib/meeting-glossary.mjs';
 import { Mics } from './lib/mics.mjs';
 import * as FV from './lib/files.mjs';
 import * as SP from './lib/shared-prompt.mjs';
@@ -146,7 +146,7 @@ const hosts = new MeetingHosts({ chat, store, meeting, records, home: HOME, proj
 records.init().then(() => hosts.sweep()).catch(() => {}); setInterval(() => hosts.sweep().catch(() => {}), 30 * 60_000).unref(); if (VAULT_SUDO_POLL_MS) startSudoWatch({ chat, ms: VAULT_SUDO_POLL_MS, log: (m) => console.error('[vault]', m) }); // Face ID sudo cards (lib/vaultsudo.mjs)
 records.onEvent = (id, ev) => { const s = meeting.m.get(id); if (s) meeting.emit(s, ev); }; // the panel learns which meeting it is in
 records.retranscriber = new Retranscriber({ meeting, records, audio: meeting.audio, svc: meeting.svc, prompt: async (rec) => { await glossary.load(rec.project).catch(() => {}); return glossary.sttPrompt(rec.project); } }); // Re-transcribe hears with the project's spelling list too records.init();
-const glossary = setupGlossary({ DATA, PROJECTS, HOME, ACCOUNTS, voices, meeting, records }); const keeper = new Keeper({ meeting, records, isOn: (id) => Boolean(store.session(id)?.meeting), pref: () => PREFS?.minutesModel, glossary }); // minutes keeper (lib/meeting-minutes.mjs): live minutes, final pass at End & summarize
+const glossary = setupGlossary({ DATA, PROJECTS, HOME, ACCOUNTS, voices, meeting, records }); const keeper = new Keeper({ meeting, records, isOn: (id) => Boolean(store.session(id)?.meeting), pref: () => PREFS?.minutesModel, extra: () => notesExtra((id) => chat.prompts.segment(id)?.text, 'minutes-extra'), glossary }); // minutes keeper (lib/meeting-minutes.mjs): live minutes, final pass at End & summarize
 // context-aware watcher and insights (Ben, 2026-12-02; lib/meeting-insights.mjs): a cached context brief, and a read-only research helper for the watcher's lookups
 const { brief, insights } = wireInsights({ records, cwdOf: (id) => store.session(id)?.cwd || chat.views.get(id)?.cwd || '', projectName, projectsRoot: PROJECTS, home: HOME, scratch: SCRATCH, accountDirs: () => ACCOUNTS.map((a) => a.dir), about: async (p) => (await board.projectsFile.read())[p]?.about, enabled: () => PREFS?.meetingInsights !== false, env: () => accountEnv(DEFAULT_ACCOUNT), glossary, me: ME, namesOf: (id) => { const m = meeting.get(id); return [...m.lines.map((l) => l.who), ...Object.values(m.names || {})]; } });
 const watcher = new Watcher({ meeting, isOn: (id) => Boolean(store.session(id)?.meeting), ctx: brief, insights });
@@ -215,7 +215,7 @@ const SP_LINK = Boolean(process.env.SHARED_PROMPT_LINK) && path.resolve(process.
 // (which DATA_DIR may link profiles is its own setting, not lib/config.mjs's LIVE)
 // an instance that does not link may still edit a shared file it was pointed at, never the real default one
 const SP_EDIT = SP_LINK || Boolean(process.env.SHARED_PROMPT);
-if (SP_LINK) { const r = SP.ensureImports(ACCOUNTS); for (const [n, v] of Object.entries(r)) if (v !== 'present') console.log(`[shared-prompt] ${n}: ${v}`); }
+sharedNotesAt(SP_LINK ? SP.SHARED_FILE.replace(HOME + '/', '~/') : null); if (SP_LINK) { const r = SP.ensureImports(ACCOUNTS); for (const [n, v] of Object.entries(r)) if (v !== 'present') console.log(`[shared-prompt] ${n}: ${v}`); }
 
 /* Tools & connectors (lib/tools.mjs; Ben, 2026-11-23): MCP servers, plugins and claude.ai connectors per profile, each switched on or
    off for the whole profile in its settings.json. Only the live instance (SHARED_PROMPT_LINK = its DATA_DIR) writes profiles'
