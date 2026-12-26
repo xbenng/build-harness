@@ -86,6 +86,38 @@ About 10 to 20 seconds. It runs, in parallel where it can:
 
 The pre-push hook runs it for you once `core.hooksPath` is set.
 
+#### In a container
+
+`check.sh` needs Linux with GNU tools (macOS's own bash is too old for it) and the programs the tests call. This image has what the `checks`
+workflow installs, plus `git`, `tmux` and `procps`; it works on x64 and arm64, so also in Docker Desktop on a Mac:
+
+```bash
+docker build -t build-check - <<'EOF'
+FROM node:24-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git libvips-tools poppler-utils procps ripgrep tmux \
+ && install -d -o node -g node /work /home/node/.npm
+USER node
+WORKDIR /work
+RUN git config --global user.name check && git config --global user.email check@example.com
+EOF
+```
+
+Then, from the root of your checkout or worktree (uncommitted and new files are included; nothing is written back):
+
+```bash
+git ls-files -co --exclude-standard | COPYFILE_DISABLE=1 tar -cf - -T - |
+  docker run --rm -i --init -v build-check-npm:/home/node/.npm build-check bash -c '
+    tar xf - 2>/dev/null && git init -q && git add -A && git commit -qm check &&
+    (cd app && npm ci --no-audit --no-fund) && scripts/check.sh'
+```
+
+- The files are copied in rather than mounted: a worktree's `.git` points outside the folder, and a Mac's `node_modules` does not run
+  on Linux. A tracked file you deleted must be staged (`git rm`), or `tar` stops at it.
+- The virtual desktop tests are skipped, as in the workflow. Do not add Xvnc or `systemd-run` to get them running: some of them, and the
+  Office conversion tests, then expect a systemd user session, which a plain container lacks, and fail. Run those on a Linux host.
+- Browser checks need Chromium as well: `npx playwright install --with-deps chromium-headless-shell`, run as root.
+- Clean up with `docker rmi build-check` and `docker volume rm build-check-npm`.
+
 ### Unit tests
 
 ```bash
