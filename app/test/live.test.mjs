@@ -190,3 +190,13 @@ test('a foreground subagent is dropped at the result', async () => {
 	assert.equal(t.live.taskList().length, 0);
 	t.done();
 });
+
+// #157: an idle chat stays awake past Claude Code's idle compaction (about 54 idle minutes), and sleeps at 90
+test('an idle chat stays awake for an hour, so Claude Code can compact it while idle; it sleeps after 90 minutes', async () => {
+	const t = await setup();
+	const at = t.live.lastActivity, min = 60_000;
+	assert.equal(t.live.canSleep(at + 30 * min), false, 'not at 30 minutes (the old time)');
+	assert.equal(t.live.canSleep(at + 60 * min), false, 'not before idle compaction has had its chance');
+	assert.equal(t.live.canSleep(at + 90 * min), true);
+	t.done();
+});
