@@ -137,7 +137,8 @@ export class CompactLog {
    a fresh process (a new point, failover, a restart) starts without it. Returns the event emitted. */
 export function onBoundary(live, md, { now = Date.now() } = {}) {
 	const v = live.view, mgr = live.mgr, c = live.compact || {};
-	const pre = Number(md?.pre_tokens) || null, post = Number(md?.post_tokens) || null, trigger = md?.trigger || 'auto';
+	const pre = Number(md?.pre_tokens) || null, post = Number(md?.post_tokens) || null, trigger = c.nextTrigger && md?.trigger !== 'auto' ? c.nextTrigger : md?.trigger || 'auto';
+	c.nextTrigger = null; // build's own idle compaction (lib/idle-compact.mjs) names the /compact it sent: 'idle'
 	const at = typeof c.value === 'number' ? c.value : null;
 	const row = { t: 'compact', trigger, preTokens: pre, ...(post ? { postTokens: post } : {}), ...(at ? { point: at } : {}) }; // point, not at: View.emit stamps every event's `at`
 	v.emit(row);

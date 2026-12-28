@@ -40,7 +40,7 @@ import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_RE
 import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs'; import { remoteHook } from './remotetools.mjs'; import { preToolUse } from './pretooluse.mjs';
 import { askDeclineText, askDoneEv, askAnswerText, answersText, secretCard } from './asks.mjs';
 import * as RH from './restart-hold.mjs';
-import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed, holdInflight, inflightItems, requeue, strayInflight, dropRead, dropReadIn, readAlready, readAfterAll } from './msg-delivery.mjs';
+import { UNSENT } from './restart-hold.mjs'; import { restartChat, restartAfterTurn, restartAll, restartDue } from './restart-chat.mjs'; import { startCompact, compactStale, compactStatus, onBoundary, fillCompact, CompactLog } from './compaction.mjs'; import { idleCompact } from './idle-compact.mjs'; import { withEarlier } from './pre-compact.mjs'; import { trackMidTurn, onLifecycle, onResult, onClosed, holdInflight, inflightItems, requeue, strayInflight, dropRead, dropReadIn, readAlready, readAfterAll } from './msg-delivery.mjs';
 import { PUBLIC_ORIGIN, USER_NAME, USER_S, cap, reEsc } from './site.mjs';
 import { HueBag, markOf } from './marks.mjs'; export { cleanMark, markOf } from './marks.mjs';
 export { askDeclineText, askDoneEv, askAnswerText, answersText };
@@ -2025,7 +2025,7 @@ export class ChatManager {
 		for (const [id, v] of this.views) {
 			try { // one chat's throw does not skip the others
 				if (!v.moving && this.store.session(id)?.pendingMove) this.settleMove(v); // background work that held a planned move has ended
-				if (v.live?.canSleep(now)) { console.log(`[sleep] ${id.slice(0, 8)} idle ${Math.round((now - v.live.lastActivity) / 60000)} min`); Promise.resolve(v.live.sleep('idle')).catch((e) => console.error('[sleep]', id.slice(0, 8), e?.message || e)); }
+				if (v.live) idleCompact(this, v, now); if (v.live?.canSleep(now)) { console.log(`[sleep] ${id.slice(0, 8)} idle ${Math.round((now - v.live.lastActivity) / 60000)} min`); Promise.resolve(v.live.sleep('idle')).catch((e) => console.error('[sleep]', id.slice(0, 8), e?.message || e)); }
 				if (evictable(v) && now - v.lastTouched > 10 * 60_000) this.views.delete(id);
 			} catch (e) { console.error('[sweep]', id.slice(0, 8), e?.stack || e); }
 		}
