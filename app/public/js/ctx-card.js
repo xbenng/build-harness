@@ -23,7 +23,7 @@ export function cardParts(st, { model = '', mode = '', dflt = false, touch = fal
 	if (comp.value != null) lines.push({ text: `Auto-compact at ${nm(comp.value)} · ${comp.source === 'chat' ? "this chat's own" : 'the default'}`, cls: '' });
 	if (comp.pending && comp.running != null) lines.push({ text: `Running at ${nm(comp.running)} now; ${nm(comp.value)} from the next message`, cls: 'cp' });
 	if (comp.pausedUntil > Date.now()) lines.push({ text: `Automatic compaction paused until ${at(comp.pausedUntil)} (it compacted moments ago)`, cls: 'cp' });
-	if (comp.last?.pre) lines.push({ text: `Last compacted ${at(comp.last.at)}: ${ctxTok(comp.last.pre)}${comp.last.post ? ` → ${ctxTok(comp.last.post)}` : ''} (${comp.last.trigger === 'manual' ? 'by hand' : 'automatic'})`, cls: 'cm' });
+	if (comp.last?.pre) lines.push({ text: `Last compacted ${at(comp.last.at)}: ${ctxTok(comp.last.pre)}${comp.last.post ? ` → ${ctxTok(comp.last.post)}` : ''} (${comp.last.trigger === 'manual' ? 'by hand' : comp.last.trigger === 'idle' ? 'while idle' : 'automatic'})`, cls: 'cm' });
 	const max = c?.max || 0;
 	const cats = max ? (c.categories || []).filter((x) => x.kind !== 'free' && x.kind !== 'deferred' && x.tokens > 0).sort((a, b) => b.tokens - a.tokens).slice(0, 6)
 		.map((x) => ({ name: x.name, tokens: x.tokens, pct: (100 * x.tokens) / max, color: CTX_COLOR[x.id] || 'var(--muted)' })) : [];

@@ -73,7 +73,7 @@ export function echoRow(row, ev, chat) {
 const kt = (n) => `${Math.round(n / 1000)}k`;
 export function compactLine(c) {
 	const size = c.pre ? `at ${kt(c.pre)} tokens${c.post ? ` → ${kt(c.post)}` : ''}` : null;
-	const why = c.trigger === 'manual' ? 'asked for' : c.trigger === 'auto' ? `automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
+	const why = c.trigger === 'manual' ? 'asked for' : c.trigger === 'idle' ? 'while idle' : c.trigger === 'auto' ? `automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
 	return [size, why].filter(Boolean).join(' · ') || 'the earlier conversation is now a summary';
 }
 export function compactRow(c, ev) {
