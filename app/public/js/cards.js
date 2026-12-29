@@ -84,10 +84,12 @@ function questionForm(ev, onSent) {
 	const isDone = (p) => !!(p.sel.size || p.other.trim());
 	const sendBtn = h('button', { class: 'btn go qsend', type: 'button', disabled: true, title: isMac() ? 'Send (⌘↵ or ⌃↵)' : 'Send (Ctrl+Enter)' }, multi ? 'Send answers' : 'Send answer');
 	let cur = Math.min(n - 1, Math.max(0, saved?.cur || 0));
+	// a pick in a single-choice question replaces "Something else", but what was typed there is kept: it moves into the answer's note
+	const toNote = (qi) => { const b = blocks[qi], o = b.querySelector('input.qother'), nt = b.querySelector('.qnote'), t = o.value.trim(); o.value = ''; picks[qi].other = ''; if (!t) return; nt.value = nt.value.trim() ? `${nt.value.trim()}\n${t}` : t; picks[qi].note = nt.value; if (nt.hidden) { nt.hidden = false; b.querySelector('.qmore .linkish')?.remove(); } fit(); };
 	const blocks = ev.questions.map((q, qi) => {
 		const opts = h('div', { class: 'qopts' });
 		(q.options || []).forEach((o, oi) => {
-			const b = h('button', { class: 'qopt', type: 'button', onclick: () => { const p = picks[qi]; if (q.multiSelect) { p.sel.has(o.label) ? p.sel.delete(o.label) : p.sel.add(o.label); } else { p.sel.clear(); p.sel.add(o.label); p.other = ''; other.value = ''; } for (const x of opts.children) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); } },
+			const b = h('button', { class: 'qopt', type: 'button', onclick: () => { const p = picks[qi]; if (q.multiSelect) { p.sel.has(o.label) ? p.sel.delete(o.label) : p.sel.add(o.label); } else { p.sel.clear(); p.sel.add(o.label); toNote(qi); } for (const x of opts.children) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); } },
 				h('b', null, fine && oi < 9 ? h('i', { class: 'qkey', 'aria-hidden': 'true' }, String(oi + 1)) : null, o.label), o.description ? h('span', null, o.description) : null);
 			b.dataset.l = o.label; opts.append(b);
 		});
@@ -198,7 +200,7 @@ function questionForm(ev, onSent) {
 	if (!n) return root;
 	root._focus = (scroll = true) => { focusCard(cur); if (scroll) blocks[cur].scrollIntoView({ block: 'nearest' }); };
 	// select an option of a single-choice question without the slide a click makes
-	const choose = (b) => { const qi = blocks.indexOf(b.closest('.qblock')), p = picks[qi]; if (qi < 0 || p.sel.has(b.dataset.l)) return; p.sel.clear(); p.sel.add(b.dataset.l); p.other = ''; const o = blocks[qi].querySelector('input.qother'); if (o) o.value = ''; for (const x of blocks[qi].querySelectorAll('.qopt')) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); };
+	const choose = (b) => { const qi = blocks.indexOf(b.closest('.qblock')), p = picks[qi]; if (qi < 0 || p.sel.has(b.dataset.l)) return; p.sel.clear(); p.sel.add(b.dataset.l); toNote(qi); for (const x of blocks[qi].querySelectorAll('.qopt')) x.classList.toggle('on', p.sel.has(x.dataset.l)); ready(); };
 	const nextQuestion = () => {
 		const after = picks.findIndex((p, i) => i > cur && !isDone(p)), any = picks.findIndex((p) => !isDone(p));
 		if (multi && cur < n - 1) go(after >= 0 ? after : cur + 1, true);
@@ -566,7 +568,7 @@ function answeredQuestion(questions, res) {
 	const n = questions.length, ans = res.answers || {}, q0 = questions[0]?.question || '';
 	const how = res.withdrawn ? (res.by === 'build' ? 'withdrawn' : 'withdrawn by Claude') : res.declined ? 'declined' : res.stale ? 'no longer waiting' : 'dismissed';
 	const sum = res.cancelled ? (n > 1 ? `${n} questions, ${how}` : `${how[0].toUpperCase() + how.slice(1)}: ${q0}`)
-		: n > 1 ? `Answered ${n} questions` : `${q0} → ${ans[q0] || 'no option picked'}`;
+		: (n > 1 ? `Answered ${n} questions` : `${q0} → ${ans[q0] || 'no option picked'}`) + (res.note || Object.values(res.notes || {}).some(Boolean) ? ' · with a note' : ''); // folded, the note is otherwise out of sight
 	const body = h('div', { class: 'steps qrecord' + (n > 1 ? ' multi' : ''), hidden: true }, questions.map((q) => {
 		const a = ans[q.question];
 		// the answer as the CLI recorded it: picked labels joined with ", ", plus whatever was typed under "Something else"
