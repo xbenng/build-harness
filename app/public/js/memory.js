@@ -65,7 +65,7 @@ async function loadDetail({ chats = true } = {}) {
 /* which chats of the session list are this folder's: { project, account, keep(s) }, or null when it cannot be told. d.project: the name the
    server files the folder's chats under (projectName(), lib/transcripts.mjs). A paired machine's folder (account m:<id>, issue #39) goes by
    its last name, its chats keep their own profile with `machine` set, and a Windows path matches in any case and with either slash. */
-export function folderChats(d) {
+function folderChats(d) {
 	const mid = onMachine(d.account), project = mid ? d.path?.split(/[\\/]+/).filter(Boolean).pop() : d.project;
 	if (!d.path || !project) return null;
 	const win = /^[a-z]:[\\/]/i.test(d.path), norm = (p) => (win ? String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : p), here = norm(d.path);
