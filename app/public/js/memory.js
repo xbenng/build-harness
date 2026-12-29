@@ -62,10 +62,19 @@ async function loadDetail({ chats = true } = {}) {
 }
 // the project's chats (Ben, 2026-11-30: "should also show project's chats"): the sidebar's own list, filtered by the folder's name and
 // profile on the server, then by the exact folder here (two projects can share a folder name); archived ones too, folded
+/* which chats of the session list are this folder's: { project, account, keep(s) }, or null when it cannot be told. d.project: the name the
+   server files the folder's chats under (projectName(), lib/transcripts.mjs). A paired machine's folder (account m:<id>, issue #39) goes by
+   its last name, its chats keep their own profile with `machine` set, and a Windows path matches in any case and with either slash. */
+export function folderChats(d) {
+	const mid = onMachine(d.account), project = mid ? d.path?.split(/[\\/]+/).filter(Boolean).pop() : d.project;
+	if (!d.path || !project) return null;
+	const win = /^[a-z]:[\\/]/i.test(d.path), norm = (p) => (win ? String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : p), here = norm(d.path);
+	return { project, account: mid ? '' : d.account, keep: (s) => norm(s.cwd) === here && (mid ? s.machine === mid : !s.machine) };
+}
 async function loadChats(d, seq) {
-	if (!d.path || !d.project) { MM.chats = { live: [], archived: [], jobs: 0 }; if (MM.on && seq === MM.seq) paintDetail(); return; }
-	// d.project: the name the server's session list files this folder's chats under (projectName(), lib/transcripts.mjs)
-	const q = (scope) => api('GET', `/api/sessions?scope=${scope}&project=${encodeURIComponent(d.project)}&account=${encodeURIComponent(d.account)}&limit=2000&jobs=2000`).then((r) => r.sessions.filter((s) => s.cwd === d.path));
+	const f = folderChats(d);
+	if (!f) { MM.chats = { live: [], archived: [], jobs: 0 }; if (MM.on && seq === MM.seq) paintDetail(); return; }
+	const q = (scope) => api('GET', `/api/sessions?scope=${scope}&project=${encodeURIComponent(f.project)}&account=${encodeURIComponent(f.account)}&limit=2000&jobs=2000`).then((r) => r.sessions.filter(f.keep));
 	let main, arch;
 	try { [main, arch] = await Promise.all([q('main'), q('archived')]); } catch (e) { if (seq === MM.seq && MM.detail === d) { MM.chats = { error: e.message }; if (MM.on) paintDetail(); } return; }
 	if (seq !== MM.seq || MM.detail !== d) return;
