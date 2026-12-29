@@ -77,7 +77,7 @@ export function compactLine(c) {
 	const size = c.pre ? (c.post ? `${kt(c.pre)} → ${kt(c.post)} tokens` : `at ${kt(c.pre)} tokens`) : null;
 	return [why, size].filter(Boolean).join(' · ') || 'the earlier conversation is now a summary';
 }
-const IDLE_WHY = 'build compacted it after nearly an hour idle, while the prompt cache was still warm, so the next message starts small. ';
+const IDLE_WHY = 'Compacted by build after nearly an hour idle, while the prompt cache was still warm, so the next message starts small. ';
 /* ev: a compaction event, or { asked } for the /compact message that asks for one (its instructions after /compact): that message is
    this row, never a bubble on his side, and the compaction that follows fills it in. No "not from": it is an event, not a message. */
 export function compactRow(c, ev) {
