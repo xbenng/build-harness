@@ -208,7 +208,11 @@ try {
 		['single: note, then pick', Q1, [['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
 		['single: pick, note, change the pick', Q1, [['pick', 0, 'Yes'], ['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
 		['single: note to all, note, pick', Q1, [['all', 'every'], ['note', 0, 'n0'], ['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: { 'Only one?': 'n0' }, note: 'every' }],
-		['single: Something else, note, then a pick replaces it', Q1, [['other', 0, 'maybe'], ['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
+		['single: Something else, note, then a pick: the typed text joins the note', Q1, [['other', 0, 'maybe'], ['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0\nmaybe' } }],
+		['single: Something else, an empty note opened, then a pick (the reported case)', Q1, [['other', 0, 'Some answer'], ['note', 0, ''], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'Some answer' } }],
+		['single: Something else, then a pick, no note opened: it becomes the note', Q1, [['other', 0, 'Some answer'], ['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: { 'Only one?': 'Some answer' } }],
+		['batch: Something else on 1, then a pick there (slides on), answer the rest', Q3, [['other', 0, 'typed'], ['pick', 0, 'A1'], ['pick', 1, 'Y'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'Y', 'Pick last?': 'C3' }, notes: { 'Pick one?': 'typed' } }],
+		['batch: Something else on a pick-any question stays beside its picks', Q3, [['pick', 0, 'B1'], ['pick', 1, 'X'], ['other', 1, 'W'], ['pick', 1, 'Z'], ['pick', 2, 'D3']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'X, Z, W', 'Pick last?': 'D3' }, notes: {} }],
 		['single: pick, then Something else replaces it, note kept', Q1, [['pick', 0, 'No'], ['note', 0, 'n0'], ['other', 0, 'maybe']], { answers: { 'Only one?': 'maybe' }, notes: { 'Only one?': 'n0' } }],
 		['single: note, pick, chat switch, reload', Q1, [['note', 0, 'n0'], ['pick', 0, 'No'], ['switch'], ['reload']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
 		['batch: note on 1 then pick (slides on), answer the rest', Q3, [['note', 0, 'n1'], ['pick', 0, 'B1'], ['pick', 1, 'X'], ['pick', 1, 'Z'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'X, Z', 'Pick last?': 'C3' }, notes: { 'Pick one?': 'n1' } }],
@@ -216,6 +220,7 @@ try {
 		['batch: note to all, then picks that slide', Q3, [['all', 'about all'], ['pick', 0, 'A1'], ['pick', 1, 'X'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'X', 'Pick last?': 'C3' }, notes: {}, note: 'about all' }],
 		['batch: pick-any toggled off and on around a note', Q3, [['pick', 0, 'A1'], ['pick', 1, 'X'], ['note', 1, 'n2'], ['pick', 1, 'X'], ['pick', 1, 'Y'], ['pick', 2, 'D3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'Y', 'Pick last?': 'D3' }, notes: { 'Pick any?': 'n2' } }],
 		['batch: a note on the last question first, then answer from the start, reload before Send', Q3, [['note', 2, 'n3'], ['pick', 0, 'B1'], ['pick', 1, 'Z'], ['pick', 2, 'C3'], ['reload']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'Z', 'Pick last?': 'C3' }, notes: { 'Pick last?': 'n3' } }],
+		['single: just a pick, no note', Q1, [['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: {} }],
 	];
 	let ci = 0;
 	for (const [dev, odev] of [[phone, desk], [desk, phone]]) for (const [name, qs, steps, want] of COMBOS) {
@@ -238,14 +243,16 @@ try {
 		const here = await view(dev), there = await view(odev), dn = dev === phone ? 'phone' : 'desktop';
 		check(`${dn}, ${name}: the card shows it`, JSON.stringify(here) === JSON.stringify(exp), JSON.stringify({ here, exp }));
 		check(`${dn}, ${name}: the other device shows the same`, JSON.stringify(there) === JSON.stringify(exp), JSON.stringify(there));
-		if (process.env.SMOKE_TMP && (ci === 1 || ci === 8 || ci === 12)) await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}.png` });
+		if (process.env.SMOKE_TMP && (ci === 5 || ci === 21)) await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}.png` });
 		const n0 = responses.length; await tap(card(dev).locator('.qsend')); const r = await until(() => responses.length > n0 && responses.at(-1));
 		check(`${dn}, ${name}: Send sends it`, r && JSON.stringify(r.answers) === JSON.stringify(want.answers) && JSON.stringify(r.notes || {}) === JSON.stringify(want.notes) && (r.note || '') === (want.note || ''), JSON.stringify(r));
 		const done = H({ t: 'resolved', reqId: id, answers: r?.answers || {}, ...(r?.notes && Object.keys(r.notes).length ? { notes: r.notes } : {}), ...(r?.note ? { note: r.note } : {}) }); hist[A].push(done);
 		for (const res of subs[A]) res.write(`id: ${done.seq}\ndata: ${JSON.stringify(done)}\n\n`);
 		await sleep(500);
 		const rec = await dev.locator('.qdone').last().evaluate((e) => e.textContent).catch(() => ''); // folded: its body is hidden
-		if (process.env.SMOKE_TMP && (ci === 1 || ci === 8 || ci === 12)) { await dev.locator('.qdone').last().locator('.gchip').click(); await sleep(200); await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}-done.png` }); }
+		if (process.env.SMOKE_TMP && (ci === 5 || ci === 21)) { await dev.locator('.qdone').last().locator('.gchip').click(); await sleep(200); await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}-done.png` }); }
+		const line = await dev.locator('.qdone').last().locator('.gchip').innerText().catch(() => ''), noted = Object.keys(want.notes).length || want.note;
+		check(`${dn}, ${name}: folded, the answer says whether it has a note`, /with a note/.test(line) === Boolean(noted), line);
 		check(`${dn}, ${name}: the answered card shows the notes`, Object.values(want.notes).every((n) => rec.includes(`Note: ${n}`)) && (!want.note || rec.includes(want.note)), rec.replace(/\s+/g, ' ').slice(0, 200));
 	}
 	check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));
