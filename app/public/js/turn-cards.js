@@ -68,8 +68,9 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 			for (const c of document.querySelectorAll('.card.turnplan')) setFold(c, f);
 			const d = btn.getBoundingClientRect().top - top; if (log && d) log.scrollTop += d;
 		} }, foldChev(), nm, sum, n);
-		el.append(h('div', { class: 'ct' }, btn), list); setFold(el, folded());
-		return { el, nm, n, sum, list, btn };
+		const old = h('div', { class: 'sub tp-old', hidden: true }, 'From before your last message'); // a message sent mid-turn, and the list has not changed since
+		el.append(h('div', { class: 'ct' }, btn), old, list); setFold(el, folded());
+		return { el, nm, n, sum, list, btn, old };
 	};
 	const paint = () => {
 		const p = plan.p || { intro: '', items: [] }, done = p.items.filter((x) => x.status === 'completed').length, c = plan.parts;
@@ -105,7 +106,7 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 					append(plan.spot); const d = dock();
 					if (live() && d) { d.replaceChildren(plan.el); d.hidden = false; plan.docked = true; } else plan.spot.replaceWith(plan.el);
 				}
-				plan.ids.add(b.id);
+				plan.ids.add(b.id); plan.parts.old.hidden = true; // updated since his last message
 				const i = b.input || {};
 				if (b.name === 'mcp__build__update_plan') { if (Array.isArray(i.items) || typeof i.intro === 'string') plan.p = merge(plan.p, i); } // older chats' own tool
 				else if (b.name === 'TodoWrite') { if (Array.isArray(i.todos)) plan.p = { intro: '', items: i.todos.slice(0, 60).map(todo) }; }
@@ -138,6 +139,8 @@ export function initTurnCards({ append, S, live = () => true, dock = () => docum
 		},
 		// a new message from the user starts a new turn: its checklist is a new card
 		newTurn() { settle(); plan = null; },
+		// a message typed into the running turn: the card stays, marked as set before it until the next update
+		midTurn() { if (plan) plan.parts.old.hidden = false; },
 		// the turn ended (its result): the checklist settles into the transcript
 		settle,
 		// another chat opens (the log is emptied): nothing of this one stays docked

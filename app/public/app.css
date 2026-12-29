@@ -3722,6 +3722,8 @@ code.mach-cmd { display: inline-block; padding: 0 var(--sp-1); }
 .card.turnplan .ct small { font-weight: 400; color: var(--muted); }
 /* its title folds it (js/turn-cards.js): a plain-looking button across the card with the sidebar folds' chevron; folded, one line */
 .card.turnplan .ct { margin: 0; }
+.card.turnplan .tp-old { margin-top: var(--sp-1); }
+.card.turnplan.folded .tp-old { display: none; }
 .card.turnplan .tp-t { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .card.turnplan .tp-t .fchev { align-self: center; color: var(--muted); }
 .card.turnplan:not(.folded) .tp-t .fchev { transform: rotate(90deg); }
