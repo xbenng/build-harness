@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 // the page module imports from /js/: lift the two pure helpers out of it
 const page = await fs.readFile(new URL('../public/js/memory.js', import.meta.url), 'utf8');
 const lift = (from, to) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)));
-const { folderChats } = new Function(`${lift('const onMachine =', '\n')}\n${lift('export function folderChats', 'async function loadChats').replace(/export /g, '')}; return { folderChats };`)();
+const { folderChats } = new Function(`${lift('const onMachine =', '\n')}\n${lift('function folderChats', 'async function loadChats')}; return { folderChats };`)();
 
 test('this server\'s folder: its profile, the exact path, chats on no machine', () => {
 	const f = folderChats({ account: 'personal', path: '/home/u/projects/app', project: 'app' });
