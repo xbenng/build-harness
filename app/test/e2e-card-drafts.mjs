@@ -238,12 +238,14 @@ try {
 		const here = await view(dev), there = await view(odev), dn = dev === phone ? 'phone' : 'desktop';
 		check(`${dn}, ${name}: the card shows it`, JSON.stringify(here) === JSON.stringify(exp), JSON.stringify({ here, exp }));
 		check(`${dn}, ${name}: the other device shows the same`, JSON.stringify(there) === JSON.stringify(exp), JSON.stringify(there));
+		if (process.env.SMOKE_TMP && (ci === 1 || ci === 8 || ci === 12)) await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}.png` });
 		const n0 = responses.length; await tap(card(dev).locator('.qsend')); const r = await until(() => responses.length > n0 && responses.at(-1));
 		check(`${dn}, ${name}: Send sends it`, r && JSON.stringify(r.answers) === JSON.stringify(want.answers) && JSON.stringify(r.notes || {}) === JSON.stringify(want.notes) && (r.note || '') === (want.note || ''), JSON.stringify(r));
 		const done = H({ t: 'resolved', reqId: id, answers: r?.answers || {}, ...(r?.notes && Object.keys(r.notes).length ? { notes: r.notes } : {}), ...(r?.note ? { note: r.note } : {}) }); hist[A].push(done);
 		for (const res of subs[A]) res.write(`id: ${done.seq}\ndata: ${JSON.stringify(done)}\n\n`);
 		await sleep(500);
-		const rec = await dev.locator('.qdone').last().innerText().catch(() => '');
+		const rec = await dev.locator('.qdone').last().evaluate((e) => e.textContent).catch(() => ''); // folded: its body is hidden
+		if (process.env.SMOKE_TMP && (ci === 1 || ci === 8 || ci === 12)) { await dev.locator('.qdone').last().locator('.gchip').click(); await sleep(200); await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}-done.png` }); }
 		check(`${dn}, ${name}: the answered card shows the notes`, Object.values(want.notes).every((n) => rec.includes(`Note: ${n}`)) && (!want.note || rec.includes(want.note)), rec.replace(/\s+/g, ' ').slice(0, 200));
 	}
 	check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));
