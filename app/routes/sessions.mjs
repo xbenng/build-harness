@@ -303,7 +303,7 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// waits behind the turn; a cut needs `when: "interrupt"` AND `cut: true` (ctlWhen). Bare `after` / `interrupt` from
 			// tool processes started before the change count as the default, so running chats get it at once.
 			const when = who.ctl ? ctlWhen(b) : ['after', 'interrupt'].includes(b.when) ? b.when : 'now';
-			return json(res, 202, await once.run(v.id, b.cid ?? null, async () => chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}) }))); // the message box (another chat's send_message: no via, it has its own header)
+			return json(res, 202, await once.run(v.id, b.cid ?? null, async () => chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}), ...(b.cid ? { cid: b.cid } : {}) }))); // the message box (another chat's send_message: no via, it has its own header)
 		}), { where }],
 		// send with reply: true (tools/build-mcp.mjs): the message goes out like /messages with a marker in its first line; read the reply with GET /reply
 		['POST', '/api/sessions/:id/ask/**', postOnly(async ({ req, res, who, v, b }) => {
