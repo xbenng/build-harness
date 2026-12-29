@@ -182,6 +182,25 @@ try {
 	await desk.locator('.scard .btn', { hasText: 'Save' }).click();
 	check('…Save sends what was typed before the switch', (await until(() => secrets.at(-1)))?.value === SECRET);
 	check('…and the field is emptied', await until(() => desk.evaluate(() => ![...document.querySelectorAll('.scard .sfield')].some((i) => i.value))));
+	/* 9. a note written before the pick stays, on the device that wrote it and the other one */
+	await open(desk, A); await open(phone, A);
+	const QN = [Q('Ship it?', 'Ship', ['Now', 'Later'])];
+	for (const [i, [pg, other, wait, which]] of [[phone, desk, 1200, 'qnote'], [phone, desk, 0, 'qnote'], [phone, desk, 1200, 'qoverall'], [phone, desk, 0, 'qoverall'], [desk, phone, 1200, 'qnote'], [desk, phone, 0, 'qoverall']].entries()) {
+		const ev = H({ t: 'question', reqId: `qn${i}`, async: true, questions: QN }); hist[A].push(ev);
+		for (const res of subs[A]) res.write(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`);
+		await until(async () => (await card(pg).getAttribute('data-req')) === `qn${i}` && (await card(other).getAttribute('data-req')) === `qn${i}`); await sleep(300);
+		const c = card(pg), tap = (l) => (pg === phone ? l.tap() : l.click());
+		await tap(which === 'qnote' ? c.locator('.qmore .linkish') : c.locator('.qfoot .linkish', { hasText: 'Add a note' }));
+		await c.locator('.' + which).pressSequentially('after the tests', { delay: 20 });
+		await sleep(wait);
+		await tap(c.locator('.qopt', { hasText: 'Later' }));
+		await sleep(2500);
+		const a = await shown(pg), b = await shown(other), want = which === 'qnote' ? { on: 'Later', notes: 'after the tests' } : { on: 'Later', all: 'after the tests' };
+		check(`${pg === phone ? 'phone' : 'desktop'}, ${which === 'qnote' ? 'note' : 'note to all'}, pick ${wait ? 'a moment' : 'right'} after: the note stays here and there`, same(a, want) && same(b, want), JSON.stringify({ here: a, there: b }));
+		const done = H({ t: 'resolved', reqId: `qn${i}`, answers: { 'Ship it?': 'Later' } }); hist[A].push(done);
+		for (const res of subs[A]) res.write(`id: ${done.seq}\ndata: ${JSON.stringify(done)}\n\n`);
+		await sleep(400);
+	}
 	check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));
 } catch (e) { failed++; console.log('FAIL (threw)', e.stack || e.message); }
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
