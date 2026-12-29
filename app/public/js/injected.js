@@ -26,7 +26,7 @@
    Pure: no DOM, nothing done at load (scripts/check-loadtime.mjs). */
 
 export const KINDS = ['status', 'follow', 'wake', 'job', 'restart', 'meeting', 'chat'];
-export const LABEL = { status: 'Build update', follow: 'Build update', wake: 'Wake-up', job: 'Scheduled job', restart: 'Build restarted', meeting: 'Meeting ended', chat: 'Another chat' };
+export const LABEL = { status: 'Build update', follow: 'Build update', wake: 'Wake-up', job: 'Scheduled job', restart: 'Build restarted', meeting: 'Meeting ended', chat: 'Another chat', compact: 'Context compacted' };
 export const ICON = { echo: 'wave', status: 'bell', follow: 'bell', wake: 'clock', job: 'clock', restart: 'refresh', meeting: 'meeting', chat: 'bubble', compact: 'narrow' }; // names in js/icons.js; compact: a compaction's row (js/sysmsg.js compactRow), not a message kind
 export const NOT_FROM = 'not from';
 
@@ -38,6 +38,7 @@ const CJOB_HEAD = /^\[Scheduled job "([a-z0-9][a-z0-9-]{0,40})" \(cjob\) via bui
 const JOB_HEAD = /^\(Scheduled job "([^"\n]{1,80})" from build's Jobs panel;[^\n]*\)\n*/;
 const RESTART = /^\(build restarted while you were working on this\.[^\n]*\)\s*$/;
 const MEETING = /^The meeting has ended(?: and its minutes are written: read \S|\. Write it up from the full transcript in \S)/; // summaryAsk's two forms only: "The meeting has ended." typed by him stays his
+const COMPACT = /^\/compact(?:\s+([\s\S]*))?$/; // Compact now, /compact, /compact-note and idle compaction all send this
 const PEER_HEAD = new RegExp(`^\\[(?:Message sent from another build chat(?: ${UUID})? via build tools|Background reply from build chat (?:"[^\\n]*" )?${UUID} )[^\\n]*\\]\\n?`);
 const ITEM = new RegExp(`^- "((?:[^"\\\\]|\\\\.)*)"(?: \\(([^)\\n]*)\\))?(?: \\[chat (${UUID})\\])?: (.*)$`);
 
@@ -75,6 +76,7 @@ export function injected(text, src = null, chats = null) {
 	else if ((!kind || kind === 'chat') && (m = PEER_HEAD.exec(s))) { kind = 'chat'; body = s.slice(m[0].length); }
 	else if (!kind && RESTART.test(s)) kind = 'restart';
 	else if (!kind && MEETING.test(s)) kind = 'meeting';
+	else if (!kind && (m = COMPACT.exec(s))) { kind = 'compact'; summary = 'writing the summary…'; body = m[1] || ''; } // build's /compact (lib/compaction.mjs compactNow): the compaction row, never his bubble
 	if (!kind) return null;
 	if (Array.isArray(chats)) items.forEach((it, i) => { it.chat ||= chats[i] || null; });
 	if (kind === 'status' && items.length) summary = `${items[0].title}: ${items[0].state}${items.length > 1 ? ` (+${items.length - 1} more)` : ''}`;

@@ -194,9 +194,21 @@ try {
 	check('with what it reported a tap away', (await td.locator('.think').isVisible()) && /25 fetches/.test(await td.innerText()));
 	check('a stand-in reply (rate limit) reads as an error, not as Claude', (await page.locator('.note.bad', { hasText: 'session limit' }).count()) === 1 && (await page.locator('.prose', { hasText: 'session limit' }).count()) === 0);
 	const cd = page.locator('.compaction');
-	check('one folded row for a compaction\'s boundary and its summary, with the token count', (await cd.count()) === 1 && /Context compacted/.test(await cd.innerText()) && /at 140k tokens/.test(await cd.innerText()), await cd.innerText().catch(() => ''));
+	check('one folded row for a compaction\'s boundary and its summary, with the token count', (await cd.count()) === 1 && /Context compacted/.test(await cd.innerText()) && /140k tokens/.test(await cd.innerText()), await cd.innerText().catch(() => ''));
 	await cd.locator('summary').click();
 	check('the compaction summary opens on a tap', (await cd.locator('.think').isVisible()) && /Primary request/.test(await cd.innerText()));
+	// build's own /compact (idle compaction, Compact now): the compaction's row, filled in by the boundary; never a bubble on his side
+	push({ t: 'user', uuid: 'u2c', text: '/compact Keep a short handoff note at the top of the summary: open tasks.' });
+	await sleep(150);
+	const ic = page.locator('.compaction').last();
+	check('a /compact message is a "Compacting the context" row, not his bubble', (await page.locator('.user .bubble', { hasText: '/compact' }).count()) === 0 && /Compacting the context/.test(await ic.innerText()), await ic.innerText().catch(() => ''));
+	push({ t: 'compact', trigger: 'idle', preTokens: 302000, postTokens: 14000 });
+	await sleep(150);
+	check('the compaction fills in that same row: why first, then the sizes, no "not from"', (await page.locator('.compaction').count()) === 2 && /Context compacted/.test(await ic.innerText()) && /While idle · 302k → 14k tokens/.test(await ic.innerText()) && !/not from/.test(await ic.innerText()), await ic.innerText().catch(() => ''));
+	if (process.env.SHOT_COMPACT) { await ic.scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT_COMPACT + '-folded.png' }); }
+	await ic.locator('summary').click();
+	if (process.env.SHOT_COMPACT) await page.screenshot({ path: process.env.SHOT_COMPACT + '-open.png' });
+	check('opened, it says why and keeps the instructions', /nearly an hour idle/.test(await ic.innerText()) && /Instructions for the summary: Keep a short handoff note/.test(await ic.innerText()));
 	check('errors on the result show as a note', (await page.locator('.note.bad', { hasText: 'truncated at 32k' }).count()) === 1);
 
 	/* 8b. a question once answered or dismissed folds into one line and opens to the questions as asked (2026-10-23) */
