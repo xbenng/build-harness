@@ -67,13 +67,13 @@ export function echoRow(row, ev, chat) {
 }
 
 /* A compaction (task board, 2026-12-13; lib/compaction.mjs onBoundary): the same folded row as build's messages, "Context compacted" and
-   one line with why and its sizes (Automatic, point 200k · 412k → 15k tokens; While idle · …; Asked for · …); opened, what it means and the summary Claude now has instead.
+   one line with why and its sizes (Automatic, point 200k · 412k → 15k tokens; While idle · …; Manual · …); opened, what it means and the summary Claude now has instead.
    Live it is two events (the boundary with the sizes, then the summary message); from disk one (the sizes come from build's record).
    c: this compaction's row from its first event, or null. -> the row state (c.el is the element). */
 const kt = (n) => `${Math.round(n / 1000)}k`;
 export function compactLine(c) {
 	if (!c.done) return 'writing the summary…'; // only the /compact message so far (js/transcript.js): the compaction itself follows
-	const why = c.trigger === 'manual' ? 'Asked for' : c.trigger === 'idle' ? 'While idle' : c.trigger === 'auto' ? `Automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
+	const why = c.trigger === 'manual' ? 'Manual' : c.trigger === 'idle' ? 'While idle' : c.trigger === 'auto' ? `Automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
 	const size = c.pre ? (c.post ? `${kt(c.pre)} → ${kt(c.post)} tokens` : `at ${kt(c.pre)} tokens`) : null;
 	return [why, size].filter(Boolean).join(' · ') || 'the earlier conversation is now a summary';
 }
