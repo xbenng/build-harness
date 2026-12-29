@@ -53,7 +53,7 @@ test('sends Compact and keep a note after the turn, once per idle stretch, and t
 	const page = await fs.readFile(new URL('../public/js/sysmsg.js', import.meta.url), 'utf8'); // the row's line is pure: lift it out of the page module
 	const compactLine = new Function(`${page.slice(page.indexOf('const kt ='), page.indexOf('export function compactRow')).replace(/export /g, '')}; return compactLine;`)();
 	assert.equal(compactLine({ done: true, pre: 300_000, post: 20_000, trigger: 'idle' }), 'While idle · 300k → 20k tokens');
-	assert.equal(compactLine({ done: true, pre: 140_000, trigger: 'manual' }), 'Asked for · at 140k tokens');
+	assert.equal(compactLine({ done: true, pre: 140_000, trigger: 'manual' }), 'Manual · at 140k tokens');
 	assert.equal(compactLine({}), 'writing the summary…', 'only the /compact message so far');
 	// build's /compact message is the compaction's row, not a bubble on his side; his own words are never taken for one
 	const { injected } = await import('../public/js/injected.js');
