@@ -100,6 +100,14 @@ try {
 		check(`${kind}: the items' states are the tasks' states`, marks === 'completed,in_progress,pending', marks);
 		check(`${kind}: no task-tool steps are drawn as plain steps`, await page3.evaluate(() => !document.querySelector('#log .step')?.textContent?.includes('plan')), '');
 		check(`${kind}: no page errors with the task tools`, stub3.errors.length === 0, stub3.errors.join(' | '));
+		// a message typed into the running turn (midTurn) is not a new turn: the card stays docked and goes on updating; a new turn settles it
+		stub3.push(EV, { t: 'user', uuid: 'm1', text: 'also look at this', midTurn: true }); await sleep(150);
+		stub3.push(EV, use('u4', 'TaskCreate', { subject: 'A fourth step', description: 'x' })); stub3.push(EV, { t: 'tool_result', id: 'u4', text: 'Task #4 created successfully: A fourth step' }); await sleep(150);
+		s = await look(page3);
+		check(`${kind}: a message sent mid-turn leaves the card docked, and it takes the next update`, s?.n === 1 && s.docked && !s.inLog && s.items === 4, JSON.stringify(s));
+		stub3.push(EV, { t: 'user', uuid: 'n1', text: 'a new turn' }); await sleep(150);
+		s = await look(page3);
+		check(`${kind}: a new turn's message settles it into the transcript`, s?.inLog && !s.docked, JSON.stringify(s));
 		await context.close();
 	}
 } finally { await browser.close(); }

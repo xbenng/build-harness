@@ -844,7 +844,7 @@ function renderEv(ev) {
 	if (ev.t === 'assistant' && !app.R.catching && filesShown()) filesSoon(); // a reply's links join the list
 	switch (ev.t) {
 		case 'user': {
-			closeLive(); closeGroup(); app.R.thoughts = []; app.R.said = ''; TC.newTurn();
+			closeLive(); closeGroup(); app.R.thoughts = []; app.R.said = ''; if (!ev.midTurn) TC.newTurn(); // a word typed into the running turn is not a new turn: the checklist stays docked
 			const first = app.R.userIdx++ === 0, q = !ev.qt && quickThought(ev.text); if (q) ev = { ...ev, text: q.text, qt: q.qt }; // a Quick thought: his words alone and its marks (qtLine); the server sends it so, an older event is read by the text's lead
 			app.R.users.push({ uuid: ev.uuid, text: ev.text || '', first, command: ev.command, images: ev.images?.length || 0, files: ev.files?.length || 0 }); // for the Esc Esc rewind picker
 			// a message another build chat sent (buildctl send_message / send_message_with_reply, or a background reply): its header line
