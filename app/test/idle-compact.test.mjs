@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 
 const MIN = 60_000, CFG = { on: true, minMs: 54 * MIN, minTokens: 200_000 };
 const T0 = 1_000_000_000;
+const pick = ({ kind, label, body }) => ({ kind, label, body });
 
 function rig({ used = 300_000, compactAt, idleMin = 55 } = {}) {
 	const sessions = { s1: { context: { used, max: 1_000_000, percent: Math.round(used / 10_000) }, ...(compactAt ? { compactAt } : {}) } }, sent = [], emitted = [];
@@ -51,7 +52,14 @@ test('sends Compact and keep a note after the turn, once per idle stretch, and t
 	assert.equal(row.trigger, 'idle'); assert.equal(r.sessions.s1.compacts.at(-1).trigger, 'idle'); assert.equal(r.sessions.s1.context.used, 20_000);
 	const page = await fs.readFile(new URL('../public/js/sysmsg.js', import.meta.url), 'utf8'); // the row's line is pure: lift it out of the page module
 	const compactLine = new Function(`${page.slice(page.indexOf('const kt ='), page.indexOf('export function compactRow')).replace(/export /g, '')}; return compactLine;`)();
-	assert.equal(compactLine({ pre: 300_000, post: 20_000, trigger: 'idle' }), 'at 300k tokens → 20k · while idle');
+	assert.equal(compactLine({ done: true, pre: 300_000, post: 20_000, trigger: 'idle' }), 'While idle · 300k → 20k tokens');
+	assert.equal(compactLine({ done: true, pre: 140_000, trigger: 'manual' }), 'Asked for · at 140k tokens');
+	assert.equal(compactLine({}), 'writing the summary…', 'only the /compact message so far');
+	// build's /compact message is the compaction's row, not a bubble on his side; his own words are never taken for one
+	const { injected } = await import('../public/js/injected.js');
+	assert.deepEqual(pick(injected(r.sent[0].text)), { kind: 'compact', label: 'Context compacted', body: r.sent[0].text.replace(/^\/compact /, '') });
+	assert.equal(injected('/compact').kind, 'compact'); assert.equal(injected('/compact keep the plan').body, 'keep the plan');
+	for (const his of ['/compacted it?', 'please /compact', 'Run /compact later']) assert.equal(injected(his), null, his);
 	assert.match(await fs.readFile(new URL('../public/js/ctx-card.js', import.meta.url), 'utf8'), /'idle' \? 'while idle'/, 'the context card names it too');
 	assert.equal(onBoundary(r.v.live, { trigger: 'manual', pre_tokens: 25_000, post_tokens: 9_000 }, { now: r.now + 2 * MIN }).trigger, 'manual', 'only the one it sent');
 	// a big conversation again, still the same stretch (its own turn's activity): nothing; a new message later starts a new stretch
