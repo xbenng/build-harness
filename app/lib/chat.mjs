@@ -1227,7 +1227,7 @@ export class ChatManager {
 	withdrawAsk(...a) { return AK.withdrawAsk(this, ...a); }
 	answerAsk(...a) { return AK.answerAsk(this, ...a); }
 
-	async message(v, { text, images = [], files = [], when = 'now', system = false, via = null, src = null, srcChats = null, qt = null }) { // qt: a Quick thought's wrapper (public/js/injected.js qtRecord), sent to the model around `text` but never shown // src: what build put in this message for (public/js/injected.js KINDS); srcChats: a status note's chat ids, line by line // via: 'spoken' | 'typed' for Ben's own words (msgModeNote); none for build's and other chats'
+	async message(v, { text, images = [], files = [], when = 'now', system = false, via = null, src = null, srcChats = null, qt = null, cid = null }) { // qt: a Quick thought's wrapper (public/js/injected.js qtRecord), sent to the model around `text` but never shown // src: what build put in this message for (public/js/injected.js KINDS); srcChats: a status note's chat ids, line by line // via: 'spoken' | 'typed' for Ben's own words (msgModeNote); none for build's and other chats'
 		this.guard(v); refuseGuarded(this.store, v.id);
 		// a message from him while Claude waits on a card (wait_for_answer) ends the wait, so it is never stuck behind the card:
 		// the card stays open and the message goes in next (Ben, 2026-11-19: "messages shouldn't get stuck behind a question")
@@ -1240,7 +1240,7 @@ export class ChatManager {
 		const prev = v.prepChain; let release; v.prepChain = new Promise((r) => { release = r; });
 		let storedFiles;
 		try { storedFiles = files.length ? await Promise.all(files.map((f, i) => this.saveFile(v.id, f, i).then((s) => this.machineOf(v).place(v.id, s)))) : []; await prev; } finally { release(); }
-		const item = { id: randomUUID().slice(0, 8), text, images: stored, files: storedFiles, reason: null, at: Date.now(), ...(system ? { system: true } : {}), ...(!system && VIA.has(via) ? { via } : {}), ...injItem(src, srcChats), ...(qt?.lead ? { qt } : {}) };
+		const item = { id: randomUUID().slice(0, 8), text, images: stored, files: storedFiles, reason: null, at: Date.now(), ...(system ? { system: true } : {}), ...(!system && VIA.has(via) ? { via } : {}), ...injItem(src, srcChats), ...(qt?.lead ? { qt } : {}), ...(typeof cid === 'string' && cid ? { cid } : {}) }; // cid: the page's id for the send, back on its user event (js/composer.js: a send that timed out but arrived)
 		const busy = v.live?.working || v.starting;
 		const hold = (reason) => { item.reason = reason; v.queued.push(item); v.saveQueue(); v.pushStatus(); return { queued: true }; };
 		if (v.switching) return hold(UNSENT.after); // moving to a spare login (failover): it follows the turn that carries on there
@@ -1349,7 +1349,7 @@ export class ChatManager {
 			for (const k of ['movedNote', 'meetingNote']) { const note = this.store.session(v.id)?.[k]; if (note && item.text) { content.push({ type: 'text', text: note }); this.store.upsertSession(v.id, { [k]: null }); } } // told once with the next message: the chat was moved (see move()), or started from a meeting (lib/meeting-host.mjs)
 			if (item.files?.length) content.push({ type: 'text', text: item.files.map(attachedLine).join('\n') });
 			const uuid = randomUUID(); // ours, and the transcript's: rewind and fork address messages by it
-			const uev = { t: 'user', uuid, text: item.text, images: item.images.map((i) => i.url), files: (item.files || []).map((f) => ({ name: f.name, url: f.url, pages: f.pages })), midTurn: live.working || undefined, command: (!item.qt && /^\/[\w:-]+/.test(item.text || '')) || undefined, ...(item.src ? { src: item.src, ...(item.srcChats ? { srcChats: item.srcChats } : {}) } : {}), ...(item.qt ? { qt: item.qt } : {}) }; if (live.working) trackMidTurn(live, uev, item); v.emit(uev); // into a running turn: its `delivery` state follows (lib/msg-delivery.mjs)
+			const uev = { t: 'user', uuid, ...(item.cid ? { cid: item.cid } : {}), text: item.text, images: item.images.map((i) => i.url), files: (item.files || []).map((f) => ({ name: f.name, url: f.url, pages: f.pages })), midTurn: live.working || undefined, command: (!item.qt && /^\/[\w:-]+/.test(item.text || '')) || undefined, ...(item.src ? { src: item.src, ...(item.srcChats ? { srcChats: item.srcChats } : {}) } : {}), ...(item.qt ? { qt: item.qt } : {}) }; if (live.working) trackMidTurn(live, uev, item); v.emit(uev); // into a running turn: its `delivery` state follows (lib/msg-delivery.mjs)
 			this.store.upsertSession(v.id, { seenAt: Date.now(), lastUserAt: Date.now(), archived: false, ...(item.src ? { inj: injRemember(this.store.session(v.id)?.inj, uuid, item) } : {}), ...(item.qt ? { qts: qtRemember(this.store.session(v.id)?.qts, uuid, item.qt) } : {}) });
 			if (!live.spoke) (live.unanswered ||= []).push(item); if (keepsSent(live)) (live.unsent ||= []).push({ content, uuid, item }); // unsent: sent again to a fresh process when the transcript is missing (lib/fresh-start.mjs)
 			live.send(content, uuid);

@@ -70,7 +70,7 @@ export const EVENT_TYPES = {
 	beat: { meaning: 'keep-alive every 15 s, carries the page version and the newest What\'s new entry worth a toast', fields: 'version notes', stored: false, via: 'stream' },
 	status: { meaning: 'the whole View.status() object, after any change', fields: 'status', stored: false, via: 'log' },
 	// the conversation
-	user: { meaning: `a message ${USER_NAME} sent`, fields: 'uuid text images files midTurn command delivery', stored: true, via: 'log' },
+	user: { meaning: `a message ${USER_NAME} sent`, fields: 'uuid cid text images files midTurn command delivery', stored: true, via: 'log' },
 	delivery: { meaning: 'what became of a message sent into a running turn (lib/msg-delivery.mjs): waiting, seen, next, dropped, lost', fields: 'uuid state', stored: true, via: 'log' },
 	assistant: { meaning: 'a reply (text, thinking, tool_use blocks); parent = the Task tool_use it belongs to', fields: 'uuid mid parent blocks needsLogin synthetic', stored: true, via: 'log' },
 	tool_result: { meaning: 'result of a tool_use', fields: 'uuid id parent isError text images', stored: true, via: 'log' },

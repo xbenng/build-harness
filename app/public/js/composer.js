@@ -3,7 +3,7 @@
 // message's action list. Moved verbatim out of app.js (roadmap stage 5, 2026-11-27) like settings.js: pure helpers come from core.js,
 // the app-level pieces are handed in by app.js (ctx). `R`, `stuck` and `ACCENT` are `let`s that app.js reassigns, so they are read and
 // written through `app` (accessors defined in app.js), never copied. The keyboard map stays in app.js and calls in through what this returns.
-import { h, $, api, trunc, toast, fail, lsGet, lsSet, smooth, fitHeight } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
+import { h, $, api, trunc, toast, fail, lsGet, lsSet, smooth, fitHeight, hooks } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
 import { Trail } from '/js/gesture.js';
 import { initStash } from '/js/stash.js';
 import { icon, setIcon } from '/js/icons.js';
@@ -107,11 +107,23 @@ async function sendText(text, when = 'now', attached = [], { chat = S.current, c
 	try { await api('POST', `/api/sessions/${chat}/messages`, { text, images, files, when, cid }, { timeout: SEND_MS + Math.round(size / 100) }); } catch (e) { onFail(e); return false; } finally { S.sending--; }
 	return true;
 }
+// a send that failed or timed out (its text put back in the box) but reached the chat after all: its user event carries the send's id (js/transcript.js
+// render), so the text it put back comes out of the box again, leaving anything typed since; the kept id goes too
+hooks.sentArrived = (ev) => {
+	const at = S.current; let k = null; try { k = JSON.parse(lsGet(`sendId:${at}`) || 'null'); } catch {}
+	if (!at || k?.id !== ev.cid) return;
+	lsSet(`sendId:${at}`, null);
+	const back = putBackText.get(at); putBackText.delete(at); if (!back) return;
+	if (!$input.value.startsWith(back)) return toast('That message went through after all (the text in the box was changed, so it was left there).');
+	$input.value = $input.value.slice(back.length).replace(/^\n+/, ''); grow(); paintComposer(); saveDraft();
+	toast('That message went through after all: it is out of the box.');
+};
+const putBackText = new Map(); // chat id -> the text a failed send put back in the box
 // a message that did not go out goes back to the chat it was written in (#114): into the box if that chat is still open (ahead of
 // anything typed since), otherwise into that chat's draft and attachments, with a toast that opens it
 function putBack(at, held, e) {
 	const join = (a, b) => (b.trim() ? `${a}\n\n${b}` : a);
-	if (S.current === at) { const same = !$input.value.trim(); $input.value = join(held.text, $input.value); S.files = [...held.images, ...S.files]; paintThumbs(); grow(); return fail(e.timedOut ? new Error(`${e.message} The text is back in the box${same ? ': sending it again as it is will not send it twice' : ''}.`) : e); }
+	if (S.current === at) { const same = !$input.value.trim(); $input.value = join(held.text, $input.value); putBackText.set(at, held.text); S.files = [...held.images, ...S.files]; paintThumbs(); grow(); return fail(e.timedOut ? new Error(`${e.message} The text is back in the box${same ? ': sending it again as it is will not send it twice' : ''}.`) : e); }
 	const text = join(held.text, lsGet(`draft:${at}`) || '');
 	lsSet(`draft:${at}`, text); clearTimeout(draftPush.get(at)); draftPush.delete(at);
 	prefPut({ draft: { id: at, text } }).then((r) => { if (r?.at && (lsGet(`draft:${at}`) || '') === text) lsSet(`draftAt:${at}`, String(r.at)); });
