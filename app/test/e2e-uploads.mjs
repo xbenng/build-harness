@@ -103,7 +103,7 @@ try {
 
 	/* 3. the ✕ cancels an upload in flight */
 	pause();
-	await page.setInputFiles('#file', { name: 'raw-logs.tar', mimeType: 'application/x-tar', buffer: Buffer.alloc(40 * MB, 2) });
+	await page.setInputFiles('#file', { name: 'raw-logs.tar', mimeType: 'application/x-tar', buffer: Buffer.alloc(12 * MB, 2) });
 	await until(() => uploads.length === 2 && uploads[1].got > 0);
 	await tile().locator('button').click();
 	check('✕ takes the tile away', await until(async () => (await page.locator('#thumbs .thumb').count()) === 0));
