@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { stripReminders } from './reminders.mjs';
 import { injected, previewLine, qtBody } from '../public/js/injected.js';
+import { LINK } from '../public/js/inline-md.js';
 
 const HOME = os.homedir();
 let acctDir = () => null; // account name -> its config dir (null = the default ~/.claude), set by chat.mjs
@@ -164,12 +165,28 @@ export function lastMessageAt(file) {
 	} catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
+/* the first n characters of a line, as the reader counts them: a link is kept whole and only its label counts, so a long target
+   neither takes the room of the words after it nor is cut in half. A target over 1000 characters is dropped to its label. */
+export function cutLine(line, n) {
+	if (line.length <= n) return line;
+	let out = '', room = n, at = 0;
+	for (const m of line.slice(0, n + 4000).matchAll(LINK)) {
+		const before = line.slice(at, m.index);
+		if (before.length >= room) break;
+		out += before; room -= before.length; at = m.index + m[0].length;
+		if (m[1].length > room) return out + m[1].slice(0, room);
+		if (!m[0].endsWith(')')) return out + m[1]; // no end in sight: never part of a target
+		out += m[0].length > 1000 ? m[1] : m[0]; room -= m[1].length;
+	}
+	return out + line.slice(at, at + room);
+}
+
 // a preview is the START of a message's LAST line (Ben, 2026-11-16: "the beginning of the last statement/newline"):
 // the closing paragraph, list item or result line, without its markdown lead-in; fences and rules don't count as lines
 export function tailText(t, n = 220) {
 	const lines = String(t || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(`{3,}.*|~{3,}.*|-{3,}|\*{3,}|_{3,}|\|[\s:|-]+\|?)$/.test(l));
 	const last = (lines.at(-1) || '').replace(/^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, '').replace(/\s+/g, ' ');
-	return last.slice(0, n);
+	return cutLine(last, n);
 }
 
 // the last thing said in a transcript file: Claude's last words, or the user's last message if theirs came after. A message build

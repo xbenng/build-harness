@@ -731,7 +731,7 @@ input, textarea, select { font-size: max(16px, 1em); }
 .sqwrap:focus-within kbd { display: none; }
 #drawer.searching .chips { opacity: .4; pointer-events: none; }
 .srow.qhit { outline: 2px solid var(--accent); outline-offset: -2px; }
-.srow .name strong { font-weight: bolder; } .srow .l2 strong { font-weight: 650; color: var(--fg); } /* bold in a title or preview line (inlineMd, sidebar.js) */
+.srow .name strong { font-weight: bolder; } /* bold in a title (inlineMd, sidebar.js) */
 .srow .l2 mark { background: var(--accent-soft, rgba(127,127,255,.25)); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 .chip-f:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .chips { padding-top: 3px; margin-top: -3px; } /* room for the focus ring inside the scroller */

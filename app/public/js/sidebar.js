@@ -7,7 +7,7 @@
 import { $, h, api, ago, trunc, toast, fail, splitJobHits, jobHitsLine, appWindows } from '/js/core.js'; import { initSidebarJump } from '/js/sidebar-jump.js'; import { kl } from '/js/keys.js';
 import { payerMark, apiBit } from '/js/apicost.js';
 import { initRowDrag } from '/js/row-drag.js'; import { initRowMenuKey } from '/js/row-menu-key.js'; import { initMoveChat, moveWord } from '/js/move-chat.js';
-import { rowParts, machineTag, machineSig } from '/js/row-parts.js'; import { iconSvg } from '/js/icons.js'; import { inlineMd } from '/js/inline-md.js'; import { initPinnedProjects } from '/js/pinned-projects.js'; import { initSidebarDrag } from '/js/sidebar-drag.js'; import { initCalmOrder } from '/js/calm-order.js'; import { initRowWheel } from '/js/row-wheel.js'; import { initFoldMotion, foldChev } from '/js/fold-motion.js'; import { initSections } from '/js/sections.js'; import { wakeBit, wakeSig, wakeMenuItem } from '/js/wake-marks.js';
+import { rowParts, machineTag, machineSig } from '/js/row-parts.js'; import { iconSvg } from '/js/icons.js'; import { inlineMd, plainLine } from '/js/inline-md.js'; import { initPinnedProjects } from '/js/pinned-projects.js'; import { initSidebarDrag } from '/js/sidebar-drag.js'; import { initCalmOrder } from '/js/calm-order.js'; import { initRowWheel } from '/js/row-wheel.js'; import { initFoldMotion, foldChev } from '/js/fold-motion.js'; import { initSections } from '/js/sections.js'; import { wakeBit, wakeSig, wakeMenuItem } from '/js/wake-marks.js';
 import { MARKS, IDENT_HUES, identicon, identHue, identHash, identCells, identUrl, identColor, hexHue, hslHex, noteMark, headIdent, folderColor, folderIdent } from '/js/marks.js';
 export function initSidebar(ctx) {
 const { app, S, $app, $input, POPOUT, wide, fine, acctStyle, acctTag, chatAccent, closeSheet, keyList, go, openViewer, loadSessions, pfObserver, pfTop, popOut, popTarget, prefetch, syncDrawer, setShowJobs, convoOn, convoMark, renameSheet, renameChat, bdFocusBack, setStatus, setPinnedProjects, openSheet } = ctx; const FM = initFoldMotion(); // js/fold-motion.js: a fold toggled by a click opens and shuts with the Cascade
@@ -312,7 +312,6 @@ async function unarchive(s) {
 	await loadSessions();
 	toast(`Unarchived "${trunc(s.title, 28)}"`, { label: 'Undo', run: async () => { await api('PATCH', `/api/sessions/${s.id}`, { archived: true }).catch(fail); S.archivedAt = 0; ARCH_FORCE = true; loadSessions(); } });
 }
-const setInline = (el, text) => el.replaceChildren(...inlineMd(text));
 let ROWS = new Map(); // session id -> { sig, el } of the rows drawn last time
 function rowFor(s, used, force, cls = '', title = s.title) {
 	const hit = PV.get(s.id);
@@ -322,7 +321,7 @@ function rowFor(s, used, force, cls = '', title = s.title) {
 	let el;
 	if (old && old.sig === sig) {
 		el = old.el; const l2 = el.querySelector('.l2');
-		if (l2?.classList.contains('pending') && (s.preview?.trim() || (hit && hit.last === s.last))) { const text = s.preview?.trim() || hit.text; setInline(l2, text || '(no messages yet)'); l2.classList.remove('pending', 'ld'); l2.classList.toggle('none', !text); } // fetched while this row was out of the list
+		if (l2?.classList.contains('pending') && (s.preview?.trim() || (hit && hit.last === s.last))) { const text = s.preview?.trim() || hit.text; l2.textContent = plainLine(text) || '(no messages yet)'; l2.classList.remove('pending', 'ld'); l2.classList.toggle('none', !text); } // fetched while this row was out of the list
 		const r = el.querySelector('.srow'); r._s = s; rowMarks(r, s);
 	} else { el = sessionRow(s, title); if (cls) el.classList.add(cls); }
 	used.set(s.id, { sig, el }); return el;
@@ -351,7 +350,7 @@ async function pvFlush() {
 	for (const id of ids) {
 		const s = S.sessions.find((x) => x.id === id), text = r.previews?.[id] || (s?.firstPrompt ? 'You: ' + s.firstPrompt.replace(/\s+/g, ' ').slice(0, 200) : '');
 		PV.set(id, { last: s?.last, text });
-		for (const el of [ROWS.get(id)?.el.querySelector('.l2[data-pv]')]) if (el) { setInline(el, text || '(no messages yet)'); el.classList.remove('pending'); el.classList.toggle('none', !text); }
+		for (const el of [ROWS.get(id)?.el.querySelector('.l2[data-pv]')]) if (el) { el.textContent = plainLine(text) || '(no messages yet)'; el.classList.remove('pending'); el.classList.toggle('none', !text); }
 	}
 	if (pvQueue.size) pvTimer = setTimeout(pvFlush, 50);
 }
@@ -359,7 +358,7 @@ function previewLine(s) {
 	// a search result found in the conversation's text shows that place, the found word marked
 	if (s.hit?.text) return h('div', { class: 'l2 hitline' }, s.hit.text.slice(0, s.hit.at), h('mark', {}, s.hit.text.slice(s.hit.at, s.hit.at + s.hit.len)), s.hit.text.slice(s.hit.at + s.hit.len));
 	const hit = PV.get(s.id), text = s.preview?.trim() || (hit && hit.last === s.last ? hit.text : null);
-	if (text != null) return h('div', { class: 'l2' + (text ? '' : ' none') }, inlineMd(text || '(no messages yet)'));
+	if (text != null) return h('div', { class: 'l2' + (text ? '' : ' none') }, plainLine(text) || '(no messages yet)');
 	const el = h('div', { class: 'l2 pending', 'data-pv': s.id }, ' ');
 	if (pvObserver) requestAnimationFrame(() => el.isConnected && pvObserver.observe(el)); else { pvQueue.add(s.id); pvTimer ||= setTimeout(pvFlush, 120); }
 	return el;
@@ -591,7 +590,7 @@ function sessionRow(s, title = s.title) {
 	const fc = folderColor(s.project || 'Home'); // the folder's colour: a glow and a bottom/left edge on the identicon, and the folder tag
 	const row = h('button', { class: 'srow' + (s.offline ? ' moff' : ''), type: 'button', 'data-id': s.id },
 		folderIdent(identicon(s.id, 'mark' in s ? s.mark : undefined), fc),
-		h('div', { class: 'l1' }, h('span', { class: 'dot ' + s.state }), h('span', { class: 'name' }, inlineMd((s.app ? '📱 ' : '') + title)), convoOn(s) ? convoMark() : null, s.meeting ? meetMark() : null, payerMark(s)),
+		h('div', { class: 'l1' }, h('span', { class: 'dot ' + s.state }), h('span', { class: 'name' }, inlineMd((s.app ? '📱 ' : '') + title, h)), convoOn(s) ? convoMark() : null, s.meeting ? meetMark() : null, payerMark(s)),
 		previewLine(s),
 		h('div', { class: 'l3' }, s.archivedRow ? h('span', { class: 'tag archtag' }, 'archived') : null, s.job ? h('span', { class: 'tag jobtag', title: 'A scheduled job run: ' + s.job }, '⏱ job') : null, machineTag(s), whereTag(s, fc),
 			[s.state === 'running' ? 'working' : null, apiBit(s), s.state === 'requires_action' || s.asks ? 'waiting for you' : null, s.bg ? `${s.bg} in background` : null, queuedWord(s), moveWord(s)].filter(Boolean).map((t) => h('span', { class: 'bit' + (t === 'waiting for you' || / not sent$/.test(t) ? ' attn' : '') }, t)), wakeBit(s.wakeList), timeSlot(s))); // wakeBit: the clock of a chat with wake-ups waiting, last and muted (js/wake-marks.js, 2026-12-11) // the time ends the chip line, at the row's bottom right (2026-12-04)

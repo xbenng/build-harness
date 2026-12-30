@@ -28,7 +28,7 @@ const LAYOUT = ['sidebar-stub', 'sidebar-fit-stub', 'header-fit-stub', 'tap-targ
 const HOT = [/^app\/server\.mjs$/, /^app\/lib\/(chat|feed[\w-]*|session-index|transcripts|page-html|http|auth|gate)\.mjs$/, /^app\/routes\/(sessions|feed)\.mjs$/, /^app\/public\/(app\.js|index\.html|sw\.js|js\/core\.js)$/];
 // page files -> the checks that cover them (beyond CORE)
 const SMOKE_MAP = [
-	[/^app\/public\/js\/(sidebar|row-parts|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-stub', 'e2e-sections', 'e2e-group-more', 'e2e-shortcuts']],
+	[/^app\/public\/js\/(sidebar|row-parts|inline-md|row-drag|move-chat|marks|calm-order|pinned-projects|fold-motion)\.js$/, ['sidebar-stub', 'status-chip-stub', 'sidebar-fit-stub', 'move-stub', 'e2e-sections', 'e2e-group-more', 'e2e-shortcuts']],
 	[/^app\/(public\/js\/whats-new\.js|test\/e2e-whats-new\.mjs|lib\/release-notes(-core)?\.mjs|routes\/release-notes\.mjs)$/, ['e2e-whats-new', 'shell-*', 'sheets-more-stub']], // What's new: the page, the toast, the Settings rows (the check starts its own instance)
 	[/^app\/public\/js\/win-chrome\.js$/, ['e2e-frame-open']], // the Windows app's window chrome: active only inside apps/windows (checked there by hand), nothing in a browser
 	[/^app\/public\/js\/mac-chrome\.js$/, ['e2e-mac-popout-bar', 'e2e-frame-open']], // the Mac app's window chrome: active only inside apps/macos (checked there by hand), nothing in a browser
