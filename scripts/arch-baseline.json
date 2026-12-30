@@ -6,7 +6,7 @@
 		"app/lib/auth.mjs": 5,
 		"app/lib/bgreply.mjs": 1,
 		"app/lib/board.mjs": 4,
-		"app/lib/chat.mjs": 44,
+		"app/lib/chat.mjs": 41,
 		"app/lib/commands.mjs": 1,
 		"app/lib/desktop-drivers.mjs": 9,
 		"app/lib/desktop.mjs": 8,
@@ -86,7 +86,7 @@
 	},
 	"size": {
 		"app/lib/board.mjs": 847,
-		"app/lib/chat.mjs": 2077,
+		"app/lib/chat.mjs": 2059,
 		"app/lib/viz.mjs": 803,
 		"app/public/app.js": 729,
 		"app/public/js/sidebar.js": 970,
