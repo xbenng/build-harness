@@ -348,6 +348,8 @@ export const CTL_SOCKET = process.env.BUILD_CTL_SOCKET ?? (process.env.XDG_RUNTI
 
 // Share from the phone (lib/share-upload.mjs, routes/share-upload.mjs; docs/features/file-viewer.md): the biggest single file a share may hold, in bytes
 export const SHARE_MAX = Math.max(1, Number(process.env.SHARE_MAX) || 2 * 1024 ** 3);
+// a file attached to a message (POST /api/sessions/:id/uploads, lib/uploads.mjs; issue #169): the biggest one, in bytes
+export const UPLOAD_MAX_BYTES = Math.max(1, Number(process.env.UPLOAD_MAX_BYTES) || 4 * 1024 ** 3);
 // the Quick thought goes to the concierge chat; '0' (test instances) sends it to the board instead, so a test never starts a concierge turn
 export const THOUGHT_CONCIERGE = process.env.THOUGHT_CONCIERGE !== '0';
 // the iPhone app's widgets (lib/widget.mjs, Ben 2026-12-07): rows in the snapshot, the least time between two quiet pushes, and how long

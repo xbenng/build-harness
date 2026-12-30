@@ -7,6 +7,7 @@ import { h, $, api, trunc, toast, fail, lsGet, lsSet, smooth, fitHeight, hooks }
 import { Trail } from '/js/gesture.js';
 import { initStash } from '/js/stash.js';
 import { icon, setIcon } from '/js/icons.js';
+import { startUpload, cancelUpload, uploading, progressText, pct, fmtBytes } from '/js/upload.js';
 export function initComposer(ctx) {
 const { app, S, $log, $input, $send, TAB, settingsSheet, loadSessions, go, checkVersion, peerFrom, closeSheet, loadAllOlder, isPinned, togglePinned, msgLabel, setAcctColors, setHideScratch, setShowJobs, setPinnedProjects, setAccent, noteSent, cardDraftIn, md, describe, WA, sidesChanged } = ctx;
 // /btw side chats (js/btw.js): loaded the first time /btw is used or a chat with a side chat card opens, so the page boots without it; a failed load tries again next time
@@ -88,7 +89,8 @@ function paintComposer() {
 	// (Sean's second button while Claude works, "Queue" for after the turn, is gone: Ben, 2026-11-18, "remove the queue in the chat box. this is redundant")
 	const mode = busy && !content ? 'stop' : 'send'; // the icon is an SVG now: tests read data-mode
 	if ($send.dataset.mode !== mode) { $send.dataset.mode = mode; setIcon($send, mode === 'stop' ? 'stop' : 'up'); }
-	$send.setAttribute('aria-label', busy && !content ? 'Stop' : busy ? 'Send now' : 'Send');
+	const wait = S.sendWhenUp?.at === S.current && uploading(S.files); $send.classList.toggle('wait', wait); // Send pressed while files go up (js/upload.js)
+	$send.setAttribute('aria-label', wait ? 'Sends when the uploads finish' : busy && !content ? 'Stop' : busy ? 'Send now' : 'Send');
 	$send.disabled = !S.current || (!busy && !content);
 	$input.disabled = !S.current; $('attach').disabled = !S.current; $('mchip').hidden = !S.current;
 	$input.placeholder = busy ? 'Add a message' : '';
@@ -101,8 +103,8 @@ const newCid = () => (globalThis.crypto?.randomUUID?.() || Math.random().toStrin
 async function sendText(text, when = 'now', attached = [], { chat = S.current, cid = newCid(), onFail = fail } = {}) {
 	if (!chat) return;
 	const images = attached.filter((a) => a.kind !== 'pdf').map((i) => ({ mediaType: i.mediaType, data: i.data }));
-	const files = attached.filter((a) => a.kind === 'pdf').map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.data }));
-	const size = [...images, ...files].reduce((n, a) => n + a.data.length, 0);
+	const files = attached.filter((a) => a.kind === 'pdf').map((f) => (f.upload ? { name: f.name, mediaType: f.mediaType, upload: f.upload } : { name: f.name, mediaType: f.mediaType, data: f.data }));
+	const size = [...images, ...files].reduce((n, a) => n + (a.data?.length || 0), 0);
 	S.sending = (S.sending || 0) + 1;
 	try { await api('POST', `/api/sessions/${chat}/messages`, { text, images, files, when, cid }, { timeout: SEND_MS + Math.round(size / 100) }); } catch (e) { onFail(e); return false; } finally { S.sending--; }
 	return true;
@@ -148,6 +150,9 @@ async function submit(when) {
 	// /btw (2026-12-04, js/btw.js): a side question in a card above the box, never sent to the chat; works mid-turn. Attachments stay
 	const bw = /^\/btw(?:\s+([\s\S]*))?$/.exec(text);
 	if (bw) { if (!bw[1]?.trim()) { toast('Type a question after /btw: Claude answers it beside the chat, without stopping its work.'); return; } const at = S.current; if (!(await btwAsk(bw[1].trim(), at)) || S.current !== at) return; /* one still out, the module did not load, or he moved to another chat while it loaded: the box is left alone */ $input.value = ''; hideSlash(); grow(); paintComposer(); saveDraft(); return; }
+	// files still going up (issue #169): the message goes out by itself when the last one is stored; Send again stops the wait
+	if (uploading(S.files)) { if (S.sendWhenUp?.at === S.current) { S.sendWhenUp = null; toast('Not sending yet. Send again when you are ready.'); } else { S.sendWhenUp = { at: S.current, when }; toast('Sends when the uploads finish.'); } return paintComposer(); }
+	S.sendWhenUp = null;
 	$send.disabled = true;
 	const at = S.current, held = { text: $input.value, images: S.files };
 	// one id per composed message, kept with it until it is answered: sending the same text again after a failure reuses it (#114)
@@ -323,7 +328,7 @@ function slashKey(e) {
 const fileTag = (name) => { const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(name || '')?.[1] || 'file').toUpperCase(); return h('span', { class: 'fi' + (ext === 'PDF' ? ' pdf' : '') }, ext); };
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
 const b64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
-const fmtSize = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const fmtSize = fmtBytes;
 async function addFiles(files) {
 	for (const f of files) {
 		// Any file can be attached (Ben, 2026-11-16). Pictures go to Claude as pictures; everything else (kind 'pdf' in this code for
@@ -331,10 +336,9 @@ async function addFiles(files) {
 		// (SVG, HEIC on some browsers) is sent as a file instead of being refused.
 		const asFile = async () => {
 			if (S.files.filter((a) => a.kind === 'pdf').length >= 8) { toast('At most 8 files per message.'); return; }
-			if (f.size > 20 << 20) { toast(`${f.name || 'That file'} is over 20 MB.`); return; }
-			if (S.files.filter((a) => a.kind === 'pdf').reduce((n, a) => n + a.size, 0) + f.size > 30 << 20) { toast('Over 30 MB of files in one message. Send some separately.'); return; }
-			try { S.files.push({ kind: 'pdf', mediaType: isPdf(f) ? 'application/pdf' : f.type || 'application/octet-stream', name: f.name || (isPdf(f) ? 'document.pdf' : 'file'), size: f.size, data: await b64(f) }); }
-			catch { toast(`Could not read ${f.name || 'that file'}.`); }
+			// streamed up at once with its progress on the tile (js/upload.js, issue #169); the server says if it is over its limit
+			const a = { kind: 'pdf', mediaType: isPdf(f) ? 'application/pdf' : f.type || 'application/octet-stream', name: f.name || (isPdf(f) ? 'document.pdf' : 'file'), size: f.size, file: f };
+			S.files.push(a); startUpload(a, S.current, { onDone: uploaded, onFail: upFailed });
 		};
 		if (isPdf(f) || !/^image\/(png|jpe?g|webp|gif|heic|heif|bmp|avif)$/i.test(f.type)) { await asFile(); continue; }
 		if (S.files.filter((a) => a.kind !== 'pdf').length >= 12) { toast('At most 12 images per message.'); continue; }
@@ -349,12 +353,29 @@ async function addFiles(files) {
 	}
 	paintThumbs(); paintComposer();
 }
-// one tile per attachment ({kind: 'pdf' = any stored file | 'image', name, size, url}); the Quick thought sheet draws its files with it too
+// an upload finished or failed (js/upload.js): a message waiting for it goes out once nothing is left going up
+function uploaded() { const w = S.sendWhenUp; if (w && w.at === S.current && !uploading(S.files)) submit(w.when); else paintComposer(); }
+function upFailed(a, e) {
+	for (const list of [S.files, ...S.filesBy.values()]) { const i = list.indexOf(a); if (i >= 0) list.splice(i, 1); }
+	if (S.sendWhenUp) { S.sendWhenUp = null; toast(`${e.message} The message was not sent.`); } else toast(e.message);
+	paintThumbs(); paintComposer();
+}
+// one tile per attachment ({kind: 'pdf' = any stored file | 'image', name, size, url}); the Quick thought sheet draws its files with it too.
+// A file still going up shows its percent, bytes and a bar; its ✕ cancels the upload.
 function thumbTiles(list, onRemove) {
-	const remove = (i) => h('button', { type: 'button', 'aria-label': 'Remove', onclick: () => onRemove(i) }, icon('close', 14));
-	return list.map((a, i) => a.kind === 'pdf'
-		? h('div', { class: 'thumb file', title: a.name }, fileTag(a.name), h('span', { class: 'ft' }, h('span', { class: 'fn' }, a.name), h('small', null, fmtSize(a.size))), remove(i))
-		: h('div', { class: 'thumb' }, h('img', { src: a.url, alt: 'attachment' }), remove(i)));
+	const remove = (i, a) => h('button', { type: 'button', 'aria-label': a?.state === 'up' ? `Cancel uploading ${a.name}` : 'Remove', onclick: () => { cancelUpload(a); onRemove(i); } }, icon('close', 14));
+	return list.map((a, i) => {
+		if (a.kind !== 'pdf') return h('div', { class: 'thumb' }, h('img', { src: a.url, alt: 'attachment' }), remove(i));
+		const note = h('small', null, a.state === 'up' ? progressText(a) : fmtSize(a.size)), bar = h('span', { class: 'fbar', 'aria-hidden': 'true' }, h('i'));
+		const tile = h('div', { class: 'thumb file' + (a.state === 'up' ? ' up' : ''), title: a.name, role: a.state === 'up' ? 'progressbar' : null, 'aria-label': a.state === 'up' ? `Uploading ${a.name}` : null }, fileTag(a.name), h('span', { class: 'ft' }, h('span', { class: 'fn' }, a.name), note), bar, remove(i, a));
+		a.paint = () => {
+			if (!tile.isConnected) return;
+			tile.classList.toggle('up', a.state === 'up'); note.textContent = a.state === 'up' ? progressText(a) : fmtSize(a.size);
+			bar.style.setProperty('--p', `${pct(a)}%`); if (a.state === 'up') tile.setAttribute('aria-valuenow', String(pct(a))); else { tile.removeAttribute('role'); tile.removeAttribute('aria-valuenow'); tile.removeAttribute('aria-label'); }
+		};
+		a.paint();
+		return tile;
+	});
 }
 function paintThumbs() {
 	$('thumbs').replaceChildren(...thumbTiles(S.files, (i) => { S.files.splice(i, 1); paintThumbs(); paintComposer(); }));

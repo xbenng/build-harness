@@ -10,8 +10,6 @@
 import { nameChat, summarizeChat } from './autoname.mjs'; import { noteTurn, statsOf } from './chat-stats.mjs'; import { refuseGuarded } from './guarded-chat.mjs'; // a guarded job's run is never continued, forked, woken or summarized
 import { query, startup, listSessions, getSessionInfo, getSessionMessages, getSubagentMessages, renameSession, forkSession } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID, createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { watchFile, existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, copyFileSync, unlinkSync, cpSync, rmSync, statSync, openSync, readSync, closeSync, appendFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -34,7 +32,7 @@ import { runnerSpawner, claudeExec } from './scope.mjs'; import { onHost, hostSt
 import { WorkflowWatch, parseLaunch, sessionFolder, readAgentMessages } from './workflow-watch.mjs';
 import { Spares, spareName, isSpare, refusalOf, dropLimitWakes, retryAfterOf } from './spares.mjs'; import { failover, tasksRunning, workTasks, spareLabel, SPARE_KEEPS } from './failover.mjs'; import { liveUsage, pushUsage, refreshUsage } from './usage-live.mjs'; import { noteWithTimes, fmtAt } from './local-times.mjs';
 import { baseEnv, taskTools } from './bootenv.mjs'; import { LocalMachine, MissingMachine, isRemote } from './machine.mjs'; import { transcriptFileOf } from './transcript-file.mjs'; import { adoptMachine, keepMachine, foundAway } from './machine-adopt.mjs'; // the computer a chat runs on (docs/dev/remote-machines.md)
-import { DirCache, onNas } from './nas.mjs';
+import { DirCache, onNas } from './nas.mjs'; import { saveFile } from './uploads.mjs';
 import { SessionIndex } from './session-index.mjs';
 import * as AK from './asks.mjs'; import { withdrawStale, checkOnStart, STALE_REASON } from './stale-cards.mjs'; // cards whose turn left the conversation
 import { vaultTools, vaultHook, VAULT_TOOLS } from './vaulttools.mjs'; import { remoteHook } from './remotetools.mjs'; import { preToolUse } from './pretooluse.mjs';
@@ -70,7 +68,6 @@ export const DEFAULT_ACCOUNT = ACCOUNTS[0].name;
 const acctDir = (name) => (ACCOUNTS.find((a) => a.name === name) || ACCOUNTS[0]).dir;
 setAccountDir(acctDir);
 export function accountEnv(name) { const env = baseEnv(); delete env.CLAUDE_CONFIG_DIR; const d = acctDir(name); if (d) env.CLAUDE_CONFIG_DIR = d; return env; }
-const execFileP = promisify(execFile);
 let sdkChain = Promise.resolve();
 export function inAccount(name, fn, dir) { // dir: another config folder instead of the profile's (a remote machine's transcript cache, lib/remote-machine.mjs)
 	const run = sdkChain.then(async () => {
@@ -906,7 +903,6 @@ export function safeName(name, pdf = true) {
 	const ext = (/\.([A-Za-z0-9]{1,10})$/.exec(base)?.[1] || '').toLowerCase();
 	return (base.replace(/\.[A-Za-z0-9]{1,10}$/, '').replace(/[^\w.-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '').slice(0, 60) || 'file') + (ext ? '.' + ext : '');
 }
-const MAX_PDF = 20 << 20;
 
 // get_chat_summary's model calls, two at a time
 let sumBusy = 0; const sumWait = [];
@@ -1454,22 +1450,8 @@ export class ChatManager {
 		return { mediaType: img.mediaType, data: img.data, url: `/uploads/${sessionId}/${name}` };
 	}
 
-	async saveFile(sessionId, f, i) {
-		const buf = Buffer.from(f.data, 'base64');
-		// a PDF is whatever starts like one; anything else is stored as it came, under its own extension (never run, never parsed here)
-		const pdf = buf.subarray(0, 5).equals(Buffer.from('%PDF-'));
-		if (f.mediaType === 'application/pdf' && !pdf) throw Object.assign(new Error(`${f.name || 'That file'} is not a PDF.`), { status: 415 });
-		if (buf.length > MAX_PDF) throw Object.assign(new Error(`${f.name || 'That file'} is over 20 MB.`), { status: 413 });
-		const dir = path.join(this.dataDir, 'uploads', sessionId);
-		mkdirSync(dir, { recursive: true });
-		const name = `${Date.now().toString(36)}-${i}-${safeName(f.name, pdf)}`;
-		if (!pdf) { const abs = path.join(dir, name); writeFileSync(abs, buf); return { name: String(f.name || 'file').replace(/[\p{Cc}]/gu, '').slice(0, 120) || 'file', mediaType: String(f.mediaType || 'application/octet-stream').slice(0, 100), url: `/uploads/${sessionId}/${name}`, path: abs, pages: null, size: buf.length }; }
-		const abs = path.join(dir, name);
-		writeFileSync(abs, buf);
-		let pages = null; // poppler's pdfinfo, when the box has it: the chip says "12 pages" and Claude knows to read a few at a time
-		try { const r = await execFileP('pdfinfo', [abs], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' }); const m = /^Pages:\s+(\d+)/m.exec(r.stdout || ''); if (m) pages = Number(m[1]); } catch {}
-		return { name: String(f.name || 'document.pdf').replace(/[\p{Cc}]/gu, '').slice(0, 120) || 'document.pdf', mediaType: 'application/pdf', url: `/uploads/${sessionId}/${name}`, path: abs, pages };
-	}
+	// a file of a message (lib/uploads.mjs): one streamed in before by POST /uploads, or base64 in the message itself
+	saveFile(sessionId, f, i) { return saveFile(this.dataDir, sessionId, f, i, safeName); }
 
 	/* ----- session controls ----- */
 	async setModel(v, model) {

@@ -8,7 +8,9 @@ import { MIME, HttpError, json, body, sse } from '../lib/http.mjs';
 import { whoTag } from '../lib/gate.mjs';
 import { wakesRoute } from './wakes.mjs';
 import { vaultRoute, vaultApproval, vaultReplaceRefusal } from './vault.mjs';
-import { projectName, DEFAULT_ACCOUNT, ACCOUNTS, cleanMark, markOf } from '../lib/chat.mjs';
+import { projectName, DEFAULT_ACCOUNT, ACCOUNTS, cleanMark, markOf, safeName } from '../lib/chat.mjs';
+import { streamUpload } from '../lib/uploads.mjs';
+import { UPLOAD_MAX_BYTES } from '../lib/config.mjs';
 import { CHAT_MAX as PROMPT_CHAT_MAX } from '../lib/prompts.mjs';
 import { cleanPinOp, applyPin, cleanHideOp, applyHide } from '../lib/pins.mjs';
 import { ASK_ID, newAskId, askText, askState, JOB_NAME } from '../lib/askreply.mjs';
@@ -293,9 +295,9 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			if (b.images !== undefined && (!Array.isArray(b.images) || b.images.some((i) => !i || typeof i.mediaType !== 'string' || typeof i.data !== 'string'))) throw new HttpError(400, 'images must be a list of { mediaType, data }');
 			if ((b.images || []).length > 12) throw new HttpError(400, 'At most 12 images per message.');
 			const images = (b.images || []).map((i) => ({ mediaType: i.mediaType, data: i.data }));
-			if (b.files !== undefined && (!Array.isArray(b.files) || b.files.some((f) => !f || typeof f.name !== 'string' || typeof f.mediaType !== 'string' || typeof f.data !== 'string'))) throw new HttpError(400, 'files must be a list of { name, mediaType, data }');
+			if (b.files !== undefined && (!Array.isArray(b.files) || b.files.some((f) => !f || typeof f.name !== 'string' || typeof f.mediaType !== 'string' || (typeof f.data !== 'string' && typeof f.upload !== 'string')))) throw new HttpError(400, 'files must be a list of { name, mediaType, data } or { name, mediaType, upload }');
 			if ((b.files || []).length > 8) throw new HttpError(400, 'At most 8 files per message.');
-			const files = (b.files || []).map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.data }));
+			const files = (b.files || []).map((f) => (typeof f.upload === 'string' ? { name: f.name, mediaType: f.mediaType, upload: f.upload } : { name: f.name, mediaType: f.mediaType, data: f.data }));
 			if (!text.trim() && !images.length && !files.length) throw new HttpError(400, 'empty message');
 			if (b.cid !== undefined && (typeof b.cid !== 'string' || !SEND_ID.test(b.cid))) throw new HttpError(400, 'cid must be 8 to 64 letters, digits, - or _');
 			// from another chat (the control socket: buildctl send) the default is INTO the running turn, so it is seen at
@@ -304,6 +306,12 @@ export function sessionsRoutes({ chat, store, sections = null, auth, wakes, watc
 			// tool processes started before the change count as the default, so running chats get it at once.
 			const when = who.ctl ? ctlWhen(b) : ['after', 'interrupt'].includes(b.when) ? b.when : 'now';
 			return json(res, 202, await once.run(v.id, b.cid ?? null, async () => chat.message(v, { text: who.ctl && carry ? await carry.message(text, v.id) : text, images, files, when, via: who.ctl ? null : 'typed', ...(who.ctl ? { src: 'chat' } : {}), ...(b.cid ? { cid: b.cid } : {}) }))); // the message box (another chat's send_message: no via, it has its own header)
+		}), { where }],
+		// a file for the next message, as the raw request body (lib/uploads.mjs, issue #169): streamed to disk, so it may be gigabytes; the
+		// page sends it with XHR for its progress and then names it in /messages' files as { upload }. ?name= and ?type= describe it
+		['POST', '/api/sessions/:id/uploads', withView(async ({ req, res, url, v }) => {
+			const q = url.searchParams;
+			return json(res, 201, await streamUpload(req, { dataDir: chat.dataDir, sessionId: v.id, name: q.get('name') || '', mediaType: q.get('type') || '', max: UPLOAD_MAX_BYTES, safeName }));
 		}), { where }],
 		// send with reply: true (tools/build-mcp.mjs): the message goes out like /messages with a marker in its first line; read the reply with GET /reply
 		['POST', '/api/sessions/:id/ask/**', postOnly(async ({ req, res, who, v, b }) => {

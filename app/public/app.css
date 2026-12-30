@@ -388,6 +388,12 @@ html.kb #composer { padding-bottom: 8px; } /* the keyboard covers the home indic
 .thumb.file button { top: 50%; right: 4px; transform: translateY(-50%); }
 .thumb.file .ft { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .thumb.file .fn { font-size: var(--fs-13); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a file going up (js/upload.js, issue #169): percent and bytes on the second line, a 4 px bar along the bottom; ✕ cancels it */
+.thumb.file.up { max-width: 260px; }
+.thumb.file .fbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line); visibility: hidden; }
+.thumb.file.up .fbar { visibility: visible; }
+.thumb.file .fbar i { display: block; height: 100%; width: var(--p, 0%); background: var(--accent); transition: width var(--dur-4) linear; }
+.thumb.file.up small { font-variant-numeric: tabular-nums; }
 .thumb button { position: absolute; top: 0; right: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--scrim-media); color: var(--on-accent); font-size: var(--fs-13); line-height: 1; }
 .queue { display: flex; flex-direction: column; gap: 4px; padding: 0 4px 6px; }
 .qitem { display: flex; gap: 8px; align-items: center; font-size: var(--fs-13); color: var(--muted); background: var(--sunken); border-radius: var(--r-8); padding: 4px 12px; }
@@ -403,6 +409,7 @@ html.kb #composer { padding-bottom: 8px; } /* the keyboard covers the home indic
 .qitem.stashed .ssend { color: var(--accent); font-weight: 600; }
 #send { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } /* holding ↑ stashes (phone): no callout or selection */
 #send.holding { transition: transform var(--dur-4) var(--ease-out); transform: scale(.88); }
+#send.wait { opacity: .6; animation: pulse 1.6s ease-in-out infinite; } /* Send pressed while files go up: it goes out when they finish */
 .slash { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-12); margin-bottom: 6px; max-height: 40vh; overflow-y: auto; box-shadow: var(--shadow-2); }
 .slash button { display: block; width: 100%; text-align: left; padding: 12px 16px; font-size: var(--fs-14); border-bottom: 1px solid var(--line); }
 .slash button:last-child { border-bottom: 0; }

@@ -3,8 +3,10 @@
 import { promises as fs } from 'node:fs';
 import { constants as zc, brotliCompressSync, gzipSync } from 'node:zlib';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 const MAX_BODY = 48 << 20; // a handful of phone screenshots as base64
+const STREAM_FROM = 16 << 20; // file(): bigger files are streamed, not read whole
 // the page's build id, for the beat every event stream sends; server.mjs sets it once it can compute it
 let pageVersion = () => '';
 export const setPageVersion = (fn) => { pageVersion = fn; };
@@ -58,7 +60,7 @@ export async function body(req, max = MAX_BODY) {
 const ZIPPED = new Map(); // abs -> { tag, br, gz }
 const ZIPPABLE = new Set(['js', 'mjs', 'css', 'html', 'svg', 'json', 'webmanifest', 'ttf']);
 const zipOf = (data) => ({ br: brotliCompressSync(data, { params: { [zc.BROTLI_PARAM_QUALITY]: 9 } }), gz: gzipSync(data, { level: 9 }) });
-const zipWanted = (ext, size, ae) => ZIPPABLE.has(ext) && size > 1024 && /\b(br|gzip)\b/.test(ae);
+const zipWanted = (ext, size, ae) => ZIPPABLE.has(ext) && size > 1024 && size <= STREAM_FROM && /\b(br|gzip)\b/.test(ae);
 function sendZipped(res, base, z, ae) {
 	const useBr = /\bbr\b/.test(ae), body = useBr ? z.br : z.gz;
 	res.writeHead(200, { ...base, vary: 'Accept-Encoding', 'content-encoding': useBr ? 'br' : 'gzip', 'content-length': body.length }); res.end(body);
@@ -75,6 +77,8 @@ export async function file(res, abs, headers = {}) {
 			let z = ZIPPED.get(abs); if (!z || z.tag !== tag) { z = { tag, ...zipOf(await fh.readFile()) }; ZIPPED.set(abs, z); }
 			return sendZipped(res, base, z, ae);
 		}
+		// a big file (an upload can be gigabytes, issue #169) is streamed from the handle instead of read whole into memory
+		if (st.size > STREAM_FROM) { res.writeHead(200, { ...base, 'content-length': st.size }); if (req?.method === 'HEAD') return res.end(); return await pipeline(fh.createReadStream({ autoClose: false }), res).catch(() => {}); }
 		const data = await fh.readFile();
 		res.writeHead(200, { ...base, 'content-length': data.length }); res.end(data);
 	} finally { await fh.close().catch(() => {}); }
