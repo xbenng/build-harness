@@ -40,7 +40,7 @@ const server = http.createServer(async (req, res) => {
 		req.on('aborted', () => { u.aborted = true; }); req.on('close', () => { if (!u.done) u.aborted = true; });
 		req.pause();
 		// about 8 MB a second, in 512 KB steps, waiting while paused
-		for await (const c of req) { u.got += c.length; if (u.got % (512 << 10) < c.length) { await sleep(60); await gate; } }
+		try { for await (const c of req) { u.got += c.length; if (u.got % (512 << 10) < c.length) { await sleep(60); await gate; } } } catch { u.aborted = true; return; } // cancelled: the page cut it off
 		u.done = true;
 		return json(201, { upload: `${Date.now().toString(36)}-1-${u.name}`, name: u.name, mediaType: u.type, size: u.got, url: `/uploads/${SID}/x` });
 	}
