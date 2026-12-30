@@ -24,6 +24,9 @@ await put(mem(P, PROJ), { 'MEMORY.md': '- [One](one.md) — first\n- [Gone](gone
 await fs.writeFile(path.join(P, 'projects', enc(PROJ), 'a.jsonl'), '{}\n');
 await put(mem(P, HOME), { 'MEMORY.md': '- [H](h.md) — home\n', 'h.md': note('h', 'home note', 'user') });
 await put(mem(W, HOME), { 'MEMORY.md': '- [W](w.md) — work\n', 'w.md': note('w', 'work note', 'reference') });
+// linked projects (issue #153): the same project in the work profile, linked to proj by hand on the phone (a reference note: a 'project' type tag would match the checks' hasText 'proj')
+await fs.mkdir(path.join(WS, 'van'), { recursive: true });
+await put(mem(W, path.join(WS, 'van')), { 'MEMORY.md': '- [Van](van.md) — elsewhere\n', 'van.md': note('van', 'a note kept in the other profile', 'reference') });
 await put(mem(P, WT), { 'MEMORY.md': '- [Wt](wt.md) — wt\n', 'wt.md': note('wt', 'from a worktree', 'project') });
 await put(path.join(P, 'projects', enc(path.join(WS, 'other'))), { 'b.jsonl': '{}\n' });
 // the folder tree (Ben, 2026-12-16): grp has memory of its own and two projects inside; a chat in each names the subfolders
@@ -149,7 +152,7 @@ try {
 		// move to the work profile's Home
 		await page.locator('.mm-nrow', { hasText: 'three' }).click(); await page.waitForSelector('.mm-sheet h2');
 		await page.locator('#sheet').getByRole('button', { name: 'Move to…' }).click(); await page.waitForSelector('.mm-target');
-		check('move picker warns on the other profile', await page.locator('.mm-target', { hasText: 'work' }).locator('.mm-warn').count() === 1);
+		check('move picker warns on the other profile', await page.locator('.mm-target', { hasText: 'work' }).filter({ hasText: 'Home' }).locator('.mm-warn').count() === 1); // work also has van (the linked-projects fixture)
 		await page.screenshot({ path: `${OUT}/desktop-move.png` });
 		await page.locator('.mm-target', { hasText: 'work' }).filter({ hasText: 'Home' }).click();
 		await waitFor(() => fs.access(path.join(mem(W, HOME), 'three.md')).then(() => true, () => false));
@@ -208,6 +211,32 @@ try {
 		await ph.waitForTimeout(300); await ph.screenshot({ path: `${OUT}/phone-note.png` });
 		check('phone: note sheet opens', await ph.locator('#sheet').isVisible());
 		await ph.close();
+
+		// linked projects (issue #153), phone, dark: link proj with the work profile's van by hand; one card with both tags; one page with both
+		// folders' notes, each labelled; Unlink takes it apart
+		const dk = await (await ctx(browser, 'phone', { colorScheme: 'dark' })).newPage();
+		dk.on('pageerror', (e) => errs.push(`dark: ${e.message}`));
+		await dk.goto(BASE + '/#/projects'); await dk.waitForSelector('.mm-card >> visible=true', { timeout: 15000 });
+		check('links: van is a card of its own at first', await dk.locator('.mm-card .jb-n', { hasText: 'van' }).count() === 1);
+		await dk.locator('.mm-card', { hasText: 'proj' }).click(); await dk.waitForSelector('.mm-nrow');
+		await dk.getByRole('button', { name: /Link…/ }).click(); await dk.waitForSelector('.mm-target');
+		await dk.waitForTimeout(300); await dk.screenshot({ path: `${OUT}/phone-dark-link-sheet.png` });
+		await dk.locator('.mm-target', { hasText: 'van' }).click();
+		await dk.waitForFunction(() => document.querySelectorAll('.mm-head').length === 2, null, { timeout: 8000 }).catch(() => {});
+		const lk = await (await fetch(`${BASE}/api/memory/links`)).json();
+		check('links: saved as one link of two folders', lk.links.length === 1 && lk.links[0].members.length === 2, JSON.stringify(lk));
+		check('links: the page shows both folders and the other profile’s note, labelled', await dk.locator('.mm-head').count() === 2 && await dk.locator('.mm-nrow', { hasText: 'van' }).locator('.acctag').count() === 1);
+		await dk.waitForTimeout(300); await dk.screenshot({ path: `${OUT}/phone-dark-linked-project.png`, fullPage: true });
+		await dk.locator('#mm-back').click(); await dk.waitForSelector('.mm-card >> visible=true');
+		const pc = dk.locator('.mm-card', { hasText: 'proj' });
+		check('links: one card with a tag per folder, van folded in', await pc.locator('.acctag').count() === 2 && await dk.locator('.mm-card .jb-n', { hasText: 'van' }).count() === 0);
+		await pc.scrollIntoViewIfNeeded(); await dk.screenshot({ path: `${OUT}/phone-dark-linked-list.png` });
+		await pc.click(); await dk.waitForSelector('.mm-head');
+		await dk.locator('.mm-head', { hasText: 'van' }).getByRole('button', { name: 'Unlink' }).click();
+		await waitFor(async () => (await (await fetch(`${BASE}/api/memory/links`)).json()).links.length === 0);
+		await dk.waitForFunction(() => document.querySelectorAll('.mm-head').length === 1, null, { timeout: 8000 }).catch(() => {});
+		check('links: Unlink leaves proj on its own', await dk.locator('.mm-head').count() === 1 && (await dk.locator('#mm-title').textContent()) === 'proj');
+		await dk.close();
 	}
 } catch (e) { check('ran without throwing', false, e.stack); }
 finally {
