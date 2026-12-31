@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.25-4",
+    "edge": "2026.12.30-3",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.30-3",
+      "date": "2026-12-31",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.30-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:6c46816e416d0020a22daf21e5f68688acd2dcd8966d587ff3b2fa6c2b71dcf4",
+          "sizeBytes": 4045280790
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.30-3",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:ed57b0e32d423aeebe1668794af02ee8523813cbd03f13bfdbf3a4c3e48fd2af",
+          "sizeBytes": 2682155747
+        }
+      },
+      "changes": [
+        "The line under a chat's title in the sidebar is plain text now: links show as their label, without Markdown symbols."
+      ]
+    },
     {
       "version": "2026.12.25-4",
       "date": "2026-12-25",
