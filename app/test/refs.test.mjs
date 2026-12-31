@@ -108,3 +108,11 @@ test('the copies of the page patterns for paths with spaces match public/js/mark
 	assert.equal(lines.length, 3);
 	for (const l of lines) assert.ok(ours.includes(l), `lib/refs.mjs differs from the page: ${l.slice(0, 60)}`);
 });
+
+test('a Windows path written with a slash before the drive letter is that path', () => {
+	assert.equal(localRef('/C:/Users/you/Documents/a%20b.md'), 'C:/Users/you/Documents/a b.md');
+	assert.equal(localRef('/C:\\Users\\you\\x.txt'), 'C:\\Users\\you\\x.txt');
+	assert.equal(localRef('/C:/Users/you/x.mjs:3', { code: true }), 'C:/Users/you/x.mjs:3');
+	const r = logRefs([asst(9, 'See the [guide](</C:/Users/you/Documents/guide.md>).')]);
+	assert.deepEqual(r.files.map((f) => f.path), ['C:/Users/you/Documents/guide.md']);
+});
