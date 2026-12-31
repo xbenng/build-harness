@@ -23,8 +23,9 @@ async function fakeHA() {
 }
 async function setup(t, over = {}) {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wallpower-'));
-	t.after(() => fs.rm(dir, { recursive: true, force: true }));
-	const ha = await fakeHA(); t.after(ha.close);
+	const ha = await fakeHA();
+	// one hook, the server first: a history save still writing its .tmp can fail the rm (ENOTEMPTY), and a failed hook skips the ones after it, which left the server open and the file never exiting (issue #179)
+	t.after(async () => { await ha.close(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); });
 	const tokenFile = path.join(dir, 'ha-token'); await fs.writeFile(tokenFile, ha.H.token + '\n', { mode: 0o600 });
 	let clock = Date.parse('2026-12-10T21:30:30Z');
 	const logs = [];
