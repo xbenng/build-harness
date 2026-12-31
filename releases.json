@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2026.12.30-3",
+    "edge": "2026.12.31-1",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2026.12.31-1",
+      "date": "2026-12-31",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2026.12.31-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:cdd42153cb037d5700b3efdc3e3d7bcc138f94ccb253d51ac4f9ed45e4642e81",
+          "sizeBytes": 4045280736
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2026.12.31-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:13123cc92c0127c3f87e995fa00dd684aaa469aa71e12843ddf97fb4cbeb5aaa",
+          "sizeBytes": 2682171847
+        }
+      },
+      "changes": [
+        "In a popped-out chat window, swiping left opens the files pane, and the Files button is always in the header."
+      ]
+    },
     {
       "version": "2026.12.30-3",
       "date": "2026-12-31",
