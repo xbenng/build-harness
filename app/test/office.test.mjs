@@ -170,7 +170,8 @@ test('one conversion at a time, even with three waiting; a file that changed whi
 		const soffice = await fakeSoffice(d, `${OUTDIR}\necho start >> '${log}'; sleep 0.3; echo end >> '${log}'; printf '%%PDF-1.4 x' > "$out/input.pdf"`);
 		const o = createOffice({ dataDir: d, cfg: cfg({ sandbox: false, soffice }) });
 		const files = await Promise.all(['a', 'b', 'c', 'e'].map(async (n) => { const f = path.join(d, `${n}.docx`); await fs.writeFile(f, n); return f; }));
-		const asks = files.map(async (f) => o.convert(f, await fs.stat(f)).then(() => 'ok', (e) => e.status));
+		const stats = await Promise.all(files.map((f) => fs.stat(f))); // all looked up first: asked in parallel, the last file could get in line first, and be done before it changes
+		const asks = files.map((f, i) => o.convert(f, stats[i]).then(() => 'ok', (e) => e.status));
 		await new Promise((r) => setTimeout(r, 100));
 		await fs.writeFile(files[3], 'changed!'); // still in line when this lands
 		const got = await Promise.all(asks);
