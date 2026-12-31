@@ -286,7 +286,7 @@ test('fields: one card, one save, each value to its own mode-600 file; Claude le
 	assert.equal(t.told.length, 1); assert.match(t.told[0], SECRET_NOTE); assert.match(t.told[0], /3 values/); assert.ok(t.told[0].includes(path.join(t.b.proj, 'card/expiry')));
 	assert.deepEqual(t.events.at(-1), { t: 'resolved', reqId: 'toolu_f1', secret: 'saved', fields: res.fields });
 	t.store.flush();
-	const everything = JSON.stringify([t.events, t.told, out(r), t.store.data]) + readFileSync(path.join(t.b.data, 'sessions.json'), 'utf8');
+	const everything = (JSON.stringify([t.events, t.told, out(r), t.store.data]) + readFileSync(path.join(t.b.data, 'sessions.json'), 'utf8')).replace(/\b\d{13}\b/g, 'TIME'); // a time in ms can hold the three digits of the CVC (17987…: all of 2026-12-31)
 	for (const x of CARD) assert.ok(!everything.includes(x), 'no value anywhere but its file');
 	await assert.rejects(t.mgr.saveSecret(t.v, 'toolu_f1', CARD), (e) => e.status === 410);
 	// the saved-file list rebuilt from meta (a restart) has every field's file
