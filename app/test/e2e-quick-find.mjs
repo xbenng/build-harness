@@ -328,6 +328,7 @@ try {
 			await page.click(`.qf-row[data-key="c:${POWER}"]`, { button: 'right' }); await waitFor(() => page.evaluate(() => !document.querySelector('.qf-peek').hidden || null), { timeout: 3000 });
 			await page.focus('.thoughtsheet textarea'); await page.keyboard.press('Control+Enter');
 			const pw = await waitFor(() => pops[0] || null, { timeout: 4000 });
+			await waitFor(() => /\?pop=1#\/s\//.test(pw?.url() || '') || null, { timeout: 4000 }); // it opens empty first and gets its address a moment later (js/shell.js popOut)
 			check('peek: ⌃Enter sends (Send here) and opens the chat in a popup', Boolean(await waitFor(() => outbox.length === 2 || null, { timeout: 4000 })) && outbox[1].includes(POWER) && /\?pop=1#\/s\//.test(pw?.url() || '') && (pw?.url() || '').endsWith(POWER), JSON.stringify([outbox, pw?.url()]));
 			await waitFor(() => page.evaluate(() => (!document.getElementById('toast').hidden && document.querySelector('#toast button')) || null), { timeout: 4000 }); await page.click('#toast button'); // Undo
 			await pw?.close();
