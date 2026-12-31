@@ -596,19 +596,19 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	const sideHidden = () => $app.classList.contains('side-hidden'), SB = initSidePull({ $app, drawer, toggle: (hide) => wide.matches && toggleSidebar(hide) }), ours = () => mode === 'open' || mode === 'side'; // SB: the wide sidebar under the finger (mode 'side')
 	const take = (fr) => { try { FT?.dispatchEvent(new fr.contentWindow.Event('touchcancel', { bubbles: true, cancelable: true })); } catch {} }; // a stroke becomes ours: the frame it began in is told its touch was cancelled (the remote desktop would otherwise take the lift for a click or, after a hold, a right click)
 	const start = (e, fr = null) => { if (x0 != null && e.touches.length === 1) cancel(); // one finger down while a stroke is still on: its lift was lost (the system took it); end it first, so a pulled pane or half-drawn drawer settles
-		if (POPOUT || e.touches.length !== 1 || !$('sheet').hidden || window.visualViewport?.scale > 1.02 || (fr ? fr.closest('#deskdock') : ownsSwipe(e.target))) return void cancel(); // a popout has no drawer; a pinch-zoomed page pans with its own swipes; a second finger ends the stroke (and any stroke whose end was lost); toasts, the chat's desktop, the viewer, dialogs and controls keep their touches (js/core.js OWN_SWIPE)
+		if ((POPOUT && (fr || wide.matches)) || e.touches.length !== 1 || !$('sheet').hidden || window.visualViewport?.scale > 1.02 || (fr ? fr.closest('#deskdock') : ownsSwipe(e.target))) return void cancel(); // a popout has no drawer, only the files pane's swipe (the wide layout's is js/viewer-split.js's); a pinch-zoomed page pans with its own swipes; a second finger ends the stroke (and any stroke whose end was lost); toasts, the chat's desktop, the viewer, dialogs and controls keep their touches (js/core.js OWN_SWIPE)
 		F = fr;
 		if (wide.matches) { SB.flush(); FT = fr ? e.target : null; // a touch screen at desktop width: a swipe in from the edge brings a hidden sidebar back, a swipe left on it hides it
 			if (sideHidden() ? fx(e.touches[0]) <= EDGE : !fr && drawer.contains(e.target) && !e.target.closest?.('.chips, input, textarea')) { mode = sideHidden() ? 'wide' : 'widehide'; x0 = fx(e.touches[0]); y0 = fy(e.touches[0]); dx = 0; } else x0 = null;
 			return;
 		}
-		const t = e.touches[0], open = $app.classList.contains('drawer-open');
+		const t = e.touches[0], open = !POPOUT && $app.classList.contains('drawer-open');
 		if (fr) { // in a framed view: undecided until the finger goes clearly right (see 'edge' in move)
 			if (open || fx(t) > EDGE) { x0 = null; return; }
 			mode = 'edge'; x0 = fx(t); y0 = fy(t); dx = 0; filesOk = false; FT = e.target; return;
 		}
 		// a transcript's indent line can sit inside the edge strip on a phone: claimed here, a still tap on it folds it at touchend
-		if (!open && t.clientX <= EDGE) { mode = 'open'; edgeTap = true; railTap = e.target.closest?.('.rail') || null; railAt = Date.now(); railDy = 0; e.preventDefault(); }
+		if (!POPOUT && !open && t.clientX <= EDGE) { mode = 'open'; edgeTap = true; railTap = e.target.closest?.('.rail') || null; railAt = Date.now(); railDy = 0; e.preventDefault(); }
 		// anywhere else on the chat (Ben, 2026-11-16: "should work from everywhere"): undecided until the finger shows it is a
 		// rightward swipe, so taps and vertical scrolling are untouched. Not while the file viewer covers the chat, and not on
 		// something that is itself scrolled sideways (a wide code block or table goes back to its start first).
@@ -643,7 +643,7 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 				mode = 'files'; x0 = t.clientX; dx = 0; document.activeElement?.blur?.(); filesPull.begin(e.timeStamp);
 				e.preventDefault(); return;
 			}
-			if ((!filesOk && dx < -10) || (dy > 10 && dy > Math.abs(dx))) { x0 = null; mode = null; return; } // leftward with no pane to pull, or a scroll
+			if ((!filesOk && dx < -10) || (POPOUT && dx > 10) || (dy > 10 && dy > Math.abs(dx))) { x0 = null; mode = null; return; } // leftward with no pane to pull, rightward with no drawer, or a scroll
 			if (dx < 0) return;
 			if (along(dx, dy, 14, 1.5) && e.cancelable) { mode = 'open'; x0 = t.clientX; dx = 0; blurAll(); } else return; // from here the drawer follows the finger
 		}
@@ -682,13 +682,13 @@ loadSessions().then(() => { route(); feed(); if (!S.current && chatShown() && in
 	let wpull = 0, wT = 0; const wend = () => { clearTimeout(wT); wpull = 0; SB.end(performance.now(), Math.abs(WS.x) >= WS.y * 2, 120 - GRAB, false); }, GRAB = 24; // wpull: the sidebar is following this gesture (±1, the fingers' way); 120 px in all count, judged when the wheel falls quiet; a scroll after all: back it goes. RG.side: the time of its last event, no row takes them (js/row-wheel.js)
 	const wheel = (e, fr = null) => { if (Date.now() - RG.side < GAP_MS) RG.side = Date.now();
 		if (wpull) { if (e.ctrlKey) return; clearTimeout(wT); if (!SB.on) { wpull = 0; return; } WS.fresh(); WS.add(e, innerWidth); SB.move(-WS.x - GRAB * wpull, e.timeStamp); if (SB.full || WS.y > Math.abs(WS.x)) wend(); else wT = setTimeout(wend, WHEEL_IDLE_MS); return; }
-		if (POPOUT || !wide.matches || e.ctrlKey || !$('sheet').hidden || fr?.closest('#deskview, #deskdock') || e.defaultPrevented || ownsSwipe(e.target)) return; // claimed (a toast's or the viewer's swipe), or over one of theirs (js/core.js OWN_SWIPE)
+		if (!(POPOUT || wide.matches) || e.ctrlKey || !$('sheet').hidden || fr?.closest('#deskview, #deskdock') || e.defaultPrevented || ownsSwipe(e.target)) return; // claimed (a toast's or the viewer's swipe), or over one of theirs (js/core.js OWN_SWIPE)
 		if (WS.fresh()) { wdone = false; wside = sideScrolled(e.target); wleft = leftScrollable(e.target); } // judged where the gesture starts: a block scrolled back to its start mid-gesture still counts as scrolling
 		if (wdone) return;
 		WS.add(e, innerWidth); const wx = WS.x, wy = WS.y;
 		if (Math.abs(wx) < GRAB || Math.abs(wx) < wy * 2) return;
 		const show = wx < 0;
-		if (show ? sideHidden() && !wside : !sideHidden() && !fr && !wside && drawer.contains(e.target)) { SB.flush(); if (sideHidden() !== show || RG.lock || mode === 'side') return; wdone = true; RG.side = Date.now(); wpull = show ? 1 : -1; SB.begin(e.timeStamp); SB.move(-wx - GRAB * wpull, e.timeStamp); wT = setTimeout(wend, WHEEL_IDLE_MS); return; }
+		if (!POPOUT && (show ? sideHidden() && !wside : !sideHidden() && !fr && !wside && drawer.contains(e.target))) { SB.flush(); if (sideHidden() !== show || RG.lock || mode === 'side') return; wdone = true; RG.side = Date.now(); wpull = show ? 1 : -1; SB.begin(e.timeStamp); SB.move(-wx - GRAB * wpull, e.timeStamp); wT = setTimeout(wend, WHEEL_IDLE_MS); return; }
 		if (Math.abs(wx) < 120) return;
 		wdone = true; if (!show && !fr && !wside && !drawer.contains(e.target)) filesSwipe(e.target, () => !chatShown() || wleft); // fingers left over the chat: the files pane (initViewer filesSwipe: the same toggleFiles as the button; not with a viewer open or a sideways-scrolling block under the pointer; Ben, 2026-12-08)
 	};

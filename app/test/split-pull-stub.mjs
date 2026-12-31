@@ -6,7 +6,7 @@
 // held half way, the pane is in its docked box, off to the top right, the layout not yet changed; the transcript text stays put when
 // the chat is at its end (the split keeps the end in view) and otherwise moves by the finger's share of the split's own shift; the wide
 // layout's chat header moves down with it; let go, the split's layout takes over with nothing jumping; a pull let go early goes back and
-// leaves no transform behind. js/viewer-split.js initFilesPull, app.css "the files pane pulled in by a finger while the split is on".
+// leaves no transform behind. A narrow pop-out (?pop=1) keeps its chat header under the shade, so it moves too. js/viewer-split.js initFilesPull, app.css "the files pane pulled in by a finger while the split is on".
 import { launch, check, summary, waitFor, sleep } from './lib/browser.mjs';
 import { installStub } from './page-stub.mjs';
 
@@ -34,12 +34,12 @@ const streams = { '/api/feed': [{ t: 'version', version: 'test' }], [`/api/sessi
 
 const browser = await launch();
 try {
-	for (const [name, vp, mobile, up] of [['phone', { width: 390, height: 844 }, true, false], ['phone, scrolled up', { width: 390, height: 844 }, true, true], ['iPad upright 970', { width: 970, height: 1408 }, true, false], ['iPad upright 970, scrolled up', { width: 970, height: 1408 }, true, true], ['iPad landscape', { width: 1194, height: 834 }, false, false]]) {
+	for (const [name, vp, mobile, up, pop] of [['phone', { width: 390, height: 844 }, true, false], ['phone, scrolled up', { width: 390, height: 844 }, true, true], ['iPad upright 970', { width: 970, height: 1408 }, true, false], ['iPad upright 970, scrolled up', { width: 970, height: 1408 }, true, true], ['iPad landscape', { width: 1194, height: 834 }, false, false], ['pop-out', { width: 600, height: 844 }, true, false, true], ['pop-out, scrolled up', { width: 600, height: 844 }, true, true, true]]) {
 		const c = await browser.newContext({ serviceWorkers: 'block', viewport: vp, screen: vp, deviceScaleFactor: 2, hasTouch: true, isMobile: mobile });
 		await c.addInitScript(() => { try { localStorage.setItem('viewer-split', '1'); localStorage.setItem('viewer-split-wide', '1'); } catch {} }); // each layout keeps its own choice
 		const page = await c.newPage(); const cdp = await c.newCDPSession(page);
 		const stub = await installStub(page, { api, streams });
-		await page.goto(stub.url(`#/s/${ID}`));
+		await page.goto(stub.url(`${pop ? '?pop=1' : ''}#/s/${ID}`));
 		await waitFor(() => page.locator('#log .prose a[data-fp]').count().then((n) => n === NAMES.length));
 		await page.evaluate(() => document.getElementById('app').classList.remove('drawer-open')); await sleep(600);
 		if (up) { const lb = await page.locator('#log').boundingBox(); await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: lb.x + 100, y: lb.y + 200, deltaX: 0, deltaY: -300 }); await sleep(600); }
@@ -62,7 +62,7 @@ try {
 			check(`${name}: away from the end, the transcript moves with the finger`, mid.ref.y > before.ref.y + 40 && mid.ref.y < full.ref.y - 40, S([before.ref.y, mid.ref.y, full.ref.y]));
 			check(`${name}: ...and lands where the split leaves it`, Math.abs(full.ref.y - after.ref.y) <= 2, S([full.ref.y, after.ref.y]));
 		} else check(`${name}: at the end, the transcript text stays put the whole way (the split keeps the end in view)`, [mid, full, after].every((q) => Math.abs(q.ref.y - before.ref.y) <= 2), S([before.ref.y, mid.ref.y, full.ref.y, after.ref.y]));
-		if (wide) check(`${name}: the chat header moves down with the shade and lands under it`, mid.top.y > 40 && mid.top.y < full.top.y - 40 && Math.abs(full.top.y - after.top.y) <= 2 && after.top.y >= after.v.y + after.v.h - 2, S([mid.top, full.top, after.top]));
+		if (wide || pop) check(`${name}: the chat header moves down with the shade and lands under it`, mid.top.y > 40 && mid.top.y < full.top.y - 40 && Math.abs(full.top.y - after.top.y) <= 2 && after.top.y >= after.v.y + after.v.h - 2, S([mid.top, full.top, after.top]));
 		check(`${name}: once settled no transform is left on the transcript or the header`, after.tf === '|', after.tf);
 		// a short pull let go: back out, nothing left behind
 		await page.keyboard.press('Control+e'); await sleep(500);

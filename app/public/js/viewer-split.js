@@ -11,9 +11,9 @@ const FLICK_V = 0.5, OPEN_SHARE = 0.3, OPEN_MAX = 160;
 export function initFilesPull({ V, $app, wide, open, fill, warm, close, split }) {
 	let p = null, settleT = 0, mo = null, wired = false, G = null;
 	// pulled in while the split is on: from the top right, the header and transcript moving with it (docs/features/file-viewer.md)
-	const geo = () => { const A = $app.clientHeight, f = parseFloat($app.style.getPropertyValue('--vsplit')) || 0.45, H = Math.max(Math.min(150, A * 0.35), Math.min(f * A, Math.max(A * 0.35, A - 210))), log = document.getElementById('log'), top = document.getElementById('top'), w = wide.matches;
-		const th = top?.offsetHeight || 0, pad = w && top ? Math.max(0, parseFloat(getComputedStyle(top).paddingTop) - 6) : 0, pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 4, d = w ? H - pad : H - th;
-		return { w: innerWidth - (w && !$app.classList.contains('side-hidden') ? document.getElementById('drawer')?.offsetWidth || 0 : 0), log, top: w ? top : null, dl: pinned ? 0 : d, dt: d }; };
+	const geo = () => { const A = $app.clientHeight, f = parseFloat($app.style.getPropertyValue('--vsplit')) || 0.45, H = Math.max(Math.min(150, A * 0.35), Math.min(f * A, Math.max(A * 0.35, A - 210))), log = document.getElementById('log'), top = document.getElementById('top'), w = wide.matches, kept = w || document.documentElement.classList.contains('popout'); // kept: the chat's header stays under the shade (app.css; a phone's goes)
+		const th = top?.offsetHeight || 0, pad = w && top ? Math.max(0, parseFloat(getComputedStyle(top).paddingTop) - 6) : 0, pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 4, d = kept ? H - pad : H - th;
+		return { w: innerWidth - (w && !$app.classList.contains('side-hidden') ? document.getElementById('drawer')?.offsetWidth || 0 : 0), log, top: kept ? top : null, dl: pinned ? 0 : d, dt: d }; };
 	const ty = (el, y) => { if (el) el.style.transform = y ? `translateY(${Math.round(y)}px)` : ''; };
 	const unG = () => { if (G) { ty(G.log, 0); ty(G.top, 0); G = null; } $app.classList.remove('vpsplit', 'vpset', 'vpull'); };
 	const drop = () => { clearTimeout(settleT); if (p) cancelAnimationFrame(p.raf); p = null; V.el.classList.remove('vpulled', 'vpulling', 'vsettle'); V.el.style.transform = ''; $app.style.removeProperty('--settle'); $app.classList.remove('vpull'); unG(); };
@@ -54,7 +54,7 @@ export function initWideFilesSwipe({ wide, can, pull }) {
 	document.addEventListener('touchstart', (e) => {
 		if (g?.on) return stop(e.timeStamp, false);
 		g = null; const t = el(e.target);
-		if (!wide.matches || e.touches.length !== 1 || window.visualViewport?.scale > 1.02 || !t?.closest?.('#chat') || ownsSwipe(t) || leftScrollable(t) || selectionIn(t.closest('#chat')) || !document.getElementById('sheet')?.hidden || document.documentElement.classList.contains('popout') || !can(t)) return;
+		if (!wide.matches || e.touches.length !== 1 || window.visualViewport?.scale > 1.02 || !t?.closest?.('#chat') || ownsSwipe(t) || leftScrollable(t) || selectionIn(t.closest('#chat')) || !document.getElementById('sheet')?.hidden || !can(t)) return;
 		g = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, on: false }; followTouch(e, tmove, tend); // the touched line may be redrawn mid-stroke
 	}, { passive: true });
 	const tmove = (e) => {

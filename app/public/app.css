@@ -1748,8 +1748,9 @@ html.userfont body, html[data-theme="obsidian"].userfont body { font-family: var
 @media (max-width: 340px) { .meetpill .ml { display: none; } .meetpill { padding: 0 8px; } }
 /* the top bar keeps only the essentials (Ben, 2026-11-30: "on mobile, the top bar is too cluttered"; 2026-12-04 on desktop too, below):
    sessions, the title, and the meeting and desktop pills while they run (plus Files and pop-out on desktop). Notifications, Meeting and
-   Files are one tap away in the chat's settings sheet (tap the title); Files also opens with a swipe left on a phone. */
-@media (max-width: 899px) { #top #files { display: none !important; } }
+   Files are one tap away in the chat's settings sheet (tap the title); Files also opens with a swipe left on a phone.
+   A popped-out chat keeps its Files button at every width: its window opens at 480 to 980 px, on both sides of this line. */
+@media (max-width: 899px) { html:not(.popout) #top #files { display: none !important; } }
 #top #bell, #top #meetstart { display: none !important; } /* no notification or meeting icon in the header at any size (Ben, 2026-12-04: "on desktop, dont show meeting or notification icons"; phones since 2026-11-30): both are in the chat's sheet (⌃M → Open: Meeting, Notifications); the running meeting's pill still shows */
 /* watcher cards waiting while the transcript is hidden: a count on the pill */
 .meetpill.cards::after { content: attr(data-n); min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-8); background: var(--accent); color: var(--accent-fg); font-size: var(--fs-11); line-height: 16px; text-align: center; }
