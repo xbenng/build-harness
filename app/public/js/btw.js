@@ -6,7 +6,7 @@
 // streams. Another /btw while the card shows is a follow-up in the same side chat; sent while it still works, it waits behind it (a queued line).
 // ✕ only hides the card: the side chat finishes and stays listed under its chat in the files pane ("Side chats", initFilesSides in
 // js/chat-sheets.js), where a tap shows it here again. "Open in new chat" starts a fresh chat in the same folder whose first message is the side
-// Q&A, and goes there (Ben's pick); "Add to chat" posts the side Q&A into the main chat as Ben's message. A stashed message's fork button
+// Q&A, and goes there (Ben's pick); "Add to chat" posts the side Q&A into the main chat as Ben's message. A stashed message's side chat button
 // (js/stash.js) asks it as a side chat. Which side chat each chat shows is kept per browser (localStorage btw-open), so a
 // reload or a notification brings the card back. Wired from composer.js, which imports this module the first time /btw is used or a chat with a
 // card is opened (not at boot). Nothing runs at load.
@@ -98,7 +98,7 @@ function status(st) { if (!st || !cur) return; cur.state = st.state; cur.queued 
 let raf = 0; function paintSoon() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(true); }); }
 
 // /btw from composer.js submit(). false (at once) while this chat's side chat is still being started: composer.js then leaves the text in the box.
-// settle (the stash's fork button): a promise of whether the server took it, so a failed start keeps the stashed text
+// settle (the stash's side chat button): a promise of whether the server took it, so a failed start keeps the stashed text
 function btwAsk(question, id = S.current, settle = false) { // id: the chat it was typed in (the first /btw waits for this module to load)
 	if (!id) return false;
 	if (starting.has(id)) { toast('The side chat is still starting. Try again in a moment.'); return false; }

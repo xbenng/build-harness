@@ -45,8 +45,8 @@ export function initStash({ S, $input, $send, sendText, sideAsk, paintComposer, 
 		store(load(id).filter((x) => x.at !== it.at), id);
 		checkVersion();
 	}
-	// the fork button (Ben, 2026-12-05: "should be an option to be a side chat from the stashed bar with a forked arrow option"): ask it as a
-	// /btw side chat (js/btw.js) instead of sending it to the chat; it leaves the stash once the side chat took it
+	// the side chat button: ask it as a /btw side chat (js/btw.js) instead of sending it to the chat; it leaves the stash once the
+	// side chat took it
 	async function side(it) {
 		if (/^\s*\//.test(it.text)) { toast('A /command cannot be a side question.'); return; }
 		if (sending.has(it.at)) return;
@@ -65,7 +65,7 @@ export function initStash({ S, $input, $send, sendText, sideAsk, paintComposer, 
 		const list = S.current ? load() : [];
 		box.replaceChildren(...list.map((it, i) => h('div', { class: 'qitem stashed', title: i === list.length - 1 ? kl('⌃⇧S puts this one back in the message box') : null },
 			h('span', { role: 'button', tabindex: '0', class: 'stext', title: 'Put it back in the message box', onclick: () => restore(it.at), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); restore(it.at); } } }, 'Stashed: ' + it.text.replace(/\s+/g, ' ').trim()),
-			h('button', { type: 'button', class: 'sside', 'aria-label': 'Ask this as a side chat', title: 'Ask as a side chat (/btw): answered beside the chat', onclick: () => side(it) }, icon('fork', 18)),
+			h('button', { type: 'button', class: 'sside', 'aria-label': 'Ask this as a side chat', title: 'Ask as a side chat (/btw): answered beside the chat', onclick: () => side(it) }, icon('sideChat', 18)),
 			h('button', { type: 'button', class: 'ssend', 'aria-label': 'Send this stashed message now', title: 'Send now', onclick: () => send(it) }, icon('up', 18)),
 			h('button', { type: 'button', 'aria-label': 'Remove from the stash', title: 'Remove', onclick: () => drop(it) }, icon('close', 18)))));
 	}

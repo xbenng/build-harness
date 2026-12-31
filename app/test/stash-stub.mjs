@@ -49,6 +49,9 @@ try {
 		await typeIn('second\nidea'); await page.keyboard.press('Control+s');
 		await typeIn('third idea'); await page.keyboard.press('Control+s');
 		check('desktop: three chips, oldest first, lines folded', B(await chips()) === B(['Stashed: first idea', 'Stashed: second idea', 'Stashed: third idea']), B(await chips()));
+		// the side chat button has its own picture (a chat with a smaller one beside it), not the one that means "fork this chat"
+		const pics = await page.evaluate(async () => { const { ICONS } = await import('/js/icons.js'), path = (html) => { const t = document.createElement('svg'); t.innerHTML = `<svg viewBox="0 0 24 24">${html}</svg>`; return t.firstChild.innerHTML; }; return { shown: [...document.querySelectorAll('#stash .qitem .sside svg')].map((x) => x.innerHTML), side: path(ICONS.sideChat?.body || ''), fork: path(ICONS.fork.body) }; });
+		check('desktop: each chip has the side chat button with the side chat icon, not fork', pics.shown.length === 3 && pics.side && pics.shown.every((x) => x === pics.side && x !== pics.fork), B(pics.shown[0]));
 		await typeIn(''); await page.keyboard.press('Control+s');
 		check('desktop: ⌃S on an empty box stashes nothing', (await chips()).length === 3);
 		await page.keyboard.press('Control+Shift+S');

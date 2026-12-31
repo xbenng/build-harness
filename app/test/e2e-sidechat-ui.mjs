@@ -3,7 +3,7 @@
 // tools (permission level "default"); /btw asks for a Bash command: the card shows the question, an approval card (the chat's permissions),
 // the step and the answer (it sees the chat's word); the main transcript stays as it was; a follow-up goes into the same side chat; ✕ hides
 // the card; the files pane lists the side chat under Side chats and a tap shows it again; a reload keeps it; "Open in new chat" starts a
-// fresh chat with the side Q&A; a stashed message's fork button asks it as a side chat (desktop). Shots: /tmp/sidechat-*.png.
+// fresh chat with the side Q&A; a stashed message's side chat button asks it as a side chat (desktop). Shots: /tmp/sidechat-*.png.
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileSync } from 'node:fs';
@@ -93,14 +93,14 @@ try {
 			check('desktop: the side chat stays under its chat', (await api('GET', `/api/sessions/${a}/sides`)).sides.length === 1);
 			check('desktop: no side card in the new chat', await page.locator('#btw').isHidden());
 			await until(async () => (await api('GET', `/api/sessions/${nid}`)).status?.state === 'idle', 90_000);
-			// a stashed message asked as a side chat (the fork button on the stash bar)
+			// a stashed message asked as a side chat (the side chat button on the stash bar)
 			await page.goto(`${BASE}/#/s/${a}`); await page.waitForTimeout(1500);
 			await page.click('#btw .btw-close').catch(() => {});
 			await page.evaluate((id) => localStorage.setItem('stash:' + id, JSON.stringify([{ text: 'Reply with just the word STASHSIDE.', at: 1 }])), a);
 			await page.reload(); await page.waitForTimeout(1500);
-			const fork = page.locator('#stash .qitem.stashed .sside');
-			check('desktop: a stashed message has the side chat button', await fork.count() === 1);
-			await fork.click().catch(() => {});
+			const ask = page.locator('#stash .qitem.stashed .sside');
+			check('desktop: a stashed message has the side chat button', await ask.count() === 1);
+			await ask.click().catch(() => {});
 			check('desktop: the stashed message became a side chat', await until(async () => /STASHSIDE/.test((await page.locator('#btw .btw-a').allTextContents()).join(' ')), 90_000));
 			check('desktop: it left the stash', await page.locator('#stash .qitem.stashed').count() === 0);
 			check('desktop: a second side chat under the chat', (await api('GET', `/api/sessions/${a}/sides`)).sides.length === 2);

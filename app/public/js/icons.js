@@ -73,6 +73,8 @@ export const ICONS = {
 	warn: S('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/>'), // a problem (the CAN database viewer's warnings)
 	globe: S('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.5 5.1 3.5 8.5s-1.1 6.2-3.5 8.5c-2.4-2.3-3.5-5.1-3.5-8.5s1.1-6.2 3.5-8.5z"/>'),
 	bubble: S('<path d="M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>'),
+	// a side chat: the chat, and a smaller one beside it (not fork, which is a copy of the chat to carry on from)
+	sideChat: S('<path d="M9.5 15H8l-4.5 3.5V5A1.5 1.5 0 0 1 5 3.5h11.5A1.5 1.5 0 0 1 18 5v2.5"/><path d="M14 11h5.5a1.5 1.5 0 0 1 1.5 1.5v8l-3.5-3H14a1.5 1.5 0 0 1-1.5-1.5v-3.5A1.5 1.5 0 0 1 14 11z"/>'),
 	suggest: S('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/><path d="M15 20h5"/>'),
 };
 // One optical stroke (design guide 7): about 1.5 px on screen at every size, so the stroke in viewBox units is 1.5 * vb / size
