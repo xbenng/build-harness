@@ -851,7 +851,7 @@ function renderEv(ev) {
 			// becomes the sender's mark and name, and the message takes the SENDER's identicon colour (peerFrom(); app.css .user.fromchat)
 			const pf = peerFrom(ev.text), inj = !pf && injected(ev.text, ev.src, ev.srcChats);
 			// build's own message (status update, wake-up, scheduled run …): its own compact row, never a bubble on his side (sysRow)
-			if (inj && inj.kind !== 'chat') { sysRow(ev, inj, { first }); if (!app.R.catching) scrollDown(false); break; }
+			if (inj && inj.kind !== 'chat') { if (inj.kind === 'compact') { closeLive(); closeGroup(); append((app.R.lastCompact = compactRow(null, { asked: inj.body })).el); } else sysRow(ev, inj, { first }); if (!app.R.catching) scrollDown(false); break; } // a /compact message is the compaction's own row (js/sysmsg.js compactRow)
 			const fc = inj?.kind === 'chat'; // another chat's message with no header of its own (new_chat's first message): a peer card all the same
 			// Another chat's message or reply is Claude's writing, so it is Markdown like Claude's own replies (Ben, 2026-11-30: a peer reply showed
 			// its table, bold and list as raw text). His own messages stay plain text.

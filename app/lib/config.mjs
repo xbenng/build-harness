@@ -33,6 +33,8 @@ export const LIST_CACHE_MS = Math.max(50, Number(process.env.LIST_CACHE_MS) || 4
 // one automatic retitle of a chat Ben has not named, after its first turn (lib/shorttitle.mjs, Ben 2026-12-04): a small model call. AUTO_RETITLE=0 turns it off;
 // off in tests and throwaway instances unless AUTO_RETITLE=1 (no model calls from a test)
 export const autoRetitle = (env = process.env) => (env.AUTO_RETITLE ? env.AUTO_RETITLE !== '0' : !isTest(env) && !env.NODE_TEST_CONTEXT);
+// build's own idle compaction (lib/idle-compact.mjs, issue #159): on unless IDLE_COMPACT=0; after this many idle minutes (Claude Code's own: about 54, inside the 1 h cache), for a chat at or over this many tokens
+export const idleCompactConfig = (env = process.env) => { const t = Number(env.IDLE_COMPACT_MIN_TOKENS); return { on: env.IDLE_COMPACT !== '0', minMs: Math.max(1, Number(env.IDLE_COMPACT_MIN) || 54) * 60_000, minTokens: env.IDLE_COMPACT_MIN_TOKENS && t >= 0 ? t : 200_000 }; };
 export const memoryTrashDays = (env = process.env) => Math.max(1, Number(env.MEMORY_TRASH_DAYS) || 30);
 
 // Meeting records (lib/meeting-records.mjs): a chat's transcript is cut into meetings. A new line this long after the meeting's last

@@ -67,27 +67,35 @@ export function echoRow(row, ev, chat) {
 }
 
 /* A compaction (task board, 2026-12-13; lib/compaction.mjs onBoundary): the same folded row as build's messages, "Context compacted" and
-   one line with its sizes (at 412k tokens → 15k · automatic, point 200k); opened, what it means and the summary Claude now has instead.
+   one line with why and its sizes (Automatic, point 200k · 412k → 15k tokens; While idle · …; Manual · …); opened, what it means and the summary Claude now has instead.
    Live it is two events (the boundary with the sizes, then the summary message); from disk one (the sizes come from build's record).
    c: this compaction's row from its first event, or null. -> the row state (c.el is the element). */
 const kt = (n) => `${Math.round(n / 1000)}k`;
 export function compactLine(c) {
-	const size = c.pre ? `at ${kt(c.pre)} tokens${c.post ? ` → ${kt(c.post)}` : ''}` : null;
-	const why = c.trigger === 'manual' ? 'asked for' : c.trigger === 'auto' ? `automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
-	return [size, why].filter(Boolean).join(' · ') || 'the earlier conversation is now a summary';
+	if (!c.done) return 'writing the summary…'; // only the /compact message so far (js/transcript.js): the compaction itself follows
+	const why = c.trigger === 'manual' ? 'Manual' : c.trigger === 'idle' ? 'While idle' : c.trigger === 'auto' ? `Automatic${c.point ? `, point ${kt(c.point)}` : ''}` : null;
+	const size = c.pre ? (c.post ? `${kt(c.pre)} → ${kt(c.post)} tokens` : `at ${kt(c.pre)} tokens`) : null;
+	return [why, size].filter(Boolean).join(' · ') || 'the earlier conversation is now a summary';
 }
+const IDLE_WHY = 'Compacted by build after nearly an hour idle, while the prompt cache was still warm, so the next message starts small. ';
+/* ev: a compaction event, or { asked } for the /compact message that asks for one (its instructions after /compact): that message is
+   this row, never a bubble on his side, and the compaction that follows fills it in. No "not from": it is an event, not a message. */
 export function compactRow(c, ev) {
 	if (!c) {
-		c = { sum: h('div', { class: 'think' }) };
-		c.el = sysRowEl({ kind: 'compact', label: 'Context compacted', summary: '', body: 'Claude now has a summary of the conversation before this point instead of the conversation itself, so some detail is gone. Messages from before it cannot be gone back to.' }, { extra: [c.sum] });
-		c.el.classList.add('compaction');
+		c = { sum: h('div', { class: 'think' }), why: h('span'), asked: h('div', { class: 'smtxt', hidden: true }) };
+		c.el = sysRowEl({ kind: 'compact', label: 'Context compacted', summary: '', body: '' }, { extra: [c.asked, c.sum] });
+		c.el.querySelector('.smbody > .smtxt')?.append(c.why, 'Claude now has a summary of the conversation before this point instead of the conversation itself, so some detail is gone. Messages from before it cannot be gone back to.');
+		c.el.querySelector('.smnf')?.remove(); c.el.classList.add('compaction');
 	}
+	if (ev.asked != null) { c.asked.textContent = ev.asked ? `Instructions for the summary: ${ev.asked}` : ''; c.asked.hidden = !ev.asked; return paint(c); }
+	c.done = true;
 	if (ev.preTokens) { c.pre = ev.preTokens; c.post = ev.postTokens || c.post; c.point = ev.point || c.point; }
 	if (ev.trigger && ev.trigger !== 'summary') c.trigger = ev.trigger;
-	c.el.querySelector('.smsum').textContent = compactLine(c);
+	c.why.textContent = c.trigger === 'idle' ? IDLE_WHY : '';
 	if (ev.text) { c.sum.textContent = ev.text; c.sum.hidden = false; } else c.sum.hidden = !c.sum.textContent;
-	return c;
+	return paint(c);
 }
+const paint = (c) => { c.el.querySelector('.smlab b').textContent = c.done ? 'Context compacted' : 'Compacting the context'; c.el.querySelector('.smsum').textContent = compactLine(c); return c; };
 
 /* A Quick thought's marks over his bubble (Ben, 2026-12-13: the wrapper hidden from the reader, still sent to the model; public/js/injected.js
    quickThought): a quiet "Quick thought" chip and, when the box guessed where it goes (or the router sent it on), a folded "Suggested: <chat>".
