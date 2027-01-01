@@ -182,6 +182,79 @@ try {
 	await desk.locator('.scard .btn', { hasText: 'Save' }).click();
 	check('…Save sends what was typed before the switch', (await until(() => secrets.at(-1)))?.value === SECRET);
 	check('…and the field is emptied', await until(() => desk.evaluate(() => ![...document.querySelectorAll('.scard .sfield')].some((i) => i.value))));
+	/* 9. a note written before the pick stays, on the device that wrote it and the other one */
+	await open(desk, A); await open(phone, A);
+	const QN = [Q('Ship it?', 'Ship', ['Now', 'Later'])];
+	for (const [i, [pg, other, wait, which]] of [[phone, desk, 1200, 'qnote'], [phone, desk, 0, 'qnote'], [phone, desk, 1200, 'qoverall'], [phone, desk, 0, 'qoverall'], [desk, phone, 1200, 'qnote'], [desk, phone, 0, 'qoverall']].entries()) {
+		const ev = H({ t: 'question', reqId: `qn${i}`, async: true, questions: QN }); hist[A].push(ev);
+		for (const res of subs[A]) res.write(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`);
+		await until(async () => (await card(pg).getAttribute('data-req')) === `qn${i}` && (await card(other).getAttribute('data-req')) === `qn${i}`); await sleep(300);
+		const c = card(pg), tap = (l) => (pg === phone ? l.tap() : l.click());
+		await tap(which === 'qnote' ? c.locator('.qmore .linkish') : c.locator('.qfoot .linkish', { hasText: 'Add a note' }));
+		await c.locator('.' + which).pressSequentially('after the tests', { delay: 20 });
+		await sleep(wait);
+		await tap(c.locator('.qopt', { hasText: 'Later' }));
+		await sleep(2500);
+		const a = await shown(pg), b = await shown(other), want = which === 'qnote' ? { on: 'Later', notes: 'after the tests' } : { on: 'Later', all: 'after the tests' };
+		check(`${pg === phone ? 'phone' : 'desktop'}, ${which === 'qnote' ? 'note' : 'note to all'}, pick ${wait ? 'a moment' : 'right'} after: the note stays here and there`, same(a, want) && same(b, want), JSON.stringify({ here: a, there: b }));
+		const done = H({ t: 'resolved', reqId: `qn${i}`, answers: { 'Ship it?': 'Later' } }); hist[A].push(done);
+		for (const res of subs[A]) res.write(`id: ${done.seq}\ndata: ${JSON.stringify(done)}\n\n`);
+		await sleep(400);
+	}
+	/* 10. combinations of notes, picks, Something else, the note to all, chat switches and reloads, on either device: what the card
+	   shows on both devices and what Send sends */
+	const Q3 = [Q('Pick one?', 'One', ['A1', 'B1']), Q('Pick any?', 'Any', ['X', 'Y', 'Z'], true), Q('Pick last?', 'Last', ['C3', 'D3'])], Q1 = [Q('Only one?', 'Only', ['Yes', 'No'])];
+	const COMBOS = [
+		['single: note, then pick', Q1, [['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
+		['single: pick, note, change the pick', Q1, [['pick', 0, 'Yes'], ['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
+		['single: note to all, note, pick', Q1, [['all', 'every'], ['note', 0, 'n0'], ['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: { 'Only one?': 'n0' }, note: 'every' }],
+		['single: Something else, note, then a pick: the typed text joins the note', Q1, [['other', 0, 'maybe'], ['note', 0, 'n0'], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0\nmaybe' } }],
+		['single: Something else, an empty note opened, then a pick (the reported case)', Q1, [['other', 0, 'Some answer'], ['note', 0, ''], ['pick', 0, 'No']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'Some answer' } }],
+		['single: Something else, then a pick, no note opened: it becomes the note', Q1, [['other', 0, 'Some answer'], ['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: { 'Only one?': 'Some answer' } }],
+		['batch: Something else on 1, then a pick there (slides on), answer the rest', Q3, [['other', 0, 'typed'], ['pick', 0, 'A1'], ['pick', 1, 'Y'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'Y', 'Pick last?': 'C3' }, notes: { 'Pick one?': 'typed' } }],
+		['batch: Something else on a pick-any question stays beside its picks', Q3, [['pick', 0, 'B1'], ['pick', 1, 'X'], ['other', 1, 'W'], ['pick', 1, 'Z'], ['pick', 2, 'D3']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'X, Z, W', 'Pick last?': 'D3' }, notes: {} }],
+		['single: pick, then Something else replaces it, note kept', Q1, [['pick', 0, 'No'], ['note', 0, 'n0'], ['other', 0, 'maybe']], { answers: { 'Only one?': 'maybe' }, notes: { 'Only one?': 'n0' } }],
+		['single: note, pick, chat switch, reload', Q1, [['note', 0, 'n0'], ['pick', 0, 'No'], ['switch'], ['reload']], { answers: { 'Only one?': 'No' }, notes: { 'Only one?': 'n0' } }],
+		['batch: note on 1 then pick (slides on), answer the rest', Q3, [['note', 0, 'n1'], ['pick', 0, 'B1'], ['pick', 1, 'X'], ['pick', 1, 'Z'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'X, Z', 'Pick last?': 'C3' }, notes: { 'Pick one?': 'n1' } }],
+		['batch: notes on every question, each before its pick', Q3, [['note', 0, 'n1'], ['pick', 0, 'A1'], ['note', 1, 'n2'], ['pick', 1, 'Y'], ['note', 2, 'n3'], ['pick', 2, 'D3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'Y', 'Pick last?': 'D3' }, notes: { 'Pick one?': 'n1', 'Pick any?': 'n2', 'Pick last?': 'n3' } }],
+		['batch: note to all, then picks that slide', Q3, [['all', 'about all'], ['pick', 0, 'A1'], ['pick', 1, 'X'], ['pick', 2, 'C3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'X', 'Pick last?': 'C3' }, notes: {}, note: 'about all' }],
+		['batch: pick-any toggled off and on around a note', Q3, [['pick', 0, 'A1'], ['pick', 1, 'X'], ['note', 1, 'n2'], ['pick', 1, 'X'], ['pick', 1, 'Y'], ['pick', 2, 'D3']], { answers: { 'Pick one?': 'A1', 'Pick any?': 'Y', 'Pick last?': 'D3' }, notes: { 'Pick any?': 'n2' } }],
+		['batch: a note on the last question first, then answer from the start, reload before Send', Q3, [['note', 2, 'n3'], ['pick', 0, 'B1'], ['pick', 1, 'Z'], ['pick', 2, 'C3'], ['reload']], { answers: { 'Pick one?': 'B1', 'Pick any?': 'Z', 'Pick last?': 'C3' }, notes: { 'Pick last?': 'n3' } }],
+		['single: just a pick, no note', Q1, [['pick', 0, 'Yes']], { answers: { 'Only one?': 'Yes' }, notes: {} }],
+	];
+	let ci = 0;
+	for (const [dev, odev] of [[phone, desk], [desk, phone]]) for (const [name, qs, steps, want] of COMBOS) {
+		const id = `qc${ci++}`, ev = H({ t: 'question', reqId: id, async: true, questions: qs }); hist[A].push(ev);
+		for (const res of subs[A]) res.write(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`);
+		await until(async () => (await card(dev).getAttribute('data-req')) === id && (await card(odev).getAttribute('data-req')) === id); await sleep(300);
+		const tap = (l) => (dev === phone ? l.tap() : l.click()), blk = (i) => card(dev).locator('.qblock').nth(i);
+		const goQ = async (i) => { if (qs.length > 1 && (await card(dev).locator('.qcount').textContent()) !== `${i + 1} / ${qs.length}`) { await tap(card(dev).locator('.qdot').nth(i)); await sleep(500); } };
+		for (const [k, a, b] of steps) {
+			if (k === 'note') { await goQ(a); const nt = blk(a).locator('.qnote'); if (await nt.isHidden()) await tap(blk(a).locator('.qmore .linkish')); await nt.pressSequentially(b, { delay: 15 }); }
+			else if (k === 'all') { const o = card(dev).locator('.qoverall'); if (await o.isHidden()) await tap(card(dev).locator('.qfoot .linkish', { hasText: 'Add a note' })); await o.pressSequentially(a, { delay: 15 }); }
+			else if (k === 'pick') { await goQ(a); await tap(blk(a).locator('.qopt', { hasText: b })); await sleep(400); }
+			else if (k === 'other') { await goQ(a); await blk(a).locator('input.qother').fill(''); await blk(a).locator('input.qother').pressSequentially(b, { delay: 15 }); }
+			else if (k === 'switch') { await sleep(1000); await open(dev, B); await open(dev, A); }
+			else if (k === 'reload') { await sleep(1000); await dev.reload(); await until(() => card(dev).getAttribute('data-req').then((r) => r === id).catch(() => false)); await sleep(600); }
+		}
+		await sleep(2000); // the push (0.8 s) and the other device's copy
+		const view = (pg) => card(pg).evaluate((c) => [...c.querySelectorAll('.qblock')].map((b) => ({ on: [...b.querySelectorAll('.qopt.on')].map((o) => o.dataset.l), other: b.querySelector('input.qother')?.value || '', note: b.querySelector('.qnote')?.hidden ? null : b.querySelector('.qnote')?.value })).concat([{ all: c.querySelector('.qoverall')?.hidden ? null : c.querySelector('.qoverall')?.value }]));
+		const exp = qs.map((q) => { const a = want.answers[q.question] || '', labels = q.options.map((o) => o.label), parts = a.split(', ').filter(Boolean); return { on: parts.filter((x) => labels.includes(x)), other: parts.filter((x) => !labels.includes(x)).join(', '), note: want.notes[q.question] ?? null }; }).concat([{ all: want.note ?? null }]);
+		const here = await view(dev), there = await view(odev), dn = dev === phone ? 'phone' : 'desktop';
+		check(`${dn}, ${name}: the card shows it`, JSON.stringify(here) === JSON.stringify(exp), JSON.stringify({ here, exp }));
+		check(`${dn}, ${name}: the other device shows the same`, JSON.stringify(there) === JSON.stringify(exp), JSON.stringify(there));
+		if (process.env.SMOKE_TMP && (ci === 5 || ci === 21)) await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}.png` });
+		const n0 = responses.length; await tap(card(dev).locator('.qsend')); const r = await until(() => responses.length > n0 && responses.at(-1));
+		check(`${dn}, ${name}: Send sends it`, r && JSON.stringify(r.answers) === JSON.stringify(want.answers) && JSON.stringify(r.notes || {}) === JSON.stringify(want.notes) && (r.note || '') === (want.note || ''), JSON.stringify(r));
+		const done = H({ t: 'resolved', reqId: id, answers: r?.answers || {}, ...(r?.notes && Object.keys(r.notes).length ? { notes: r.notes } : {}), ...(r?.note ? { note: r.note } : {}) }); hist[A].push(done);
+		for (const res of subs[A]) res.write(`id: ${done.seq}\ndata: ${JSON.stringify(done)}\n\n`);
+		await sleep(500);
+		const rec = await dev.locator('.qdone').last().evaluate((e) => e.textContent).catch(() => ''); // folded: its body is hidden
+		if (process.env.SMOKE_TMP && (ci === 5 || ci === 21)) { await dev.locator('.qdone').last().locator('.gchip').click(); await sleep(200); await dev.screenshot({ path: `${process.env.SMOKE_TMP}/combo-${ci}-done.png` }); }
+		const line = await dev.locator('.qdone').last().locator('.gchip').innerText().catch(() => ''), noted = Object.keys(want.notes).length || want.note;
+		check(`${dn}, ${name}: folded, the answer says whether it has a note`, /with a note/.test(line) === Boolean(noted), line);
+		check(`${dn}, ${name}: the answered card shows the notes`, Object.values(want.notes).every((n) => rec.includes(`Note: ${n}`)) && (!want.note || rec.includes(want.note)), rec.replace(/\s+/g, ' ').slice(0, 200));
+	}
 	check('no page errors', !errors.length, errors.slice(0, 3).join(' | '));
 } catch (e) { failed++; console.log('FAIL (threw)', e.stack || e.message); }
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

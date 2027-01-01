@@ -155,6 +155,21 @@ try {
 	check('and sends', responses.at(-1)?.answers?.['Merge it?'] === 'Yes', JSON.stringify(responses.at(-1)));
 	push({ t: 'resolved', reqId: 'q2', answers: { 'Merge it?': 'Yes' } });
 
+	/* 2b. a note written before the pick stays (it was lost when the option was tapped after it) */
+	push({ t: 'question', reqId: 'q2n', questions: [Q('Ship it?', 'Ship', ['Now', 'Later'])] });
+	await sleep(300);
+	await card(page).locator('.qmore .linkish', { hasText: 'Add a note' }).tap();
+	await card(page).locator('.qnote').fill('after the tests');
+	await card(page).locator('.qfoot .linkish', { hasText: 'Add a note' }).tap();
+	await card(page).locator('.qoverall').fill('thanks for asking');
+	await card(page).locator('.qopt', { hasText: 'Later' }).tap();
+	await sleep(1500);
+	check('notes written before the pick stay in the card', (await card(page).locator('.qnote').inputValue()) === 'after the tests' && (await card(page).locator('.qoverall').inputValue()) === 'thanks for asking' && await card(page).locator('.qnote').isVisible(), `${await card(page).locator('.qnote').inputValue()} | ${await card(page).locator('.qoverall').inputValue()}`);
+	await card(page).locator('.qsend').tap();
+	await sleep(300);
+	{ const r = responses.at(-1); check('…and go out with the answer', r?.answers?.['Ship it?'] === 'Later' && r.notes?.['Ship it?'] === 'after the tests' && r.note === 'thanks for asking', JSON.stringify(r)); }
+	push({ t: 'resolved', reqId: 'q2n', answers: { 'Ship it?': 'Later' } });
+
 	/* 3. desktop, by keyboard */
 	await desk.goto(`http://127.0.0.1:${PORT}/#/s/${SID}`);
 	{ const n = subs.size; for (let i = 0; i < 100 && subs.size <= n; i++) await sleep(100); await sleep(600); }
