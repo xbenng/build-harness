@@ -57,6 +57,14 @@ const collect = (p) => new Promise((resolve) => {
 	p.on('exit', (code, signal) => resolve({ code, signal, error, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(err).toString() }));
 });
 const firstLine = (p) => new Promise((resolve) => { let s = ''; p.stdout.on('data', (d) => { s += d; if (s.includes('\n')) resolve(s); }); });
+// true once the process is gone (the runner reaps it), false if it is still there after 150 looks (3 s or more)
+const ended = async (pid) => {
+	for (let i = 0; i < 150; i++) {
+		try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; throw e; }
+		await new Promise((r) => setTimeout(r, 20));
+	}
+	return false;
+};
 const opts = { socket: SOCK };
 
 before(async () => {
@@ -186,14 +194,13 @@ test('a client hanging up kills its claude (SIGTERM, then SIGKILL)', async () =>
 	const p = runnerSpawn(['wait', marker], opts); p.on('error', () => {});
 	await firstLine(p);
 	p._sock.destroy();
-	for (let i = 0; i < 100 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 20));
+	// read the marker only once its writer is gone: the file exists, empty, a moment before the text is in it
+	assert.equal(await ended(p.pid), true);
 	assert.equal(readFileSync(marker, 'utf8'), 'term');
 	// one that ignores SIGTERM is SIGKILLed after --kill-grace (1 s here)
 	const q = runnerSpawn(['wait', 'stubborn'], opts); q.on('error', () => {});
-	await firstLine(q); const pid = q.pid; q._sock.destroy();
-	let alive = true;
-	for (let i = 0; i < 150 && alive; i++) { await new Promise((r) => setTimeout(r, 20)); try { process.kill(pid, 0); } catch { alive = false; } }
-	assert.equal(alive, false);
+	await firstLine(q); q._sock.destroy();
+	assert.equal(await ended(q.pid), true);
 	assert.match(runnerLog, /client gone/);
 });
 

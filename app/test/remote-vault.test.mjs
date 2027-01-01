@@ -79,17 +79,19 @@ test('Connect hands the login over through a FIFO: one vault run, nothing on a c
 	const start = async () => {
 		await makeFifo(r.fifoDir, fifo, async (f) => execFileSync('mkfifo', ['-m', '600', f]));
 		const p = spawn('/bin/sh', [RUN, 'rdp', fifo, '1', '--', '/bin/sh', '-c', `cat > ${got}`], { stdio: 'ignore', detached: true }); p.unref();
-		return { id: '7', remote: { pid: p.pid } };
+		const rec = { id: '7', remote: { pid: p.pid }, ended: false }; p.once('exit', () => { rec.ended = true; });
+		return rec;
 	};
 	// not approved: the vault answers needs_approval, the attempt stops and says why
 	let rec = await start();
 	const no = await r.feed(rec, h, fifo, { chat: CHAT });
-	assert.match(no, /not approved/); try { process.kill(rec.remote.pid, 'SIGKILL'); } catch {}
+	assert.match(no, /not approved/); try { process.kill(-rec.remote.pid, 'SIGKILL'); } catch {} // its group: a reader it started may still wait on the FIFO
 	// approved (Ben's card): the client gets exactly the password and a newline; the FIFO is removed
 	rec = await start();
 	assert.equal(await r.feed(rec, h, fifo, { chat: CHAT, approved: true }), null);
-	for (let i = 0; i < 50 && !existsSync(got); i++) await sleep(20);
-	await sleep(100);
+	// the shell makes the file before there is anything in it: it is whole once the client has ended
+	for (let i = 0; i < 150 && !rec.ended; i++) await sleep(20);
+	assert.ok(rec.ended, 'the client got its login and ended');
 	assert.equal(readFileSync(got, 'utf8'), 'Fifo-Secret-42\n');
 	assert.ok(!existsSync(fifo), 'the FIFO is gone');
 	const runs = vault.seen.filter((q) => q.op === 'use' && q.name === 'remote/box');
