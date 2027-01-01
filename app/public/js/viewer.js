@@ -56,7 +56,7 @@ const FG = initFileGuess({ api, sid: () => S.current, joinPath }); // bare and r
 function localRef(raw, { code = false, dir = null } = {}) {
 	let s = String(raw ?? '').trim(); if (!s || s.length > 1000) return null;
 	if (!code) { try { s = decodeURIComponent(s); } catch {} }
-	if (!code) s = s.replace(/#(?!L\d)[^#]*$/, ''); // a heading anchor
+	if (!code) s = s.replace(/#(?!L\d)[^#]*$/, ''); s = s.replace(/^\/(?=[A-Za-z]:[\\/])/, ''); // a heading anchor; "/C:/x", the file-URI way of writing C:/x
 	const dh = dir && splitRemote(dir);
 	const onHost = (p) => (dh && p ? `${dh.host}:${p}` : p);
 	if (code ? REMOTE_CODE.test(s) : REMOTE_HREF.test(s)) return s.startsWith('/Users/') ? onHost(s) : s; // before SCHEME: "router:/etc/x" and "C:\x" look like schemes

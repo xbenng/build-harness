@@ -27,6 +27,7 @@ export function localRef(raw, { code = false } = {}) {
 	let s = String(raw ?? '').trim(); if (!s || s.length > 1000) return null;
 	if (!code) { try { s = decodeURIComponent(s); } catch {} }
 	if (!code) s = s.replace(/#(?!L\d)[^#]*$/, '');
+	s = s.replace(/^\/(?=[A-Za-z]:[\\/])/, ''); // "/C:/x", the file-URI way of writing C:/x
 	if (code ? REMOTE_CODE.test(s) : REMOTE_HREF.test(s)) return s;
 	if (SCHEME.test(s) || s[0] === '#' || s.startsWith('//') || /^\/(?:uploads|cache|vendor|api)\//.test(s)) return null;
 	if (code ? ABS_CODE.test(s) || ABS_CODE_SP.test(s) : ABS_LOCAL.test(s)) return s;
