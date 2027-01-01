@@ -11,7 +11,7 @@ import { askConfirm } from '/js/confirm.js';
 export function initShell(ctx) {
 const { app, S, $input, go, meetDrop, meetBusy, saveDraft, loadSessions, connect, feed, chatShown, beforePop, syncViewSel } = ctx; // beforePop(chat id?): the viewer hands its file and place to the window about to open
 /* pop a conversation out (Ben, 2026-11-17: "control click on a conversation and pop it out into a discrete tabless browser
-   window", then "don't need ^ click"): ⌘-click or middle-click on a sidebar row (⌃/⌘Enter on a list-focused row) opens /?pop=1#/s/<id> as a
+   window", then "don't need ^ click"): ⌘-click, middle-click or a double-click (js/row-double.js) on a sidebar row (⌃/⌘Enter on a list-focused row) opens /?pop=1#/s/<id> as a
    popup window (no tab strip). That window is the full app with the sidebar gone (html.popout) and the chat's title as the
    window title. One window per chat (named build-pop-<id>): popping the same chat again focuses it. */
 const POPOUT = /(^|[?&])pop=1(&|$)/.test(location.search.slice(1));

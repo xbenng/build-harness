@@ -26,6 +26,7 @@
 // (2026-12-19: the usage bars' 10-minute setInterval went (js/settings.js now sets one timeout at a time, brought forward near a limit; lib/usage-live.mjs pushes), and the visibilitychange listener's text changed; re-recorded, removals and text only.)
 // (2026-12-20: one ResizeObserver on div.vp-watch at the end of app.js's fit() wiring (the keyboard counted twice on iOS 26), #7; the later observers are #8 and #9 now; re-recorded, additions only.)
 // (2026-12-23: the ↓ button's one click listener became js/gesture.js's touchstart/touchmove/touchcancel/touchend + click (a tap mid-coast on a phone); re-recorded, that spot only.)
+// (2027-01-01: one pointerenter listener on #sessions, which loads js/row-double.js when the pointer first comes to the list; re-recorded, additions only.)
 // lists the changes made to the order on purpose since then; they are applied to the golden before comparing. --record rewrites the
 // golden from this tree (a deliberate new order: re-record, or add the change to MOVES).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

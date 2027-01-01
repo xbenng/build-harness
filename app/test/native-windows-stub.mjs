@@ -21,8 +21,8 @@ const text = `Code in [a.mjs](a.mjs), the [other chat](/#/s/${B}) and [a site](h
 const streams = { '/api/feed': [{ t: 'version', version: 'test' }], [`/api/sessions/${A}/events`]: [{ t: 'hello', version: 'test', epoch: 'ep1', reset: true, older: 0, status, partial: null, project: 'popchat', models: [] }, { t: 'user', uuid: 'u1', text: 'hi' }, { t: 'assistant', uuid: 'a1', blocks: [{ type: 'text', text }] }] };
 
 const browser = await launch(), errs = [];
-async function open(flag, hash = `#/s/${A}`) {
-	const c = await browser.newContext({ viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' }); // an iPad: wide, coarse pointer
+async function open(flag, hash = `#/s/${A}`, viewport = { width: 1194, height: 834 }) {
+	const c = await browser.newContext({ viewport, hasTouch: true, isMobile: true, serviceWorkers: 'block' }); // an iPad: wide, coarse pointer
 	await c.addInitScript((flag) => {
 		window.__posts = []; window.__opened = [];
 		window.webkit = { messageHandlers: { build: { postMessage: (m) => { if (m.t === 'windowready') window.__ready = true; window.__posts.push(m); } } } };
@@ -95,6 +95,22 @@ async function inApp() {
 	await done();
 }
 
+// a double-tap on a row (js/row-double.js) opens the chat's window and leaves this one on its chat; upright, the first tap slides the
+// sidebar away, so the second lands on the chat under it
+const taps = async (touch, x, y, gap) => { for (let i = 0; i < 2; i++) { if (i) await sleep(gap); await touch('touchStart', x, y); await sleep(30); await touch('touchEnd'); } };
+async function doubled() {
+	for (const [name, size] of [['on its side', { width: 1194, height: 834 }], ['upright', { width: 834, height: 1194 }]]) {
+		const { c, p, done } = await open(true, undefined, size), touch = await finger(c, p), at = () => p.evaluate(() => location.hash);
+		const show = async () => { if (size.width < 900) { await p.locator('#menu').tap(); await sleep(500); } };
+		await show(); await clear(p); let [x, y] = await mid(p, ROW); await taps(touch, x, y, 120); await sleep(500);
+		check(`${name}: a double-tap opens the chat's window, once`, JSON.stringify((await posts(p, 'window')).map((m) => m.path)) === JSON.stringify([`/?pop=1#/s/${B}`]), JSON.stringify(await posts(p, 'window')));
+		check(`${name}: and this window stays on its chat`, (await at()) === `#/s/${A}`, await at());
+		await sleep(400); await show(); await clear(p); [x, y] = await mid(p, ROW); await touch('touchStart', x, y); await sleep(30); await touch('touchEnd'); await sleep(700);
+		check(`${name}: one tap opens the chat here, no window`, (await at()) === `#/s/${B}` && (await posts(p, 'window')).length === 0, await at());
+		await done();
+	}
+}
+
 async function popped() { // a popped-out chat's own window: nothing pops out of its header, and archiving closes it through the app
 	const { p, done } = await open(true, `?pop=1#/s/${A}`);
 	check('a popped-out chat has no pop-out button', !(await p.locator('#popwin').isVisible()) && !(await p.locator('#drawer').isVisible()));
@@ -108,11 +124,12 @@ async function plain() {
 	check('without the flag: no pop-out button', !(await p.locator('#popwin').isVisible()));
 	const [x, y] = await mid(p, ROW); await touch('touchStart', x, y); await sleep(600); await touch('touchEnd'); await waitFor(async () => (await sheet(p))?.length);
 	check('without the flag: no menu item', !(await sheet(p)).some((t) => /new window/.test(t)));
+	await p.keyboard.press('Escape'); await sleep(600); await taps(touch, x, y, 120); await sleep(400); check('without the flag: a double-tap is a tap', (await p.evaluate(() => [location.hash, window.__opened.length].join())) === `#/s/${B},0`);
 	check('without the flag: the page reports no touches, asks for no window', (await posts(p, 'grab')).length === 0 && (await posts(p, 'window')).length === 0 && !(await p.evaluate(() => 'dropped' in (window.buildNative || {}))));
 	await done();
 }
 
-const r = await Promise.allSettled([inApp(), popped(), plain()]);
+const r = await Promise.allSettled([inApp(), doubled(), popped(), plain()]);
 for (const x of r) if (x.status === 'rejected') check('threw', false, String(x.reason?.stack || x.reason).slice(0, 600));
 check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 await browser.close();

@@ -1,4 +1,4 @@
-// node test/e2e-popout.mjs [base]: ⌘-click, middle-click and ⌃Enter on a sidebar row pop the chat out into a popup window
+// node test/e2e-popout.mjs [base]: ⌘-click, middle-click, a double-click and ⌃Enter on a sidebar row pop the chat out into a popup window
 // (/?pop=1#/s/<id>) with no sidebar; a plain click still opens it in place. base: a THROWAWAY instance listing real
 // conversations read-only (nothing is sent; PATCHes are answered locally).
 import { chromium } from 'playwright';
@@ -67,6 +67,37 @@ const p2 = await popWith(() => row(ids[1]).click({ button: 'middle' }), 'middle-
 if (ids[2]) { await row(ids[2]).focus(); const p3 = await popWith(() => page.keyboard.press('Control+Enter'), '⌃Enter on a focused row', ids[2]); await p3?.close(); }
 // a plain click opens it in place, no window
 { const n = ctx.pages().length; await row(ids[1]).click(); await sleep(800); check('plain click opens in place, no window', ctx.pages().length === n && page.url().endsWith(`#/s/${ids[1]}`), page.url()); }
+// a double-click (js/row-double.js): the first click opens the chat here at once, the second pops it out and this window goes back to its view
+{
+	const home = () => page.evaluate(() => location.hash);
+	await sleep(600); const was = await home();
+	const pd = await popWith(() => row(ids[0]).dblclick(), 'double-click', ids[0]);
+	check('double-click puts the main window back on the chat it had', (await home()) === was && was.endsWith(ids[1]), await home());
+	check('the chat passed through is not a stop in the view history', !(await page.evaluate(() => sessionStorage.getItem('viewHistory'))).slice(-60).includes(ids[0]));
+	await pd?.close(); await sleep(600);
+	const p3 = await popWith(() => row(ids[0]).click({ clickCount: 3 }), 'triple-click', ids[0]);
+	await sleep(400); check('a third click does nothing more', (await home()) === was, await home());
+	await p3?.close(); await sleep(600);
+	const po = await popWith(() => row(ids[1]).dblclick(), 'double-click on the open chat', ids[1]);
+	check('double-click on the open chat leaves it open here too', (await home()) === was, await home()); await po?.close(); await sleep(600);
+	let n = ctx.pages().length; await row(ids[0]).click(); await sleep(700); await row(ids[0]).click(); await sleep(600);
+	check('two slow clicks are two clicks: no window', ctx.pages().length === n && (await home()).endsWith(ids[0]), await home());
+	await row(ids[1]).click(); await row(ids[0]).click(); await sleep(700);
+	check('quick clicks on two chats open the second one, no window', ctx.pages().length === n && (await home()).endsWith(ids[0]), await home());
+	await row(ids[1]).focus(); await page.keyboard.press('Enter'); await row(ids[1]).focus(); await page.keyboard.press('Enter'); await sleep(700);
+	check('Enter twice opens no window', ctx.pages().length === n && (await home()).endsWith(ids[1]), await home());
+	// from a page over a chat (the board): that page comes back, with the chat that was behind it
+	await page.evaluate(() => { location.hash = '#/board'; }); await sleep(500);
+	const pb = await popWith(() => row(ids[0]).dblclick(), 'double-click from the board', ids[0]);
+	check('the board is back, over the chat it was opened from', (await home()) === '#/board' && await page.evaluate((id) => document.querySelector('.srow.current')?.dataset.id === id, ids[1]), await home());
+	await pb?.close(); await page.evaluate((id) => { location.hash = `#/s/${id}`; }, ids[1]); await sleep(600);
+	// the narrow layout: the first click slides the sidebar away, the second lands on the chat under it
+	await page.setViewportSize({ width: 820, height: 800 }); await sleep(300); await page.click('#menu'); await sleep(500);
+	const at = await home(), pn = await popWith(() => row(ids[0]).dblclick({ delay: 20 }), 'double-click, narrow window', ids[0]);
+	check('narrow window: nothing selected', (await page.evaluate(() => String(getSelection()))) === '');
+	check('narrow window: back on its chat', (await home()) === at, await home()); await pn?.close();
+	await page.setViewportSize({ width: 1280, height: 800 }); await sleep(600);
+}
 // ⌃-click is not a pop-out (Ben: "don't need ^ click")
 { const n = ctx.pages().length; await row(ids[0]).click({ modifiers: ['Control'] }); await sleep(800); check('⌃-click opens no window', ctx.pages().length === n, String(ctx.pages().length)); }
 // the top bar's ↗ (#popwin) pops out THIS chat; App Settings → "Pop out the whole app" opens the whole app in a window of its own

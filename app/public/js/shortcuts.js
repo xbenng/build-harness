@@ -69,7 +69,7 @@ export function shortcutGroups(MAC) {
 			[`${C}⇧M  ${ALT}⇧M`, 'Move the focused or open chat to one of your sections (or a new one)', 'move'],
 			['F2', 'Rename the focused chat, else the open one', 'rename'],
 			[`${C}X ${C}X`, 'Archive the focused chat, else the open one (Undo in the toast, or ⌥Z)', 'archive'],
-			[MAC ? '⌃Enter  ⌘click  middle-click' : '⌃Enter  middle-click', 'On a chat in the list: pop it out into a window of its own'],
+			[MAC ? '⌃Enter  double-click  ⌘click  middle-click' : '⌃Enter  double-click  middle-click', 'On a chat in the list: pop it out into a window of its own'],
 		] },
 		{ name: 'The open chat', rows: [
 			[`${C}F`, 'Find in this chat (Enter / ⇧Enter or ↑↓ next / previous, Esc closes)', 'find'],
