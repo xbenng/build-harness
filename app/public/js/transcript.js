@@ -837,7 +837,7 @@ function paintWorking() {
 }
 
 function render(ev) {
-	app.R.ts = ev.ts || 0; if (!app.R.catching) window.buildTaps?.live?.(ev); // when it happened (server: View.emit / normalize), for the message times (stamp()); buildTaps: the open chat's sounds (js/chat-sounds.js), when on
+	app.R.ts = ev.ts || 0; if (!app.R.catching) window.buildTaps?.live?.(ev); if (ev.cid) hooks.sentArrived?.(ev); // when it happened (server: View.emit / normalize), for the message times (stamp()); buildTaps: the open chat's sounds (js/chat-sounds.js), when on
 	try { renderEv(ev); } finally { app.R.ts = 0; }
 }
 function renderEv(ev) {
