@@ -426,7 +426,7 @@ export class RemoteMachine {
 	// an attachment build saved under DATA_DIR/uploads: copied to the machine, and the path Claude is told becomes the machine's
 	async place(sessionId, saved) {
 		if (!saved?.path) return saved;
-		return { ...saved, path: await this.put(sessionId, path.basename(saved.path), await fsp.readFile(saved.path)) };
+		return { ...saved, path: await this.put(sessionId, path.basename(saved.path), { file: saved.path }) };
 	}
 	// a rewind to the first message: the transcript is set aside on the machine (its agent keeps it under rewound/), so the next message
 	// starts the same session id over there; the cached copy goes too
@@ -545,21 +545,23 @@ export class RemoteMachine {
 	}
 	// the command a terminal pane runs for a shell in `cwd` on this machine (lib/remote-term.mjs)
 	termCommand(cwd, { cols, rows } = {}) { return remoteTermCommand({ mux: () => this.mux(), label: this.label, cwd, cols, rows }); }
-	// an attachment onto the machine: in one call up to PIECE, else in pieces (a frame is 16 MiB at most, lib/mesh/mux.mjs; issue #36)
-	async put(sessionId, name, buf) {
-		buf = Buffer.from(buf);
-		if (buf.length <= PIECE) return (await this.call('upload.put', { session: sessionId, name, data: buf.toString('base64') }, { timeoutMs: 120_000 })).path;
-		const part = crypto.randomBytes(8).toString('hex'), base = { session: sessionId, name, part };
+	// an attachment onto the machine: in one call up to PIECE, else in pieces (a frame is 16 MiB at most, lib/mesh/mux.mjs; issue #36).
+	// `src` is a Buffer or { file }: a file is read one piece at a time, so a big upload is never in memory whole (issue #169)
+	async put(sessionId, name, src) {
+		const fh = src?.file ? await fsp.open(src.file, 'r') : null, buf = fh ? null : Buffer.from(src);
+		const size = fh ? (await fh.stat()).size : buf.length, part = crypto.randomBytes(8).toString('hex'), base = { session: sessionId, name, part };
+		const piece = async (at) => { if (!fh) return buf.subarray(at, at + PIECE); const b = Buffer.alloc(Math.min(PIECE, size - at)), { bytesRead } = await fh.read(b, 0, b.length, at); return b.subarray(0, bytesRead); };
 		try {
+			if (size <= PIECE) return (await this.call('upload.put', { session: sessionId, name, data: (await piece(0)).toString('base64') }, { timeoutMs: 120_000 })).path;
 			for (let at = 0; ; at += PIECE) {
-				const last = at + PIECE >= buf.length, r = await this.call('upload.part', { ...base, at, last, data: buf.subarray(at, at + PIECE).toString('base64') }, { timeoutMs: 120_000 });
+				const last = at + PIECE >= size, r = await this.call('upload.part', { ...base, at, last, data: (await piece(at)).toString('base64') }, { timeoutMs: 120_000 });
 				if (last) return r.path;
 			}
 		} catch (e) {
-			this.call('upload.part', { ...base, abort: true }).catch(() => {});
+			if (size > PIECE) this.call('upload.part', { ...base, abort: true }).catch(() => {});
 			if (e?.code === 'ENOMETHOD') throw fail(409, `${this.label} has an older build agent that takes files up to ${PIECE >> 20} MB; it updates itself when no chat is running there.`);
 			throw e;
-		}
+		} finally { await fh?.close(); }
 	}
 }
 

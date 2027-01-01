@@ -45,7 +45,7 @@ const SMOKE_MAP = [
 	[/^app\/test\/coast-tap-stub\.mjs$/, ['coast-tap-stub']], // the ↓ button mid-coast on a phone (initCoastTap in js/gesture.js)
 	[/^app\/(public\/js\/sidebar-jump\.js|test\/e2e-sidebar-jump\.mjs)$/, ['e2e-sidebar-jump']], // the sidebar's jump buttons (the check starts its own instance)
 	[/^app\/(public\/js\/(sections|sidebar-drag)\.js|lib\/sections\.mjs|routes\/sections\.mjs)$/, ['e2e-sections', 'e2e-group-more', 'sidebar-stub', 'status-chip-stub']], // custom sidebar sections (the check starts its own instance)
-	[/^app\/public\/js\/composer\.js$/, ['composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],
+	[/^app\/public\/js\/(composer|upload)\.js$/, ['e2e-uploads', 'composer-stub', 'swipe-send-stub', 'swipe-down-stub', 'send-centre-stub', 'composer-scroll-stub', 'stash-stub', 'e2e-card-drafts', 'typing-jitter-stub']],
 	[/^app\/public\/js\/stash\.js$/, ['stash-stub', 'composer-stub', 'composer-scroll-stub']],
 	[/^app\/public\/js\/btw\.js$/, ['composer-stub', 'btw-shade-stub']], // /btw side chat: btw-shade-stub the bottom shade (drag, keys, hide/show, files pane); e2e-sidechat-ui (real claude) the rest
 	[/^app\/(public\/js\/chat-sheets\.js|test\/btw-shade-stub\.mjs)$/, ['btw-shade-stub']], // the files pane's Side chats Show / Hide

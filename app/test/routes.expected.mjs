@@ -25,6 +25,7 @@
 // Custom sidebar sections (2026-12-10): GET /api/sessions (scope main) also carries `sections`; the /api/sections rows at the end are new.
 // Remote access (2026-12-15): only the /api/devices rows at the end were added (an instance without REMOTE_PORT); no other row was re-recorded. 2026-12-16: GET /api/devices gained `blocked` (why no phone can reach build; phone pairing plan).
 // Linked projects (2026-12-29, issue #153): only the /api/memory/links, /link and /unlink rows were added; no other row was re-recorded.
+// Streamed uploads (issue #169): only the POST/GET /api/sessions/<S>/uploads rows were added; no other row was re-recorded.
 export const EXPECTED = [
 	["tcp    GET    /healthz","200 application/json {awake,busy,ok,restartPending,version,working}"],
 	["sock   GET    /healthz","200 application/json {awake,busy,ok,restartPending,version,working}"],
@@ -1083,6 +1084,15 @@ export const EXPECTED = [
 	["tcp    PUT    /api/sessions/<S> {}","405 application/json {error}"],
 	["user   PUT    /api/sessions/<S> {}","405 application/json {error}"],
 	["tcp    DELETE /api/sessions/<S>/messages","405 application/json {error}"],
+	["tcp    POST   /api/sessions/<S>/uploads?name=a.txt&type=text/plain <5 bytes>","201 application/json {mediaType,name,size,upload,url}"],
+	["user   POST   /api/sessions/<S>/uploads?name=a.txt&type=text/plain <5 bytes>","201 application/json {mediaType,name,size,upload,url}"],
+	["tcp    POST   /api/sessions/<S>/uploads?name=a.pdf&type=application/pdf <5 bytes>","415 application/json {error}"],
+	["user   POST   /api/sessions/<S>/uploads?name=a.pdf&type=application/pdf <5 bytes>","415 application/json {error}"],
+	["tcp    POST   /api/sessions/00000000-0000-4000-8000-000000000000/uploads?name=a.txt <1 bytes>","404 application/json {error}"],
+	["user   POST   /api/sessions/00000000-0000-4000-8000-000000000000/uploads?name=a.txt <1 bytes>","404 application/json {error}"],
+	["tcp    GET    /api/sessions/<S>/uploads","405 application/json {error}"],
+	["user   GET    /api/sessions/<S>/uploads","405 application/json {error}"],
+	["proxy  POST   /api/sessions/<S>/uploads <1 bytes>","403 text/plain"],
 	["user   DELETE /api/sessions/<S>/messages","405 application/json {error}"],
 	["tcp    GET    /api/sessions/<S>/a/b/c","405 application/json {error}"],
 	["user   GET    /api/sessions/<S>/a/b/c","405 application/json {error}"],
