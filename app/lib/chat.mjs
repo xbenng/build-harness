@@ -48,7 +48,7 @@ import { Feed, sseWrite } from './feed.mjs'; import { subThinkPace, clearSubThin
 import { setAccountDir, userTitle, mirrorAgentName, transcriptPath, transcriptPathAsync, moveSync, setScratch, isAppSession, projectName, jobOf, jobTitle, lastMessageAt, tailText, tailPreview, hasWords } from './transcripts.mjs'; import { pendingOf } from './pending-move.mjs';
 import { guard } from './shutdown.mjs'; // timer callbacks: a throw is logged, not a crash
 
-const SLEEP_AFTER_MS = Number(process.env.SLEEP_AFTER_MS || 30 * 60_000); // Sean, round 2: 30 minutes
+const SLEEP_AFTER_MS = Number(process.env.SLEEP_AFTER_MS || 90 * 60_000); // 30 minutes at first; 90 since #157, past Claude Code's idle compaction (about 54 idle minutes, before the 1 h prompt cache expires)
 // How many chats may work at once. Sean's build: 3 ("two or three"). Ben, 2026-11-17: "let it do up to unlimited, but make it settable
 // in settings": no limit unless the unit sets MAX_WORKING or he picks a number in App Settings (kept in prefs.json, applied
 // by setMaxWorking at boot and on change). Infinity = no limit. The service's memory cap is what really bounds it.
