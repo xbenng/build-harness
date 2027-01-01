@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plainLine } from '../public/js/inline-md.js';
-import { tailText, cutLine } from '../lib/transcripts.mjs';
+import { tailText, cutLine, hasWords } from '../lib/transcripts.mjs';
 
 test('plainLine: links and pictures become their label', () => {
 	for (const [src, want] of [
@@ -41,8 +41,35 @@ test('tailText: a link stays whole and only its label counts, so a long target n
 	assert.equal(cutLine(`[big](/${'y'.repeat(5000)}) after`, 20), 'big');
 	assert.equal(cutLine('x'.repeat(30) + ' [a](/b)', 10), 'x'.repeat(10));
 });
+test('plainLine: HTML tags go, placeholders and code keep theirs', () => {
+	for (const [src, want] of [
+		['<details><summary>Where it stands</summary>', 'Where it stands'],
+		['<b>Done</b>: H<sub>2</sub>O is <a href="https://example.com">here</a>.', 'Done: H2O is here.'],
+		['one<br>two<br/>three', 'one two three'],
+		['ready<!-- a note --> now', 'ready  now'],
+		['tags like `</details>` go', 'tags like </details> go'],
+		['run it with <dir> and <port>, Vec<String>, a < b > c', 'run it with <dir> and <port>, Vec<String>, a < b > c'],
+		['Map<i, V> or Box<S>, write to <a@example.com>', 'Map<i, V> or Box<S>, write to <a@example.com>'],
+		['</details>', ''],
+	]) assert.equal(plainLine(src), want, src);
+});
+test('tailText: a closing fold and lines of only tags are not the last line', () => {
+	const fold = '<details><summary>Sources</summary>\n\n- [One](https://example.com/1)\n- [Two](https://example.com/2)\n\n</details>';
+	assert.equal(tailText(`Intro\n\n**Automatic or by hand?** By hand is free.\n\n${fold}`), '**Automatic or by hand?** By hand is free.');
+	assert.equal(tailText(`Merged: a into b\n\n${fold}\n\n${fold}\n</div>\n<br>\n`), 'Merged: a into b'); // two folds and loose tags
+	assert.equal(tailText(`Top\n<details>\n${fold}\nmore\n</details>`), 'Top'); // a fold in a fold
+	assert.equal(tailText(`${fold}\n\nDone: all of it`), 'Done: all of it'); // words after the fold win
+	assert.equal(plainLine(tailText(fold)), 'Two'); // nothing but the fold: its last line
+	assert.equal(tailText('Before\nAll 12 pass. <details><summary>log</summary>ok</details>'), 'All 12 pass.'); // words on the fold's own line
+	assert.equal(tailText('Intro\nWrap it in `<details>`.\nThe point.\n<details>\nThe `</details>` closes it\n</details>'), 'The point.'); // tags in code do not count
+	assert.equal(tailText('The end\n- <br>\n> </div>'), 'The end');
+	assert.equal(tailText('The end\n</details>'), 'The end'); // closes nothing
+	assert.equal(tailText('Ends with `</details>`'), 'Ends with `</details>`');
+	assert.equal(tailText('<b>Done</b>: 3 files'), '<b>Done</b>: 3 files'); // the board draws the same text: its tags are the page's to drop
+	assert.deepEqual(['</details>', '---', '', undefined, 'x', '<b>x</b>', '<dir> is missing'].map(hasWords), [false, false, false, false, true, true, true]);
+});
 test('no input makes it slow', () => {
 	const t0 = performance.now();
-	for (const s of ['[', '[a[', '[a](', '(', '`', '*', '_ ', ' *a', '~~a', '[a](b(', '![', '**a ']) { const long = s.repeat(Math.ceil(4220 / s.length)); plainLine(cutLine(long, 220)); plainLine(long); }
+	for (const s of ['[', '[a[', '[a](', '(', '`', '*', '_ ', ' *a', '~~a', '[a](b(', '![', '**a ', '<!--', '<a ', '</details>', '<details', '<']) { const long = s.repeat(Math.ceil(4220 / s.length)); plainLine(cutLine(long, 220)); plainLine(long); tailText(long); tailText(`${s}\n`.repeat(5000)); }
 	assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
 });

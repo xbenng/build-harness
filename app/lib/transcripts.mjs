@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { stripReminders } from './reminders.mjs';
 import { injected, previewLine, qtBody } from '../public/js/injected.js';
-import { LINK } from '../public/js/inline-md.js';
+import { LINK, TAG } from '../public/js/inline-md.js';
 
 const HOME = os.homedir();
 let acctDir = () => null; // account name -> its config dir (null = the default ~/.claude), set by chat.mjs
@@ -182,11 +182,33 @@ export function cutLine(line, n) {
 }
 
 // a preview is the START of a message's LAST line (Ben, 2026-11-16: "the beginning of the last statement/newline"):
-// the closing paragraph, list item or result line, without its markdown lead-in; fences and rules don't count as lines
+// the closing paragraph, list item or result line, without its markdown lead-in; fences, rules and lines of nothing but HTML tags
+// don't count as lines, and a <details> fold that closes the message is skipped whole (its sources or notes are what the reader
+// has to open), unless the message is only that
+const NO_LINE = /^(`{3,}.*|~{3,}.*|-{3,}|\*{3,}|_{3,}|\|[\s:|-]+\|?)$/;
+export const hasWords = (line) => Boolean(line) && !NO_LINE.test(line) && (line[0] !== '<' || line.replace(TAG, '').trim() !== '');
+const LEAD = /^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/;
+function foldStart(lines, i) { // the line of the <details> that the </details> ending line i closes; -1: none
+	for (let depth = 0; i >= 0; i--) {
+		if (lines[i].includes('details')) for (const m of lines[i].replace(/`[^`]*`/g, '').matchAll(/<(\/?)details\b/gi)) depth += m[1] ? 1 : -1;
+		if (depth <= 0) return i;
+	}
+	return -1;
+}
+function lastLine(lines, folds) {
+	for (let i = lines.length - 1; i >= 0; i--) {
+		let line = lines[i];
+		if (folds && /<\/details\s*>$/i.test(line)) {
+			const at = foldStart(lines, i);
+			if (at < 0) folds = false; else { i = at; line = lines[i].slice(0, Math.max(0, lines[i].search(/<details\b/i))).trim(); } // words before the fold on its own line
+		}
+		if (hasWords(line) && hasWords(line = line.replace(LEAD, ''))) return line;
+	}
+	return '';
+}
 export function tailText(t, n = 220) {
-	const lines = String(t || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(`{3,}.*|~{3,}.*|-{3,}|\*{3,}|_{3,}|\|[\s:|-]+\|?)$/.test(l));
-	const last = (lines.at(-1) || '').replace(/^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, '').replace(/\s+/g, ' ');
-	return cutLine(last, n);
+	const lines = String(t || '').split('\n').map((l) => l.trim());
+	return cutLine((lastLine(lines, true) || lastLine(lines, false)).replace(/\s+/g, ' '), n);
 }
 
 // the last thing said in a transcript file: Claude's last words, or the user's last message if theirs came after. A message build

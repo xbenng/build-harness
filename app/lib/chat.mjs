@@ -45,7 +45,7 @@ import { PUBLIC_ORIGIN, USER_NAME, USER_S, cap, reEsc } from './site.mjs';
 import { HueBag, markOf } from './marks.mjs'; export { cleanMark, markOf } from './marks.mjs';
 export { askDeclineText, askDoneEv, askAnswerText, answersText };
 import { Feed, sseWrite } from './feed.mjs'; import { subThinkPace, clearSubThink } from './sub-think.mjs'; import { injItem, injRemember, injTag, userPreview, qtRemember, qtTag } from './injected-tag.mjs'; import { qtWrap, qtBody, qtFlat } from '../public/js/injected.js'; // injected-tag: build's own messages in a chat, told from the user's
-import { setAccountDir, userTitle, mirrorAgentName, transcriptPath, transcriptPathAsync, moveSync, setScratch, isAppSession, projectName, jobOf, jobTitle, lastMessageAt, tailText, tailPreview } from './transcripts.mjs'; import { pendingOf } from './pending-move.mjs';
+import { setAccountDir, userTitle, mirrorAgentName, transcriptPath, transcriptPathAsync, moveSync, setScratch, isAppSession, projectName, jobOf, jobTitle, lastMessageAt, tailText, tailPreview, hasWords } from './transcripts.mjs'; import { pendingOf } from './pending-move.mjs';
 import { guard } from './shutdown.mjs'; // timer callbacks: a throw is logged, not a crash
 
 const SLEEP_AFTER_MS = Number(process.env.SLEEP_AFTER_MS || 30 * 60_000); // Sean, round 2: 30 minutes
@@ -1860,7 +1860,7 @@ export class ChatManager {
 				unread: Boolean(meta?.lastResultAt && meta.lastResultAt > (meta.seenAt || 0)), pendingMove: pendingOf(meta?.pendingMove),
 				notify: ['all', 'asks', 'off'].includes(meta?.notify) ? meta.notify : null, muted: (meta?.muteUntil || 0) > Date.now(), // the bell glyph on the row (lib/notify.mjs)
 				parentId: meta?.parentId || null, pinned: Boolean(meta?.pinned), section: meta?.section || null, sectOrder: meta?.sectOrder ?? null, mark: markOf(meta), convo: Boolean(meta?.convo), meeting: Boolean(meta?.meeting), concierge: Boolean(meta?.concierge), model: v?.live?.model || meta?.model || meta?.ran || null, context: meta?.context?.percent ?? null,
-				preview: (v && lastText(v)) || meta?.preview || '', origin: meta?.origin || 'terminal', job, // the store's entry even for a terminal/headless row (push gets meta = null for those)
+				preview: (v && lastText(v)) || (hasWords(meta?.preview) ? meta.preview : ''), origin: meta?.origin || 'terminal', job, // the store's entry even for a terminal/headless row (push gets meta = null for those)
 				summary: this.lastSummary?.get(id) || null
 			});
 		};
