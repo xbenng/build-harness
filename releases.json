@@ -1,9 +1,46 @@
 {
   "channels": {
-    "edge": "2026.12.31-1",
+    "edge": "2027.01.01-1",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2027.01.01-1",
+      "date": "2027-01-01",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2027.01.01-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:57082e0e7835c43a148dcf32b97b049ff6afb59de4ea886d105461fe309ab241",
+          "sizeBytes": 4045311776
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2027.01.01-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:16b76a3c3c792d3e76ccbcd4a824cd5041cd72edf15d305f5d479cdd20555fd3",
+          "sizeBytes": 2682189660
+        }
+      },
+      "changes": [
+        "The line under a chat's title in the sidebar no longer shows HTML tags; a reply that ends with a folded section shows the line above it.",
+        "Double-click a chat in the sidebar (double-tap in the iPad app) to open it in a window of its own.",
+        "Chats: The button that asks a stashed message as a side chat now has its own icon, a chat with a smaller one beside it, instead of the fork icon."
+      ]
+    },
     {
       "version": "2026.12.31-1",
       "date": "2026-12-31",
