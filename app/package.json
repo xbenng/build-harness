@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "USER_NAME=Ben node --test test/*.test.mjs",
+    "test": "USER_NAME=Ben node --import ./test/lib/file-limit.mjs --test --test-timeout=60000 test/*.test.mjs",
     "smoke": "sh test/smoke.sh"
   },
   "dependencies": {

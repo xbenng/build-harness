@@ -97,6 +97,10 @@ Unit tests use `node:test`. Keep them fast and independent: no fixed sleeps (wai
 ports (ask the OS for one: `freePort()` in `test/lib/envprobe.mjs`), temporary folders from `mkdtemp`, and never touch
 your real `~/.claude`. Use `test/fake-query.mjs` instead of a real `claude`.
 
+`npm test` and `scripts/check.sh` stop a test file that is still running after 3 minutes and say what it left open
+(`test/lib/file-limit.mjs`; `TEST_FILE_LIMIT_MS` changes the limit), and fail a single test after 1 minute. Close a server in the
+same `t.after` hook that removes its folder, server first: a hook that fails skips the ones after it, and the file then never ends.
+
 ### End-to-end scripts
 
 `app/test/e2e-*.mjs` drive a real server over HTTP (and some a headless browser). Most take the instance's `BASE`:
