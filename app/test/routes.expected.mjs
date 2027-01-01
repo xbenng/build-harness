@@ -24,6 +24,7 @@
 // 2026-12-11: the chat list also carries `sectionLayout`; /api/sections answers carry `layout`; PUT /api/sections/layout and /:id/order are new.
 // Custom sidebar sections (2026-12-10): GET /api/sessions (scope main) also carries `sections`; the /api/sections rows at the end are new.
 // Remote access (2026-12-15): only the /api/devices rows at the end were added (an instance without REMOTE_PORT); no other row was re-recorded. 2026-12-16: GET /api/devices gained `blocked` (why no phone can reach build; phone pairing plan).
+// Linked projects (2026-12-29, issue #153): only the /api/memory/links, /link and /unlink rows were added; no other row was re-recorded.
 export const EXPECTED = [
 	["tcp    GET    /healthz","200 application/json {awake,busy,ok,restartPending,version,working}"],
 	["sock   GET    /healthz","200 application/json {awake,busy,ok,restartPending,version,working}"],
@@ -1572,6 +1573,16 @@ export const EXPECTED = [
 	["tcp    PUT    /api/memory/project {\"key\":\"nosuchproject\",\"change\":{\"bogus\"","400 application/json {error}"],
 	["sock   PUT    /api/memory/project {\"key\":\"nosuchproject\",\"change\":{\"bogus\"","403 application/json {error}"],
 	["user   PUT    /api/memory/project {\"key\":\"nosuchproject\",\"change\":{\"bogus\"","400 application/json {error}"],
+	// linked projects (issue #153, recorded on purpose: new routes in routes/memory.mjs)
+	["tcp    GET    /api/memory/links","200 application/json {links}"],
+	["sock   GET    /api/memory/links","200 application/json {links}"],
+	["user   GET    /api/memory/links","200 application/json {links}"],
+	["tcp    POST   /api/memory/link {\"members\":[{\"account\":\"personal\",\"folde","400 application/json {error}"],
+	["sock   POST   /api/memory/link {\"members\":[{\"account\":\"personal\",\"folde","403 application/json {error}"],
+	["user   POST   /api/memory/link {\"members\":[{\"account\":\"personal\",\"folde","400 application/json {error}"],
+	["tcp    POST   /api/memory/unlink {\"account\":\"personal\"}","400 application/json {error}"],
+	["sock   POST   /api/memory/unlink {\"account\":\"personal\"}","403 application/json {error}"],
+	["user   POST   /api/memory/unlink {\"account\":\"personal\"}","400 application/json {error}"],
 	["tcp    GET    /api/recaps","200 application/json {list}"],
 	["sock   GET    /api/recaps","200 application/json {list}"],
 	["proxy  GET    /api/recaps","401 application/json {error}"],

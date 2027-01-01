@@ -3002,6 +3002,7 @@ html[data-theme="obsidian"] .prose.reply.pinnedmsg { border-left-color: var(--ac
 .mm-rc-older { margin-top: 6px; } .mm-rc-older > summary { cursor: pointer; } .mm-rc-old span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mm-note-ro { font-size: var(--fs-13); color: var(--muted); padding: 6px 2px; }
 .mm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 2px 8px; } .mm-head code { font-size: var(--fs-12); overflow-wrap: anywhere; }
+.mm-linkb { margin: 0 0 8px; } .mm-hwhere { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; } /* linked projects (issue #153) */
 .mm-health { display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-13); flex-wrap: wrap; }
 .mm-hx { color: var(--bad); font-weight: 700; width: 12px; flex: none; } .mm-ht { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; } .mm-ha { display: flex; gap: 6px; flex-wrap: wrap; }
 .mm-links { margin: 6px 2px; } .mm-links summary { cursor: pointer; }

@@ -82,7 +82,7 @@ const SMOKE_MAP = [
 	[/^app\/public\/js\/voice-actions\.js$/, ['convo-stub']],
 	[/^app\/public\/js\/(spoken-view|speech-split)\.js$/, ['spoken-view-stub', 'transcript-stub', 'theme-md-stub']], // conversation mode's shown-only folds and Spoken button (2026-12-13)
 	[/^app\/public\/js\/lexicon-pref\.js$/, ['sheets-more-stub', 'chatterbox-voice-stub']], // Settings → Pronunciations // spoken screen actions and the correction chip (loaded on first use; e2e-voice-actions.mjs covers it, run by hand with an instance)
-	[/^app\/public\/(js\/(meetings|meeting-view|meeting-live|memory|memory-recap|memory-tree)\.js|meeting\/)/, ['e2e-meetings-ui', 'e2e-meeting-host', 'convo-stub', 'convo-extra-stub']],
+	[/^app\/public\/(js\/(meetings|meeting-view|meeting-live|memory|memory-recap|memory-tree|memory-links)\.js|meeting\/)/, ['e2e-meetings-ui', 'e2e-meeting-host', 'convo-stub', 'convo-extra-stub']],
 	[/^app\/public\/js\/(board|jobs|term-host|viz-host|desk-host|desk-pip|keyhints)\.js$/, ['views-stub', 'sheets-stub', 'gesture-conflicts-stub']],
 	[/^app\/public\/js\/search-all\.js$/, ['e2e-search-all']],
 	[/^app\/(public\/js\/quick-find\.js|lib\/(find|outbox|search|search-worker)\.mjs|routes\/(search|outbox)\.mjs)$/, ['e2e-quick-find', 'e2e-quick-find-refs']],

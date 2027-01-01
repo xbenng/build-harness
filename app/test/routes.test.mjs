@@ -98,6 +98,9 @@ add('tcp sock user', 'POST', '/api/memory/promote', { account: 'personal', folde
 add('tcp sock user', 'GET', '/api/memory/project?key=..%2Fx');
 add('tcp user', 'GET', '/api/memory/project?key=nosuchproject');
 add('tcp sock user', 'PUT', '/api/memory/project', { key: 'nosuchproject', change: { bogus: 1 }, before: {} });
+add('tcp sock user', 'GET', '/api/memory/links');
+add('tcp sock user', 'POST', '/api/memory/link', { members: [{ account: 'personal', folder: '-x' }] });
+add('tcp sock user', 'POST', '/api/memory/unlink', { account: 'personal' });
 // the weekly recap (routes/recap.mjs, 2026-12-03): reads for every caller; a post only from this box (control socket or local TCP), validated before anything is written
 add('tcp sock proxy user', 'GET', '/api/recaps'); add('tcp sock user', 'GET', '/api/recaps/2026-12-01'); add('tcp user', 'GET', '/api/recaps/not-a-week'); add('tcp user', 'GET', '/api/recaps/2026-02-30');
 add('tcp sock', 'POST', '/api/recap', { week: '2026-02-30', headline: 'x', profiles: [] }); add('tcp sock', 'POST', '/api/recap', { week: '2026-12-01', headline: 'x', profiles: 'no' }); add('tcp', 'POST', '/api/recap', 'not an object');

@@ -3,16 +3,18 @@
 //   list     every profile's memory folders in one list (profile chip on each), "No memory yet" projects, folded Leftovers
 //   project  its notes by type, health with one-tap fixes, what a chat there loads, recent memory activity, Ask Claude
 //   note     a sheet: the note rendered, Edit (name, description, type, index line, text), Move to…, Delete (Undo), Ask Claude
+//   linked   one project's folders on several machines (issue #153, js/memory-links.js): one card, and one page with each one's notes and chats
 // Nothing happens at load: initMemory wires the buttons; the view fetches only while it is shown.
 import { emptyState, h, $, api, toast, fail, ago, trunc } from '/js/core.js';
 import { icon } from '/js/icons.js';
 import { cardKeys } from '/js/tabkeys.js';
 import { initRecap } from '/js/memory-recap.js';
 import { projectTree } from '/js/memory-tree.js';
+import { mergeLinked, suggestLinks, lastName } from '/js/memory-links.js';
 export function initMemory(ctx) {
 const { meetingsBlock, S, $app, $input, go, md, openSheet, closeSheet, syncViewSel, saveDraft, loadSessions, openViewer, acctTag, focusBox } = ctx;
 const recap = initRecap({ md, acctTag, repaint: () => { if (MM.on && !MM.open) paintList(); } }); // the weekly recap band (js/memory-recap.js)
-const MM = { on: false, last: null, data: null, open: null, detail: null, chats: null, allChats: false, setEl: null, q: '', nq: '', built: false, seq: 0 };
+const MM = { on: false, last: null, data: null, links: [], open: null, detail: null, group: null, chats: null, allChats: false, setEl: null, q: '', nq: '', built: false, seq: 0 };
 const TYPE_NAMES = { feedback: 'Feedback', project: 'Project', reference: 'Reference', user: 'User', other: 'Other type', '': 'No type' };
 const WHY = { tmp: 'test folder under /tmp', worktree: 'a worktree', gone: 'its folder is gone', unknown: 'no chat or project matches it', empty: 'no notes' };
 const key = (a, f) => `${a}\0${f}`;
@@ -50,15 +52,18 @@ function showMem(on) {
 }
 const memBack = () => go(MM.last ? `#/s/${MM.last}` : '#/');
 async function loadList() {
-	try { MM.data = await api('GET', '/api/memory'); } catch (e) { if (!MM.data) $('mm-body').replaceChildren(h('div', { class: 'bd-empty' }, e.message)); return; }
+	try { [MM.data, MM.links] = await Promise.all([api('GET', '/api/memory'), api('GET', '/api/memory/links').then((r) => r.links, () => MM.links)]); } catch (e) { if (!MM.data) $('mm-body').replaceChildren(h('div', { class: 'bd-empty' }, e.message)); return; }
 	if (MM.on && !MM.open) paintList();
 }
 async function loadDetail({ chats = true } = {}) {
 	const o = MM.open; if (!o) return; const seq = ++MM.seq;
-	let d; try { d = await api('GET', `/api/memory/folder?account=${encodeURIComponent(o.account)}&folder=${encodeURIComponent(o.folder)}`); } catch (e) { if (seq === MM.seq) $('mm-body').replaceChildren(h('div', { class: 'bd-empty' }, e.message)); return; }
+	const one = (m) => api('GET', `/api/memory/folder?account=${encodeURIComponent(m.account)}&folder=${encodeURIComponent(m.folder)}`);
+	const got = await Promise.allSettled((o.members || [o]).map(one)); // a linked project: every folder of it (the lead first); a machine that stopped answering is one error row
+	if (got[0].status === 'rejected') { if (seq === MM.seq) $('mm-body').replaceChildren(h('div', { class: 'bd-empty' }, got[0].reason.message)); return; }
 	if (seq !== MM.seq || !MM.open || key(o.account, o.folder) !== key(MM.open.account, MM.open.folder)) return;
-	MM.detail = d; if (MM.on) paintDetail();
-	if (chats || !MM.chats || MM.chats.error) loadChats(d, seq); // a note action changes no chats: keep the list it has
+	MM.group = got.map((r, i) => (r.status === 'fulfilled' ? r.value : { ...(o.members[i]), error: r.reason.message }));
+	MM.detail = MM.group[0]; if (MM.on) paintDetail();
+	if (chats || !MM.chats || MM.chats.error) loadChats(MM.group, seq); // a note action changes no chats: keep the list it has
 }
 // the project's chats (Ben, 2026-11-30: "should also show project's chats"): the sidebar's own list, filtered by the folder's name and
 // profile on the server, then by the exact folder here (two projects can share a folder name); archived ones too, folded
@@ -71,19 +76,19 @@ function folderChats(d) {
 	const win = /^[a-z]:[\\/]/i.test(d.path), norm = (p) => (win ? String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() : p), here = norm(d.path);
 	return { project, account: mid ? '' : d.account, keep: (s) => norm(s.cwd) === here && (mid ? s.machine === mid : !s.machine) };
 }
-async function loadChats(d, seq) {
-	const f = folderChats(d);
-	if (!f) { MM.chats = { live: [], archived: [], jobs: 0 }; if (MM.on && seq === MM.seq) paintDetail(); return; }
-	const q = (scope) => api('GET', `/api/sessions?scope=${scope}&project=${encodeURIComponent(f.project)}&account=${encodeURIComponent(f.account)}&limit=2000&jobs=2000`).then((r) => r.sessions.filter(f.keep));
+async function loadChats(group, seq) {
+	const src = group.filter((d) => !d.error).map((d) => [d, folderChats(d)]).filter(([, f]) => f); // a linked project: every folder's chats, each tagged with where it is
+	const q = (scope) => Promise.all(src.map(([d, f]) => api('GET', `/api/sessions?scope=${scope}&project=${encodeURIComponent(f.project)}&account=${encodeURIComponent(f.account)}&limit=2000&jobs=2000`).then((r) => r.sessions.filter(f.keep).map((s) => ({ ...s, from: d.account })))))
+		.then((l) => l.flat().sort((a, b) => (b.last || 0) - (a.last || 0)));
 	let main, arch;
-	try { [main, arch] = await Promise.all([q('main'), q('archived')]); } catch (e) { if (seq === MM.seq && MM.detail === d) { MM.chats = { error: e.message }; if (MM.on) paintDetail(); } return; }
-	if (seq !== MM.seq || MM.detail !== d) return;
+	try { [main, arch] = await Promise.all([q('main'), q('archived')]); } catch (e) { if (seq === MM.seq && MM.group === group) { MM.chats = { error: e.message }; if (MM.on) paintDetail(); } return; }
+	if (seq !== MM.seq || MM.group !== group) return;
 	MM.chats = { live: main.filter((s) => !s.job), archived: arch.filter((s) => !s.job), jobs: main.filter((s) => s.job).length + arch.filter((s) => s.job).length };
 	if (MM.on) paintDetail();
 }
 const refresh = () => { MM.data = null; loadList(); if (MM.open) loadDetail({ chats: false }); };
 function openProject(o) {
-	MM.open = o; MM.detail = null; MM.chats = null; MM.allChats = false; MM.setEl = null; MM.nq = '';
+	MM.open = o; MM.detail = null; MM.group = null; MM.chats = null; MM.allChats = false; MM.setEl = null; MM.nq = '';
 	const f = $('mm-filter'); f.value = o ? '' : MM.q; f.placeholder = o ? 'Filter notes' : 'Filter projects';
 	$('mm-back').hidden = !o; $('mm-ask').hidden = !o; $('mm-title').textContent = o ? o.name || o.folder : 'Projects';
 	$('mm-body').scrollTop = 0;
@@ -95,11 +100,11 @@ const match = (r, q) => !q || `${r.name} ${r.path || ''} ${r.account}`.toLowerCa
 function card(r, label = r.name) {
 	const lines = r.indexLines || 0, cap = lines > 200 ? ' bad' : lines > 150 ? ' warn' : '';
 	const el = h('div', { class: 'jb-card mm-card' + (r.problems ? ' s-failed' : ''), tabindex: 0, role: 'button', 'data-key': key(r.account, r.folder) },
-		h('div', { class: 'jb-h' }, r.problems ? h('span', { class: 'jb-dot failed', title: `${r.problems} problem${r.problems > 1 ? 's' : ''}` }) : null, h('b', { class: 'jb-n', title: r.path || r.folder }, label), tagOf(r.account), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'}`)),
+		h('div', { class: 'jb-h' }, r.problems ? h('span', { class: 'jb-dot failed', title: `${r.problems} problem${r.problems > 1 ? 's' : ''}` }) : null, h('b', { class: 'jb-n', title: r.path || r.folder }, label), ...(r.members || [r]).map((m) => tagOf(m.account)), h('span', { class: 'jb-st' }, `${r.notes} note${r.notes === 1 ? '' : 's'}`)),
 		h('div', { class: 'bd-m mm-m' }, h('span', { class: 'mm-cap' + cap }, `index ${lines}/200`), h('span', null, `${r.chats} chat${r.chats === 1 ? '' : 's'}`),
 			r.lastWritten ? h('span', null, `written ${ago(r.lastWritten)}`) : null, r.lastTidied ? h('span', null, `tidied ${ago(r.lastTidied)}`) : null),
 		r.types ? h('div', { class: 'mm-types' }, Object.entries(r.types).filter(([, n]) => n).map(([t, n]) => h('span', { class: 'bd-tag' }, `${t} ${n}`))) : null);
-	const open = () => openProject({ account: r.account, folder: r.folder, name: r.name });
+	const open = () => openProject({ account: r.account, folder: r.folder, name: r.name, members: r.members?.map((m) => ({ account: m.account, folder: m.folder })) });
 	el.addEventListener('click', open); el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) open(); else cardKeys(e, el, NAV); });
 	return el;
 }
@@ -134,13 +139,48 @@ function leftoverRow(r) {
 		h('div', { class: 'bd-opts' }, r.notes ? h('button', { class: 'bd-btn', type: 'button', disabled: !ok, onclick: () => pickTarget({ account: r.account, folder: r.folder, title: `Merge ${r.name}'s ${r.notes} note${r.notes === 1 ? '' : 's'} into…`, suggest: suggestFor(r), run: (t) => merge(r, t) }) }, 'Merge into…') : null,
 			h('button', { class: 'bd-btn', type: 'button', onclick: () => openProject({ account: r.account, folder: r.folder, name: r.name }) }, 'Open'), del));
 }
+/* ---------- linked projects (issue #153): one project's folders on several machines, linked by hand ---------- */
+const sugKey = (x) => x.rows.map((r) => key(r.account, r.folder)).sort().join('\n');
+const notSame = () => { try { return JSON.parse(localStorage.getItem('mmNotSame') || '[]') || []; } catch { return []; } }; // "Not the same", per device
+const sugRow = (x) => h('div', { class: 'mm-left' },
+	h('div', { class: 'mm-lh' }, h('b', null, x.name), ...x.rows.map((r) => tagOf(r.account)), h('span', { class: 'jb-st' }, x.rows.map((r) => r.path).join(' · '))),
+	h('div', { class: 'bd-opts' }, h('button', { class: 'bd-btn pri', type: 'button', onclick: () => link(x.rows) }, 'Link as one project'),
+		h('button', { class: 'bd-btn', type: 'button', onclick: () => { try { localStorage.setItem('mmNotSame', JSON.stringify([...notSame(), sugKey(x)].slice(-200))); } catch {} paintList(); } }, 'Not the same')));
+// after a link changes: reload, then the open project as it is now linked (the folder that was open stays open)
+async function relink(r, why) {
+	MM.links = r.links; toast(why); await loadList();
+	const o = MM.open; if (!o) return;
+	const row = mergeLinked(MM.data, MM.links).folders.find((f) => (f.members || [f]).some((m) => m.account === o.account && m.folder === o.folder));
+	openProject(row ? { account: row.account, folder: row.folder, name: row.name, members: row.members?.map((m) => ({ account: m.account, folder: m.folder })) } : { account: o.account, folder: o.folder, name: o.name });
+}
+const link = async (rows) => { try { relink(await api('POST', '/api/memory/link', { members: rows.map((r) => ({ account: r.account, folder: r.folder })) }), `Linked ${rows.length} folders as one project.`); } catch (e) { fail(e); } };
+const unlink = async (d) => { try { const o = MM.open; if (o && key(o.account, o.folder) === key(d.account, d.folder)) { const k = o.members.find((m) => key(m.account, m.folder) !== key(d.account, d.folder)); MM.open = { ...o, ...k }; } relink(await api('POST', '/api/memory/unlink', { account: d.account, folder: d.folder }), 'Unlinked.'); } catch (e) { fail(e); } };
+// Link with…: any listed folder outside this project, the same folder name on other computers first
+function linkSheet(group) {
+	const D = MM.data; if (!D) return;
+	const inG = new Set(group.map((d) => key(d.account, d.folder))), names = new Set(group.map(lastName));
+	const all = [...D.folders, ...D.gaps].filter((r, i, a) => !inG.has(key(r.account, r.folder)) && a.findIndex((y) => key(y.account, y.folder) === key(r.account, r.folder)) === i)
+		.sort((a, b) => (names.has(lastName(b)) - names.has(lastName(a))) || (Boolean(onMachine(b.account)) - Boolean(onMachine(a.account))) || a.name.localeCompare(b.name));
+	const list = h('div', { class: 'mm-targets' });
+	const paint = (q = '') => {
+		const l = all.filter((r) => match(r, q)).slice(0, 100);
+		list.replaceChildren(...l.map((r) => h('button', { type: 'button', class: 'mm-target', onclick: () => { closeSheet(); link([...group, r]); } }, h('b', null, r.name), tagOf(r.account),
+			names.has(lastName(r)) ? h('span', { class: 'bd-tag' }, 'same name') : null, h('span', { class: 'jb-st' }, r.path || r.folder))));
+		if (!l.length) list.append(emptyState('Nothing found.'));
+	};
+	const f = h('input', { class: 'field', type: 'search', placeholder: 'Filter', 'aria-label': 'Filter', oninput: (e) => paint(e.target.value) });
+	paint(); openSheet(h('div', { class: 'mm-sheet' }, h('h2', null, 'Link with another folder'), h('p', { class: 'sub' }, 'The same project in another folder, on another computer or in another profile: shown as one project here. Notes stay where they are.'), f, list));
+	setTimeout(() => f.focus({ preventScroll: true }), 50);
+}
 function paintList() {
 	const D = MM.data, body = $('mm-body');
 	if (!D) { if (!body.firstChild) body.replaceChildren(h('div', { class: 'bd-empty' }, 'Loading…')); return; }
-	const q = MM.q.trim(), rows = D.folders.filter((r) => match(r, q)), gaps = D.gaps.filter((r) => match(r, q)), left = D.leftovers.filter((r) => match(r, q));
+	const L = mergeLinked(D, MM.links), q = MM.q.trim(), rows = L.folders.filter((r) => match(r, q)), gaps = L.gaps.filter((r) => match(r, q)), left = D.leftovers.filter((r) => match(r, q));
 	const out = [];
 	if (!D.accounts.some((a) => a.writable)) out.push(h('div', { class: 'mm-note-ro' }, 'Read-only here: this instance may not change these profiles’ memory.'));
 	const rb = recap.band(); if (rb) out.push(rb);
+	const sug = suggestLinks(D, MM.links).filter((x) => !notSame().includes(sugKey(x)) && (!q || x.rows.some((r) => match(r, q))));
+	if (sug.length) out.push(h('div', { class: 'jb-group' }, h('div', { class: 'bd-sep' }, `The same project? · ${sug.length}`, h('span', null, 'same folder name on other computers')), h('div', { class: 'mm-gaps' }, sug.map(sugRow))));
 	out.push(h('div', { class: 'jb-group' }, h('div', { class: 'bd-sep' }, `Projects · ${rows.length}`, h('span', null, 'by folder, newest change first')), rows.length ? h('div', { class: 'mm-treel' }, treeLevel(projectTree(rows, { root: D.root, home: D.home }), q)) : (q ? emptyState('Nothing found.') : emptyState('No projects yet.', 'Memory appears here once a chat saves a note.'))));
 	if (gaps.length) out.push(h('div', { class: 'jb-group' }, h('div', { class: 'bd-sep' }, `No memory yet · ${gaps.length}`, h('span', null, 'chats ran here, nothing was saved')),
 		h('div', { class: 'mm-gaps' }, gaps.map((g) => h('button', { type: 'button', class: 'mm-gap', onclick: () => openProject({ account: g.account, folder: g.folder, name: g.name }) }, h('b', null, g.name), tagOf(g.account), h('span', { class: 'jb-st' }, `${g.chats} chat${g.chats === 1 ? '' : 's'}`))))));
@@ -164,25 +204,25 @@ function healthRow(d, x) {
 	if (x.kind === 'nofront' && d.writable) acts.push(h('button', { class: 'bd-btn', type: 'button', onclick: () => noteSheet(d, x.file, { edit: true }) }, 'Edit'));
 	return h('div', { class: 'mm-health' }, h('span', { class: 'mm-hx' }, '!'), h('span', { class: 'mm-ht' }, text), acts.length ? h('span', { class: 'mm-ha' }, acts) : null);
 }
-function noteRow(d, n) {
+function noteRow(d, n, where = false) { // where: a linked project's note, labelled with its machine or profile
 	const meta = [n.mtime ? `changed ${ago(n.mtime)}` : null, n.lastRead ? `read ${ago(n.lastRead)}` : 'no reads logged'].filter(Boolean).join(' · ');
 	return h('button', { type: 'button', class: 'mm-nrow', onclick: () => noteSheet(d, n.file) },
 		h('b', null, n.name || n.file.replace(/\.md$/, '')), n.indexLine ? null : h('span', { class: 'bd-tag mm-warn' }, 'not in index'),
-		n.description ? h('span', { class: 'mm-nd' }, n.description) : null, h('span', { class: 'mm-nm' }, meta));
+		n.description ? h('span', { class: 'mm-nd' }, n.description) : null, h('span', { class: 'mm-nm' }, where ? tagOf(d.account) : null, where ? ` ${meta}` : meta));
 }
-const chatRow = (s) => h('button', { type: 'button', class: 'mm-chat' + (s.id === S.current ? ' cur' : ''), onclick: () => go(`#/s/${s.id}`) },
+const chatRow = (s, where = false) => h('button', { type: 'button', class: 'mm-chat' + (s.id === S.current ? ' cur' : ''), onclick: () => go(`#/s/${s.id}`) },
 	s.state === 'working' ? h('span', { class: 'tspin' }) : s.unread ? h('span', { class: 'mm-unread', title: 'unread' }) : null,
-	h('span', { class: 'mm-ct' }, s.title || 'New chat'), s.pinned ? h('span', { class: 'bd-tag' }, 'pinned') : null, h('span', { class: 'mm-when' }, ago(s.last)));
+	h('span', { class: 'mm-ct' }, s.title || 'New chat'), where && s.from ? tagOf(s.from) : null, s.pinned ? h('span', { class: 'bd-tag' }, 'pinned') : null, h('span', { class: 'mm-when' }, ago(s.last)));
 function chatsBlock(d) {
 	const C = MM.chats;
 	if (!C) return [h('h3', { class: 'bd-sep' }, 'Chats'), h('div', { class: 'sub mm-chats-wait' }, 'Loading…')];
-	if (C.error) return [h('h3', { class: 'bd-sep' }, 'Chats'), h('div', { class: 'sub mm-chats-wait' }, `Could not load this project’s chats: ${C.error} `, h('button', { type: 'button', class: 'bd-btn', onclick: () => { MM.chats = null; paintDetail(); loadChats(MM.detail, MM.seq); } }, 'Retry'))];
-	const n = C.live.length, show = MM.allChats ? C.live : C.live.slice(0, 5);
+	if (C.error) return [h('h3', { class: 'bd-sep' }, 'Chats'), h('div', { class: 'sub mm-chats-wait' }, `Could not load this project’s chats: ${C.error} `, h('button', { type: 'button', class: 'bd-btn', onclick: () => { MM.chats = null; paintDetail(); loadChats(MM.group, MM.seq); } }, 'Retry'))];
+	const n = C.live.length, show = MM.allChats ? C.live : C.live.slice(0, 5), where = MM.group?.length > 1, row = (s) => chatRow(s, where);
 	const out = [h('h3', { class: 'bd-sep' }, `Chats · ${n}`, C.jobs ? h('span', null, `+ ${C.jobs} job run${C.jobs === 1 ? '' : 's'}`) : null)];
 	if (!n && !C.archived.length) out.push(h('div', { class: 'sub mm-chats-wait' }, d.path ? 'No chats here in build’s list.' : 'Folder unknown: its chats cannot be listed.'));
-	if (n) out.push(h('div', { class: 'mm-chats' }, show.map(chatRow)));
+	if (n) out.push(h('div', { class: 'mm-chats' }, show.map(row)));
 	if (n > 5) out.push(h('button', { type: 'button', class: 'bd-btn mm-more', onclick: () => { MM.allChats = !MM.allChats; paintDetail(); } }, MM.allChats ? 'Show fewer' : `Show all ${n}`));
-	if (C.archived.length) out.push(h('details', { class: 'mm-links' }, h('summary', { class: 'sub' }, `Archived · ${C.archived.length}`), h('div', { class: 'mm-chats' }, C.archived.map(chatRow))));
+	if (C.archived.length) out.push(h('details', { class: 'mm-links' }, h('summary', { class: 'sub' }, `Archived · ${C.archived.length}`), h('div', { class: 'mm-chats' }, C.archived.map(row))));
 	return out;
 }
 /* Project settings (Ben, 2026-12-01): the project's entry in the projects file (lib/projects-file.mjs), what the task board's dispatcher
@@ -230,25 +270,27 @@ async function loadSettings(d, body) {
 function paintDetail() {
 	const d = MM.detail, body = $('mm-body'); if (!d) return;
 	$('mm-title').textContent = d.name;
-	const out = [];
-	out.push(h('div', { class: 'mm-head' }, tagOf(d.account), d.path ? h('code', null, d.path) : h('span', { class: 'sub' }, 'folder unknown'),
-		h('span', { class: 'sub' }, `${d.notes.length} note${d.notes.length === 1 ? '' : 's'} · ${d.chats} chat${d.chats === 1 ? '' : 's'}`),
-		d.path ? h('button', { class: 'bd-btn', type: 'button', onclick: () => newChat(d, '') }, 'Open chat here') : null));
+	const out = [], G = MM.group || [d], many = G.length > 1, ok = G.filter((m) => !m.error);
+	for (const m of G) out.push(h('div', { class: 'mm-head' }, tagOf(m.account), m.error ? h('span', { class: 'sub jb-msg bad' }, m.error) : m.path ? h('code', null, m.path) : h('span', { class: 'sub' }, 'folder unknown'),
+		m.error ? null : h('span', { class: 'sub' }, `${m.notes.length} note${m.notes.length === 1 ? '' : 's'} · ${m.chats} chat${m.chats === 1 ? '' : 's'}`),
+		!m.error && m.path ? h('button', { class: 'bd-btn', type: 'button', onclick: () => newChat(m, '') }, 'Open chat here') : null,
+		many ? h('button', { class: 'bd-btn', type: 'button', title: 'Show this folder as a project of its own again', onclick: () => unlink(m) }, 'Unlink') : null));
+	if (many || (MM.data?.accounts.length || 0) > 1) out.push(h('div', { class: 'bd-opts mm-linkb' }, h('button', { class: 'bd-btn', type: 'button', onclick: () => linkSheet(G) }, many ? 'Link another folder…' : 'Same project on another computer? Link…'))); // one profile, no machine: nothing to link
 	if (!d.writable) out.push(h('div', { class: 'mm-note-ro' }, 'Read-only here: this instance may not change this profile’s memory.'));
 	out.push(...chatsBlock(d));
 	if (d.projectKey) out.push(settingsBlock(d));
 	out.push(MM.mtgFor === d && MM.mtgBox ? MM.mtgBox : (MM.mtgFor = d, MM.mtgBox = meetingsBlock(d.project || d.name))); // its meetings: newest 5, then Show all (fetched once per open project)
-	const probs = d.health.filter((x) => !x.info), links = d.health.filter((x) => x.kind === 'link');
-	if (probs.length) out.push(h('h3', { class: 'bd-sep' }, `Health · ${probs.length}`), ...probs.map((x) => healthRow(d, x)));
+	const probs = ok.flatMap((m) => m.health.filter((x) => !x.info).map((x) => [m, x])), links = d.health.filter((x) => x.kind === 'link');
+	if (probs.length) out.push(h('h3', { class: 'bd-sep' }, `Health · ${probs.length}`), ...probs.map(([m, x]) => (many ? h('div', { class: 'mm-hwhere' }, tagOf(m.account), healthRow(m, x)) : healthRow(m, x))));
 	if (links.length) out.push(h('details', { class: 'mm-links' }, h('summary', { class: 'sub' }, `${links.length} link${links.length === 1 ? '' : 's'} to notes not written yet`), links.map((x) => h('div', { class: 'sub' }, `${x.file} → [[${x.link}]]`))));
 	const q = MM.nq.trim().toLowerCase();
-	const notes = d.notes.filter((n) => !q || `${n.name} ${n.description} ${n.file}`.toLowerCase().includes(q));
-	if (!d.notes.length) out.push(h('div', { class: 'bd-empty' }, d.exists ? 'This memory folder has no notes.' : 'No memory yet. Chats here save notes as they learn things, or Ask Claude to go through this project’s past chats.'));
+	const every = ok.flatMap((m) => m.notes.map((n) => [m, n])), notes = every.filter(([, n]) => !q || `${n.name} ${n.description} ${n.file}`.toLowerCase().includes(q)); // a linked project: every folder's notes, each labelled
+	if (!every.length) out.push(h('div', { class: 'bd-empty' }, d.exists ? 'This memory folder has no notes.' : 'No memory yet. Chats here save notes as they learn things, or Ask Claude to go through this project’s past chats.'));
 	for (const t of ['feedback', 'project', 'reference', 'user', 'other', '']) {
-		const l = notes.filter((n) => n.type === t); if (!l.length) continue;
-		out.push(h('h3', { class: 'bd-sep' }, `${TYPE_NAMES[t]} · ${l.length}`), h('div', { class: 'mm-notes' }, l.map((n) => noteRow(d, n))));
+		const l = notes.filter(([, n]) => n.type === t); if (!l.length) continue;
+		out.push(h('h3', { class: 'bd-sep' }, `${TYPE_NAMES[t]} · ${l.length}`), h('div', { class: 'mm-notes' }, l.map(([m, n]) => noteRow(m, n, many))));
 	}
-	if (d.notes.length && !notes.length) out.push(emptyState('Nothing found.'));
+	if (every.length && !notes.length) out.push(emptyState('Nothing found.'));
 	if (d.loaded.length) out.push(h('h3', { class: 'bd-sep' }, 'A chat here starts with'), h('div', { class: 'mm-loaded' }, d.loaded.map((x) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); openViewer(x.path); } }, x.label, d.index && x.label.startsWith('Memory index') ? ` · ${d.index.lines}/${d.index.cap} lines` : ''))));
 	if (d.activity.length) out.push(h('h3', { class: 'bd-sep' }, 'Recent memory use'), h('div', { class: 'mm-act' }, d.activity.map((x) => h('div', null, h('span', { class: 'mm-when' }, ago(x.at)), ` ${x.kind}${x.denied ? ' (refused)' : ''} `, h('span', { class: 'sub' }, x.chat === 'explorer' ? 'this page' : x.chat || ''), ' ', x.files.join(', ')))));
 	if (d.dream.length) out.push(h('h3', { class: 'bd-sep' }, 'Nightly tidy'), ...d.dream.map((x, i) => h('details', { class: 'mm-dream', open: i === 0 ? true : null }, h('summary', null, new Date(x.at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), h('div', { class: 'prose' }, md(x.text)))));

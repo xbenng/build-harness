@@ -4,6 +4,7 @@ import path from 'node:path';
 import { json, body, HttpError } from '../lib/http.mjs';
 import { Memory } from '../lib/memory.mjs';
 import { MemoryHub } from '../lib/machine-memory.mjs';
+import { ProjectLinks } from '../lib/project-links.mjs';
 import { memoryDreamDir, memoryTrashDays } from '../lib/config.mjs';
 import { execFile } from 'node:child_process';
 
@@ -25,7 +26,8 @@ const post = (fn) => wrap(async (c) => { const b = await body(c.req); if (!b || 
 // instance writes only stand-in profiles. Chat folders come from the shared, cached session list (no rescan).
 // remotes(): the paired machines (lib/remote-machine.mjs RemoteMachines); machineProjects(): their projects (lib/machine-projects.mjs), which
 // name a machine's folders. Each machine's memory joins the list through lib/machine-memory.mjs (issue #39).
-export function memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live, projects, projectName, chat, store, SP, SP_EDIT, projectsFile, memory = null, remotes = () => null, machineProjects = () => null }) {
+export function memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live, projects, projectName, chat, store, SP, SP_EDIT, projectsFile, memory = null, remotes = () => null, machineProjects = () => null, links = null }) {
+	links ||= new ProjectLinks(path.join(DATA, 'project-links.json')); // one project's folders on several machines (issue #153)
 	memory ||= new Memory({ accounts: ACCOUNTS, home: HOME, root: PROJECTS, projectName, dataDir: DATA,
 		shared: SP ? { read: () => SP.readShared(), write: (t) => SP.writeShared(t), editable: Boolean(SP_EDIT), busy: unifyRunning } : null, dreamDir: memoryDreamDir(PROJECTS), live, trashDays: memoryTrashDays(),
 		places: () => projects().map((p) => ({ name: p.name, path: p.path })), memlog: chat.memlog, logFile: path.join(DATA, 'memory-log.jsonl'), sharedFile: SP?.SHARED_FILE || '',
@@ -45,6 +47,10 @@ export function memoryRoutes({ ACCOUNTS, HOME, PROJECTS, DATA, live, projects, p
 		['POST', '/api/memory/drop', post((b) => hub.drop(b)), never],
 		['POST', '/api/memory/merge', post((b) => hub.merge(b)), never],
 		['POST', '/api/memory/promote', post((b) => hub.promote(b)), never],
+		// linked projects (lib/project-links.mjs): which folders are one project; the page shows them as one
+		['GET', '/api/memory/links', wrap(() => links.list())],
+		['POST', '/api/memory/link', post((b) => links.link(b.members)), never],
+		['POST', '/api/memory/unlink', post((b) => links.unlink(b)), never],
 		// a project's entry in the projects file (lib/projects-file.mjs, the dispatcher's facts): the page's Project settings
 		['GET', '/api/memory/project', wrap(async ({ url }) => ({ ...(await projectsFile.entry(q(url, 'key'))), accounts: ACCOUNTS.map((a) => a.name) }))],
 		['PUT', '/api/memory/project', post((b) => projectsFile.put(String(b.key || ''), b.change, b.before, { accounts: ACCOUNTS.map((a) => a.name) })), never],
