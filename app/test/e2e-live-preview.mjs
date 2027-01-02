@@ -103,6 +103,24 @@ await page.waitForFunction(() => document.querySelector('#viewer .zpic img')?.na
 const w2 = await page.evaluate(() => document.querySelector('#viewer .zpic img')?.naturalWidth);
 check('A12 a replaced picture shows the new one', w1 === 180 && w2 === 512, `${w1} -> ${w2}`);
 
+// a picture a Markdown file shows (issue #185): written over, the new one shows with no reload; the Markdown redrawn, still the new one
+const SHOT = path.join(DIR, 'shot.png'), DOC = path.join(DIR, 'doc.md'); copyFileSync(path.join(PUB, 'icon-180.png'), SHOT);
+writeFileSync(DOC, '# Doc\n\nBefore\n\n![shot](shot.png)\n');
+await page.goto(`${BASE}/#/view?p=${encodeURIComponent(DOC)}`);
+const docW = () => page.evaluate(() => document.querySelector('#viewer .vmd img')?.naturalWidth || 0);
+const waitW = async (w, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if ((await docW()) === w) return true; await page.waitForTimeout(100); } return false; };
+const d1 = await waitW(180);
+await page.waitForTimeout(2000); // the first poll only notes the picture
+let shotGets = 0; const countShot = (q) => { if (q.url().includes('shot.png') && q.url().includes('raw=1')) shotGets++; }; page.on('request', countShot);
+await page.waitForTimeout(3500);
+check('A13 a picture in a Markdown file that did not change is not loaded again', d1 && shotGets === 0, `${d1 ? 180 : await docW()} px, ${shotGets} loads`);
+navs = 0; copyFileSync(path.join(PUB, 'icon-512.png'), SHOT);
+const d2 = await waitW(512);
+check('A14 a picture a Markdown file shows, written over, shows the new one with no reload', d2 && navs === 0, `${await docW()} px, ${navs} navigations`);
+editInPlace(DOC, 'Before', 'After'); await waitText('.vmd', 'After'); await page.waitForTimeout(600);
+check('A15 …and still the new one once the Markdown is redrawn', (await docW()) === 512, `${await docW()} px`);
+page.off('request', countShot);
+
 // ---- B. a real chat edits a Markdown file with its Edit tool ----
 const PLAN = path.join(DIR, 'plan.md');
 writeFileSync(PLAN, '# Plan\n\n- Step one: draft\n- Step two: review\n');

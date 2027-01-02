@@ -4,7 +4,7 @@
 // app.js (ctx), and it hands back what app.js calls. `R` and `stuck` are `let`s that app.js reassigns, so they are read and written
 // through `st` (accessors defined in app.js), never copied. STANDALONE (a file in a tab of its own) stays in app.js; pop-outs: js/shell.js.
 import { emptyState, h, $, api, ago, trunc, toast, fail, base, SITE, CHAT_W, pxOf, boxQ, tileSrc, appWindows } from '/js/core.js'; import { kl, composing } from '/js/keys.js';
-import { initInlFold } from '/js/inl-fold.js';
+import { initInlFold } from '/js/inl-fold.js'; import { picTargets } from '/js/live-pics.js';
 import { initFilesFollowing, initFilesSides } from '/js/chat-sheets.js'; import { swipeClose, atTop } from '/js/swipe-away.js'; import { initViewZoom } from '/js/md-zoom.js'; import { mdOutline, outlineBtn } from '/js/outline.js'; import { initViewerSplit, initWideFilesSwipe, initFilesPull, lazyPictureSteps, initOverlayHook, initMdInline, initCanvasHook, rowNav, dirView, dirSort, navRows, rowKey, findRow, rowFocus, moreFocus, keepPlace, pageKeys, calmSwap } from '/js/viewer-split.js'; import { initFilesMeetings } from '/js/meetings.js'; import { initFilePlaces } from '/js/file-places.js'; import { icon, iconSvg } from '/js/icons.js'; import { OFFICE_KINDS, officeBody, officeInline, pageUnit } from '/js/office-view.js'; import { ABS_CODE_SP } from '/js/markdown.js'; import { initFileGuess } from '/js/file-guess.js'; import { dragEdge } from '/js/gesture.js';
 export function initViewer(ctx) {
 const { st, S, $app, $log, $input, md, STANDALONE, showLock, fine, wide, paintJump, loadAllOlder, closeSheet, keyList, go, btwOpen, btwShade, popTarget } = ctx;
@@ -401,7 +401,7 @@ function liveTargets() {
 		const r = t.el.getBoundingClientRect();
 		if (r.height && r.bottom > -200 && r.top < innerHeight + 200) out.push(t);
 	}
-	return out;
+	return out.concat(picTargets([V.el && !V.el.hidden && V.cur !== FILES ? V.body : null, ...out.filter((t) => t.el).map((t) => t.el)], liveSig)); // the pictures they show (js/live-pics.js)
 }
 // local paths and paths on other machines are asked apart, each with a timeout, so a slow or unreachable host never holds
 // up the local previews (and a hung request never stops the polling for good)
@@ -430,7 +430,7 @@ async function liveCheck(ts) {
 			const st = states?.[t.path];
 			if (t.viewer && t.gen === V.gen) viewerGone(st && !st.ok && st.status === 404);
 			const sig = st?.ok ? liveSig(st) : null;
-			if (sig && sig !== t.sig) await t.run(t);
+			if (sig && sig !== t.sig) await t.run(t, st);
 		}
 	} catch {} finally { clearTimeout(tm); }
 }
