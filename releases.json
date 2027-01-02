@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2027.01.01-2",
+    "edge": "2027.01.02-1",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2027.01.02-1",
+      "date": "2027-01-02",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2027.01.02-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:7335ddcd26fe6a00685525461e7fd8a637f0b44f152371851b74eeac4aba27c5",
+          "sizeBytes": 4521538396
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2027.01.02-1",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:47118e635a0da813fa2ec6a3231de648ef3ebdf0348c839e2201511b5cf00f83",
+          "sizeBytes": 2682190045
+        }
+      },
+      "changes": [
+        "Files: Word, Excel and PowerPoint files can now be previewed in Docker installs, including Windows."
+      ]
+    },
     {
       "version": "2027.01.01-2",
       "date": "2027-01-02",
