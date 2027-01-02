@@ -547,7 +547,7 @@ a.btn.go { color: var(--accent-fg); }
 pre.clamp { max-height: 9em; overflow: hidden; cursor: pointer; }
 
 /* messages the CLI writes for Sean (2026-10-23): another session's message, a background task reporting back, a compaction's summary */
-.peer { display: flex; flex-direction: column; align-items: flex-start; margin: 12px 0; }
+.peer { display: flex; flex-direction: column; align-items: flex-start; margin-top: 12px; margin-bottom: 12px; } /* the column's width and centring come from .log > * */
 .peer .flag { font-size: var(--fs-12); color: var(--muted); margin-bottom: 4px; }
 .peer .bubble { background: var(--surface); border: 1px solid var(--line); border-radius: 18px 18px 18px 6px; }
 .tapword { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }

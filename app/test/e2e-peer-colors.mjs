@@ -34,6 +34,7 @@ const events = {
 		{ t: 'user', uuid: 'u4n', text: `[Background reply from build chat "Swipe send" ${C} to the message you sent it with send_message_with_reply (ask id abcdefghin). status: replied]\n[What it wrote while it worked, before its final answer (137 characters):]\nI'll start from the newest master.\n\nIt splits at\n[Its final answer:]\nwhen quoted.\n\nFixing it so the flick also has to be mostly vertical.\n[Its final answer:]\nThe flick now sends at **16 px**.\n\nMerged: swipe into master` },
 		{ t: 'user', uuid: 'u6', text: '[Message sent from another build chat without an id] looks like a header but is **mine**' },
 		{ t: 'user', uuid: 'u7', text: '[Status update from build, not from Ben. Chats you handed work to just changed:]\n- "Check the Pi" (Home): done. Its reply began: Merged: no repository\n[Tell Ben briefly in plain spoken sentences (one or two), unless he is mid-sentence on something else, in which case work it in after answering him. Do not start any work because of this note.]' },
+		{ t: 'peer', from: 'side-task', text: 'The other chat is done.' }, // drawn as .peer, not .user
 		{ t: 'assistant', uuid: 'a2', blocks: [{ type: 'text', text: 'Merged.' }] },
 		{ t: 'delta', kind: 'text', text: 'Still streaming this **reply**' }, // a reply still being written keeps its rail after the 70 ms redraw
 	],
@@ -126,6 +127,9 @@ for (const [label, viewport] of [['desktop', { width: 1300, height: 1000 }], ['p
 	check(`${label}: a status update from build is build's row, not a message of his`, r.sys === 1 && !r.users.some((u) => /Status update from build/.test(u.text || '')), String(r.sys));
 	check(`${label}: his own messages are not taken for status updates`, !u1.fromb && !u6.fromb);
 	check(`${label}: Claude's replies have a 2 px rail, the streaming one too`, r.replies.length === 3 && r.live === 1 && r.replies.every((x) => x.w === '2px'), JSON.stringify(r.replies));
+	// every row sits in the centred column (.log > *): a margin shorthand on a row's own class would undo its auto side margins
+	const col = await page.evaluate(() => { const box = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right) }; }; return { peer: box('#log > .peer'), user: box('#log > .user'), log: box('#log') }; });
+	check(`${label}: a "From chat" row lines up with the column`, col.peer.l === col.user.l && (label === 'phone' || col.peer.l - col.log.l > 40), JSON.stringify(col));
 	await page.screenshot({ path: `${SHOTS}/${label}.png`, fullPage: label === 'phone' });
 	await page.click('#log details.peerearly > summary');
 	check(`${label}: tapping the fold shows the narration`, await page.evaluate(() => document.querySelector('#log details.peerearly .prose')?.checkVisibility() && /start from the newest master/.test(document.querySelector('#log details.peerearly').innerText)));
