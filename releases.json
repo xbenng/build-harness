@@ -1,9 +1,44 @@
 {
   "channels": {
-    "edge": "2027.01.01-1",
+    "edge": "2027.01.01-2",
     "stable": "2026.12.24-6"
   },
   "releases": [
+    {
+      "version": "2027.01.01-2",
+      "date": "2027-01-02",
+      "images": {
+        "app": {
+          "repo": "ghcr.io/xbenng/build-harness-app",
+          "tags": [
+            "2027.01.01-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:1d77aee8cd275d6a665cf599746e5626fb98d1da219c3bc47727e4b27a7ed97c",
+          "sizeBytes": 4045302002
+        },
+        "voice": {
+          "repo": "ghcr.io/xbenng/build-harness-voice",
+          "tags": [
+            "2027.01.01-2",
+            "edge"
+          ],
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "digest": "sha256:eb15f849c3e6dd6b4c776f52f9d130c83b7e4990095f6489ed0460cbc88f59b8",
+          "sizeBytes": 2682184405
+        }
+      },
+      "changes": [
+        "Messages that come from another chat line up with the rest of the conversation on a wide window."
+      ]
+    },
     {
       "version": "2027.01.01-1",
       "date": "2027-01-01",
