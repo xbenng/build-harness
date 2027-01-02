@@ -14,6 +14,8 @@
    What the sandbox leaves behind is read as untrusted too (review, 2026-12-02): the output must be a regular file with one link,
    opened with O_NOFOLLOW, and the server never writes through a name the converter could have made (a planted symlink
    input.html -> ~/.bashrc would otherwise have been overwritten with the sheet page).
+   In Docker there is no bwrap: cfg.socket names the converter service (lib/office-worker.mjs), which does all of the above in a container of
+   its own; the file goes to it and the finished one comes back (lib/office-remote.mjs), capped and checked here again.
    A failure is remembered for that version of the file for a while (10 min; 1 min for a timeout), so a broken file is not retried on
    every poll; a file that changed while it waited in line is not converted at all (the next poll asks for the new version). */
 import { promises as fs, constants as FS } from 'node:fs';
@@ -26,11 +28,13 @@ import { promisify } from 'node:util';
 import { scopeArgv } from './scope.mjs';
 import { officeConfig } from './config.mjs';
 import { OFFICE, extOf, inlineHtml } from './files.mjs';
+import { convertRemote } from './office-remote.mjs';
 
 const VERSION = 1; // bump to re-convert everything (a change to the output's shape)
 const KEEP = 300, KEEP_BYTES = 1 << 30; // the cache folder keeps the most recently used files, at most this many and this many bytes
 const HTML_MAX = 25 << 20; // a spreadsheet whose HTML is bigger is "too big to preview"
 const GRID_RAW_MAX = 48 << 20, GRID_MAX = 24 << 20; // its flat XML as LibreOffice writes it, and after gridXml() (what the page parses): bigger = no sheet view (the page shows the HTML)
+const PAGE_MAX = 64 << 20, PDF_MAX = 128 << 20; // from the converter service (held in memory): a spreadsheet's finished page with its pictures inlined, a PDF
 const FILE_MAX = 256 << 20; // RLIMIT_FSIZE for the converter
 const FAIL_MS = 10 * 60_000, FAIL_TIMEOUT_MS = 60_000; // how long a failure is remembered
 const LIMITS = [`--fsize=${FILE_MAX}`, `--as=${4 * 1024 ** 3}`, '--nofile=1024'];
@@ -102,6 +106,7 @@ export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc 
 	const toolsMissing = async () => {
 		if (tools === '' || (tools != null && Date.now() - toolsAt < 60_000)) return tools;
 		toolsAt = Date.now();
+		if (cfg.socket) return (tools = ''); // the service says so itself when it is not there (lib/office-remote.mjs)
 		tools = !(await onPath(cfg.soffice, cfg.path)) ? 'LibreOffice is not installed on this machine' : cfg.sandbox && !(await onPath(cfg.bwrap, cfg.path)) ? 'bwrap (the sandbox) is not installed on this machine' : !(await onPath('prlimit', cfg.path)) ? 'prlimit (util-linux) is not installed on this machine' : '';
 		return tools;
 	};
@@ -147,32 +152,41 @@ export function createOffice({ dataDir, cfg = officeConfig(), spawn = spawnProc 
 		await fs.mkdir(dir, { recursive: true });
 		const work = await fs.mkdtemp(path.join(dir, '.work-'));
 		try {
-			await Promise.all(['in', 'out', 'prof'].map((d) => fs.mkdir(path.join(work, d))));
-			const inName = `input.${extOf(real)}`;
-			if (!cfg.sandbox) await fs.symlink(real, path.join(work, 'in', inName));
-			const [cmd, args] = argv(work, real, inName, as);
-			const env = { PATH: cfg.path, LANG: 'C.UTF-8', HOME: path.join(work, 'prof') };
-			const timeoutS = Math.ceil(cfg.timeoutMs / 1000) + 5;
-			const sc = scopeArgv('convert', cmd, args, env, { prefix: 'build-office', props: [`MemoryMax=${cfg.memoryMax}`, 'MemorySwapMax=0', 'TasksMax=256', 'CPUQuota=200%', `RuntimeMaxSec=${timeoutS}`] });
-			await (sc ? run(sc.command, sc.args, sc.env) : run(cmd, args, env));
-			// never trust what the converter left: a regular file, read without following links, written anew under a name it never saw
-			const made = path.join(work, 'out', `input.${as}`);
-			const max = as === 'html' ? HTML_MAX : as === 'fods' ? GRID_RAW_MAX : FILE_MAX;
-			const data = await readOwn(made, max);
-			if (!data?.length) {
-				const big = as !== 'pdf' && (await fs.lstat(made).catch(() => null))?.size > max;
-				throw fail(big ? 413 : 500, big ? 'this spreadsheet is too big to preview' : 'LibreOffice made no usable output for this file');
-			}
-			const body = as === 'html' ? Buffer.from(await sheetPage(data.toString('utf8'), path.join(work, 'out'))) : as === 'fods' ? Buffer.from(gridXml(data.toString('utf8'))) : data;
-			if (as === 'pdf' && body.subarray(0, 5).toString() !== '%PDF-') throw fail(500, 'LibreOffice made no usable output for this file');
-			if (as === 'fods' && !/^\s*<\?xml[^>]*>\s*<office:document\b/.test(body.subarray(0, 4096).toString())) throw fail(500, 'LibreOffice made no usable output for this file');
-			if (as === 'fods' && body.length > GRID_MAX) throw fail(413, 'this spreadsheet is too big for the sheet view');
-			const part = path.join(dir, `.part-${path.basename(work)}-${path.basename(out)}`);
-			await fs.writeFile(part, body, { flag: 'wx' });
-			if (as !== 'pdf') { await fs.writeFile(part + '.gz', await promisify(gzip)(body, { level: 6 }), { flag: 'wx' }); await fs.rename(part + '.gz', out + '.gz'); } // compressed once here, off the event loop; the route sends it as is
-			await fs.rename(part, out);
+			if (cfg.socket) await keep(await convertRemote({ socket: cfg.socket, file: real, ext: extOf(real), as, timeoutMs: cfg.timeoutMs, max: as === 'html' ? PAGE_MAX : as === 'fods' ? GRID_MAX : PDF_MAX }), as, out, work);
+			else await convertHere(real, as, out, work);
 		} finally { await fs.rm(work, { recursive: true, force: true }).catch(() => {}); }
 		prune().catch(() => {});
+	}
+	async function convertHere(real, as, out, work) {
+		await Promise.all(['in', 'out', 'prof'].map((d) => fs.mkdir(path.join(work, d))));
+		const inName = `input.${extOf(real)}`;
+		if (!cfg.sandbox) await fs.symlink(real, path.join(work, 'in', inName));
+		const [cmd, args] = argv(work, real, inName, as);
+		const env = { PATH: cfg.path, LANG: 'C.UTF-8', HOME: path.join(work, 'prof') };
+		const timeoutS = Math.ceil(cfg.timeoutMs / 1000) + 5;
+		const sc = scopeArgv('convert', cmd, args, env, { prefix: 'build-office', props: [`MemoryMax=${cfg.memoryMax}`, 'MemorySwapMax=0', 'TasksMax=256', 'CPUQuota=200%', `RuntimeMaxSec=${timeoutS}`] });
+		await (sc ? run(sc.command, sc.args, sc.env) : run(cmd, args, env));
+		// never trust what the converter left: a regular file, read without following links, written anew under a name it never saw
+		const made = path.join(work, 'out', `input.${as}`);
+		const max = as === 'html' ? HTML_MAX : as === 'fods' ? GRID_RAW_MAX : FILE_MAX;
+		const data = await readOwn(made, max);
+		if (!data?.length) {
+			const big = as !== 'pdf' && (await fs.lstat(made).catch(() => null))?.size > max;
+			throw fail(big ? 413 : 500, big ? 'this spreadsheet is too big to preview' : 'LibreOffice made no usable output for this file');
+		}
+		const body = as === 'html' ? Buffer.from(await sheetPage(data.toString('utf8'), path.join(work, 'out'))) : as === 'fods' ? Buffer.from(gridXml(data.toString('utf8'))) : data;
+		await keep(body, as, out, work);
+	}
+	// the finished file, checked and put in the cache under its own name
+	async function keep(body, as, out, work) {
+		if (!body.length) throw fail(500, 'LibreOffice made no usable output for this file');
+		if (as === 'pdf' && body.subarray(0, 5).toString() !== '%PDF-') throw fail(500, 'LibreOffice made no usable output for this file');
+		if (as === 'fods' && !/^\s*<\?xml[^>]*>\s*<office:document\b/.test(body.subarray(0, 4096).toString())) throw fail(500, 'LibreOffice made no usable output for this file');
+		if (as === 'fods' && body.length > GRID_MAX) throw fail(413, 'this spreadsheet is too big for the sheet view');
+		const part = path.join(dir, `.part-${path.basename(work)}-${path.basename(out)}`);
+		await fs.writeFile(part, body, { flag: 'wx' });
+		if (as !== 'pdf') { await fs.writeFile(part + '.gz', await promisify(gzip)(body, { level: 6 }), { flag: 'wx' }); await fs.rename(part + '.gz', out + '.gz'); } // compressed once here, off the event loop; the route sends it as is
+		await fs.rename(part, out);
 	}
 	let pruning = false;
 	// the most recently used KEEP files within KEEP_BYTES stay; work and part files older than a conversion can take are gone (a restart mid-run leaves them)

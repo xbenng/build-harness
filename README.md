@@ -261,7 +261,8 @@ refuses anything without it. The token is kept in `tunnel.env`, which only the t
 
 Everything is in `.env` (see [.env.example](.env.example) for every setting). The ones you are most likely to change:
 `USER_NAME` (how prompts refer to you), `PUBLIC_ORIGIN`, `ALLOW_IPS`, `ACCOUNTS` (several Claude logins in one list),
-`DEFAULT_MODEL`, and voice (`VOICE_ON=0` turns it off; `TTS_ENGINE`, `TTS_VOICE`). After editing: `docker compose up -d`.
+`DEFAULT_MODEL`, voice (`VOICE_ON=0` turns it off; `TTS_ENGINE`, `TTS_VOICE`),
+and Office previews (`OFFICE_ON=0` turns them off). After editing: `docker compose up -d`.
 
 The task board reads optional per-project notes from `DATA_DIR/projects.json`; start from
 [app/projects.sample.json](app/projects.sample.json).

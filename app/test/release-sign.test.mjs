@@ -234,7 +234,7 @@ test('host mode: the updater\'s clean environment (HOME=/tmp, no XDG_RUNTIME_DIR
 	assert.equal(r.status, 0, r.stderr);
 	const b = JSON.parse(r.stdout).services.build;
 	assert.equal(b.environment.HOME, '/home/u');
-	assert.deepEqual(b.volumes.map((v) => v.source).sort(), ['/home/u/.claude', '/home/u/d', '/home/u/p', '/run/user/1000/build-runner']);
+	assert.deepEqual(b.volumes.map((v) => v.source).sort(), ['/home/u/.claude', '/home/u/d', '/home/u/p', '/run/user/1000/build-runner', 'office-socket']);
 	// one missing at a time: with both missing, Docker Compose v2 names BUILD_HOME first and 5.x BUILD_RUNTIME_DIR (GitHub runners, 2026-12-19)
 	r = run({ ...base, BUILD_HOME: '/home/u' });
 	assert.notEqual(r.status, 0); assert.match(r.stderr, /BUILD_RUNTIME_DIR/);

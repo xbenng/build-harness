@@ -42,6 +42,7 @@ app/server.mjs ── access checks (allowlist, origin, optional passkey lock)
 | `scripts/` | `check.sh` and the checks it runs, `arch-baseline.json` |
 | `runner/` | The host-mode runner (`build-runner`, Python standard library only) and its Windows variant |
 | `docker/`, `compose*.yaml`, `install.sh`, `.env.example` | Packaging: images, compose files, the installer, every setting |
+| `app/office/` | The Office converter that Docker installs run in a container of its own, with no network and no mounts |
 | `voice-svc/` | The optional local speech service (speech to text, text to speech) |
 
 ## Conversations are Claude Code's, not build's

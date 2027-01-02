@@ -199,6 +199,7 @@ export const officeConfig = (env = process.env) => ({
 	sandbox: env.OFFICE_SANDBOX !== '0',
 	soffice: env.SOFFICE_BIN || 'soffice',
 	bwrap: env.BWRAP_BIN || 'bwrap',
+	socket: env.OFFICE_SOCKET || '', // the converter runs as a service of its own behind this unix socket (Docker: compose.yaml "office"); empty = here
 	path: env.PATH || '/usr/bin:/bin', // where soffice and bwrap are looked for, and the converter's PATH outside the sandbox
 	maxBytes: Math.max(1, Number(env.OFFICE_MAX_MB) || 40) * 1048576, // a bigger file is not converted
 	timeoutMs: Math.max(1000, Number(env.OFFICE_TIMEOUT_MS) || 60_000), // a conversion still running then is killed

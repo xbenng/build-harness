@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createOffice, sheetPage, gridXml } from '../lib/office.mjs';
+import { createOfficeWorker } from '../lib/office-worker.mjs';
 import { officeConfig } from '../lib/config.mjs';
 
 const FIX = path.join(import.meta.dirname, 'fixtures', 'office');
@@ -179,4 +181,97 @@ test('one conversion at a time, even with three waiting; a file that changed whi
 		assert.equal((await fs.readFile(log, 'utf8')).trim(), 'start\nend\nstart\nend\nstart\nend', 'never two at once');
 		assert.deepEqual(await o.convert(files[3], await fs.stat(files[3])).then((r) => r.as), 'pdf', 'the new version converts');
 	} finally { await fs.rm(d, { recursive: true, force: true }); }
+});
+
+// the converter as a service (Docker): lib/office-worker.mjs behind a unix socket, lib/office-remote.mjs on this side
+async function service(d, soffice, over = {}) {
+	const dir = path.join(d, 'worker'), socket = path.join(d, 'office.sock'), seen = { after: 0 }; await fs.mkdir(dir);
+	const srv = createOfficeWorker({ dir, giveUpMs: 300, cfg: cfg({ soffice }), after: async () => { seen.after++; await seen.sweep?.(); }, idle: () => { seen.idle = true; } });
+	await new Promise((r) => srv.listen(socket, r));
+	return { socket, seen, dir, office: createOffice({ dataDir: d, cfg: cfg({ socket, ...over }) }), stop: () => new Promise((r) => { srv.closeAllConnections(); srv.close(r); }) };
+}
+const FAKE_ARGS = 'while [ "$1" != "--outdir" ]; do shift; done; out=$2; in=$3';
+
+test('the converter service: the file goes over the socket and comes back converted, cached, with nothing left behind', async () => {
+	const d = await tmp(); let s;
+	try {
+		s = await service(d, await fakeSoffice(d, `${FAKE_ARGS}; { printf '%%PDF-'; cat "$in"; } > "$out/input.pdf"`));
+		const big = 'word '.repeat(200_000), f = path.join(d, 'a.docx'); await fs.writeFile(f, big);
+		const r = await s.office.convert(f, await fs.stat(f));
+		assert.equal(r.as, 'pdf'); assert.equal(await fs.readFile(r.file, 'utf8'), '%PDF-' + big);
+		await s.office.convert(f, await fs.stat(f)); assert.equal(s.seen.after, 1, 'the second ask came from the cache'); assert.deepEqual(await fs.readdir(s.dir), []); assert.equal(s.seen.idle, true);
+		assert.deepEqual((await fs.readdir(path.join(d, 'cache', 'office'))).filter((n) => n.startsWith('.')), []);
+	} finally { await s?.stop(); await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('the converter service: its failures read as they do here, and one that is not there says how it is turned off', async () => {
+	const d = await tmp(); let s;
+	try {
+		s = await service(d, await fakeSoffice(d, `${FAKE_ARGS}; case $(cat "$in") in slow) sleep 30;; bad) echo broken file >&2; exit 3;; *) echo nonsense > "$out/input.pdf";; esac`), { timeoutMs: 1000 });
+		const one = async (name, text) => { const f = path.join(d, name); await fs.writeFile(f, text); return s.office.convert(f, await fs.stat(f)); };
+		await assert.rejects(one('slow.docx', 'slow'), (e) => e.status === 504 && e.transient === true && /longer than/.test(e.message));
+		await assert.rejects(one('bad.docx', 'bad'), (e) => e.status === 500 && /broken file/.test(e.message));
+		await assert.rejects(one('odd.docx', 'odd'), (e) => e.status === 500 && /no usable output/.test(e.message));
+		await s.stop();
+		await assert.rejects(one('late.docx', 'late'), (e) => e.status === 415 && /OFFICE_ON=0/.test(e.message), 'a socket nobody answers on any more');
+		const f = path.join(d, 'late.docx');
+		await assert.rejects(createOffice({ dataDir: d, cfg: cfg({ socket: path.join(d, 'none.sock') }) }).convert(f, await fs.stat(f)), (e) => e.status === 415 && /OFFICE_ON=0/.test(e.message));
+	} finally { await s?.stop().catch(() => {}); await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('a converter service that was taken over is not believed: wrong kind, too much, cut short, odd status', async () => {
+	const d = await tmp(), socket = path.join(d, 'x.sock'); let reply; const srv = http.createServer((req, res) => { req.resume(); reply(res); }); await new Promise((r) => srv.listen(socket, r));
+	try {
+		const office = createOffice({ dataDir: d, cfg: cfg({ socket }) }); let n = 0;
+		const ask = async (ext, want, fn) => { reply = fn; const f = path.join(d, `f${n++}.${ext}`); await fs.writeFile(f, 'x'); return office.convert(f, await fs.stat(f), want); };
+		await assert.rejects(ask('docx', undefined, (r) => r.end('<html>')), (e) => e.status === 500 && /no usable output/.test(e.message));
+		await assert.rejects(ask('xlsx', 'fods', (r) => r.end('<html>')), (e) => e.status === 500);
+		await assert.rejects(ask('xlsx', 'fods', (r) => { const b = Buffer.alloc(1 << 20, 32); let i = 0; const go = () => { while (i++ < 40) if (!r.write(b)) return r.once('drain', go); r.end(); }; r.on('error', () => {}); go(); }), (e) => e.status === 413);
+		await assert.rejects(ask('docx', undefined, (r) => { r.writeHead(200, { 'content-length': 100 }); r.write('%PDF-'); setTimeout(() => r.destroy(), 20); }), (e) => e.status === 500 && e.transient);
+		await assert.rejects(ask('docx', undefined, (r) => { r.writeHead(302); r.end('{"error":{"a":1},"status":200}'); }), (e) => e.status === 500 && typeof e.message === 'string' && /could not convert/.test(e.message));
+		for (const end of [true, false]) { // an answer Node does not hand over as one: it must still settle, or no other file is ever converted
+			srv.removeAllListeners('request'); srv.on('request', (req) => { req.socket.write('HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n'); if (end) req.socket.end(); });
+			await assert.rejects(ask('docx', undefined, null), (e) => e.status === 500 && e.transient);
+		}
+		assert.deepEqual((await fs.readdir(path.join(d, 'cache', 'office'))).filter((x) => !x.startsWith('.')), [], 'nothing of it reached the cache');
+	} finally { srv.closeAllConnections(); await new Promise((r) => srv.close(r)); await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('the converter service: a process that outlives its file is ended and does not hold up the next one', async () => {
+	const d = await tmp(); let s;
+	try {
+		const pid = path.join(d, 'pid');
+		s = await service(d, await fakeSoffice(d, `${FAKE_ARGS}; if [ "$(cat "$in")" = stay ]; then setsid sh -c 'echo $$ > "$0"; exec sleep 60' '${pid}' & sleep 0.2; exit 0; fi; printf '%%PDF-' > "$out/input.pdf"`), { timeoutMs: 1000 });
+		s.seen.sweep = async () => { const n = Number(await fs.readFile(pid, 'utf8').catch(() => 0)); if (n > 1) { try { process.kill(n, 'SIGKILL'); } catch {} } };
+		const a = path.join(d, 'a.docx'), b = path.join(d, 'b.docx'); await fs.writeFile(a, 'stay'); await fs.writeFile(b, 'fine');
+		const first = s.office.convert(a, await fs.stat(a)), second = s.office.convert(b, await fs.stat(b));
+		await assert.rejects(first, (e) => e.status === 504 && /longer than/.test(e.message));
+		assert.equal((await second).as, 'pdf');
+	} finally { await s?.seen.sweep?.(); await s?.stop(); await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('the converter service: its socket is not followed through a link, and one that is starting over is waited for', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
+	const d = await tmp(), other = path.join(d, 'other.sock'), link = path.join(d, 'link.sock'); let got = 0, s;
+	const srv = http.createServer((_q, r) => { got++; r.end('%PDF-'); }); await new Promise((r) => srv.listen(other, r));
+	try {
+		await fs.symlink(other, link);
+		const f = path.join(d, 'a.docx'); await fs.writeFile(f, 'x');
+		await assert.rejects(createOffice({ dataDir: d, cfg: cfg({ socket: link }) }).convert(f, await fs.stat(f)), (e) => e.status === 415 && /not running/.test(e.message));
+		assert.equal(got, 0, 'the file was not handed to what the link names');
+		// a process that held the socket is killed (its socket stays behind, refusing), and the service comes up again on the same name
+		const sock = path.join(d, 'office.sock'), was = spawn(process.execPath, ['-e', `require('net').createServer().listen(${JSON.stringify(sock)}, () => console.log('up'))`], { stdio: ['ignore', 'pipe', 'inherit'] });
+		await new Promise((r) => was.stdout.once('data', r)); was.kill('SIGKILL'); await new Promise((r) => was.once('exit', r)); assert.ok(existsSync(sock));
+		await fs.writeFile(f, 'x'.repeat(3 << 20));
+		const late = createOffice({ dataDir: d, cfg: cfg({ socket: sock }) }).convert(f, await fs.stat(f));
+		await new Promise((r) => setTimeout(r, 1300)); await fs.rm(sock); s = await service(d, await fakeSoffice(d, `${FAKE_ARGS}; { printf '%%PDF-'; cat "$in"; } > "$out/input.pdf"`));
+		assert.equal((await fs.stat((await late).file)).size, 5 + (3 << 20));
+	} finally { await s?.stop(); srv.closeAllConnections(); await new Promise((r) => srv.close(r)); await fs.rm(d, { recursive: true, force: true }); }
+});
+
+test('the office service in compose.yaml stays shut in: no network, no mounts but its socket, no settings', async () => {
+	const y = await fs.readFile(path.join(import.meta.dirname, '../../compose.yaml'), 'utf8');
+	const sv = /\n  office:\n([\s\S]*?)\n(?=\n|  \S)/.exec(y)[1];
+	for (const want of ['init: false', 'network_mode: none', 'read_only: true', 'cap_drop: ["ALL"]', 'no-new-privileges:true']) assert.ok(sv.includes(want), want);
+	assert.ok(!/env_file|environment|ports:|networks:|privileged|docker\.sock/.test(sv), sv);
+	assert.deepEqual([.../\n    volumes:\n((?:      .*\n?)*)/.exec(sv)[1].matchAll(/- (\S+)/g)].map((m) => m[1]), ['office-socket:/run/office']);
 });

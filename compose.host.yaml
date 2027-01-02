@@ -21,3 +21,4 @@ services:
       - ${BUILD_PROJECTS_DIR}:${BUILD_PROJECTS_DIR}
       - ${BUILD_DATA_DIR}:${BUILD_DATA_DIR}
       - ${BUILD_RUNTIME_DIR:?set BUILD_RUNTIME_DIR in .env (re-run install.sh)}/build-runner:/run/build-runner
+      - office-socket:/run/office

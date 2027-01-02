@@ -51,6 +51,8 @@ services:
       # the whole home: Claude keeps its login in ~/.claude and its settings in ~/.claude.json
       - ${HOME_HOST_DIR:-./home}:/home/build
       - ${PROJECTS_HOST_DIR:-./workspace}:/workspace
+      # only the socket of the office service below
+      - office-socket:/run/office
     networks:
       default: {}
 
@@ -73,6 +75,33 @@ services:
       - voice-models:/models
     mem_limit: ${VOICE_MEM_LIMIT:-3g}
     # no ports: reachable as http://voice:8110 from the build container only
+
+  # Word, Excel and PowerPoint previews: LibreOffice, in a container of its own because an Office file can be hostile. It has no network,
+  # no capabilities, a read-only file system and nothing mounted but the folder of the socket it answers on: no projects, no login, no
+  # settings (never give it an env_file or another mount). The app sends it one file at a time and gets the converted one back. Same image
+  # as the app. OFFICE_ON=0 in .env turns it off.
+  office:
+    image: ghcr.io/${GHCR_OWNER:-xbenng}/build-harness-app:${BUILD_TAG:-latest}
+    command: ["node", "--disable-sigusr1", "office/worker.mjs", "--alone"]
+    restart: unless-stopped
+    scale: ${OFFICE_ON:-1}
+    # off, whatever the Docker daemon's own default: as process 1 the converter cannot be stopped or killed by what runs in its container
+    init: false
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${OFFICE_MEM_LIMIT:-2g}
+    memswap_limit: ${OFFICE_MEM_LIMIT:-2g}
+    pids_limit: 256
+    # a quota, not "cpus": Docker refuses to start a container whose cpus is more than the machine has
+    cpu_quota: 200000
+    tmpfs:
+      - /tmp:mode=1777,size=1g
+    volumes:
+      - office-socket:/run/office
+    healthcheck:
+      disable: true
 
   # The updater sidecar (docs/features/packaging.md "Updates"): the ONE container with the Docker socket. It only pulls images, lays a release
   # bundle over this folder (never .env) and runs `docker compose up -d` for THIS project, when the app asks (shared UPDATER_TOKEN), and
@@ -160,6 +189,12 @@ networks:
           gateway: 172.29.88.1
 
 volumes:
+  # in memory and tiny: a converter in hostile hands can write here, so there is nothing to fill and nothing that stays. 1000 is the image's user.
+  office-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,nr_inodes=16,mode=0755,uid=1000,gid=1000
   voice-models:
   caddy-data:
   caddy-config:

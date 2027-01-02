@@ -17,9 +17,15 @@ RUN printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: bookworm-bac
     && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/backports.sources \
     && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
+# Office previews: LibreOffice (no GUI parts) and the metric twins of Calibri and Cambria. It never runs in the app's own container: the
+# "office" service in compose.yaml runs this same image with no network and nothing of yours mounted (app/office/worker.mjs).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui fonts-crosextra-carlito fonts-crosextra-caladea \
+    && rm -rf /var/lib/apt/lists/*
+
 # Non-root user (uid 1000 is the node image's own user; rename it). Host mode runs the container with the host uid via compose.
 RUN groupmod -n build node && usermod -l build -d /home/build -m node \
-    && mkdir -p /home/build/.claude/projects /data /workspace /run/build && chown -R build:build /home/build /data /workspace /run/build \
+    && mkdir -p /home/build/.claude/projects /data /workspace /run/build /run/office && chown -R build:build /home/build /data /workspace /run/build /run/office \
     && chmod 700 /run/build
 
 WORKDIR /opt/build/app
@@ -64,6 +70,8 @@ ENV HOST=0.0.0.0 PORT=3009 DATA_DIR=/data PROJECTS_DIR=/workspace SCRATCH_DIR=/d
 # The login-only remote listener (lib/remote-access.mjs): compose publishes it only when asked (BUILD_BIND, compose.remote.yaml, or the lan
 # profile). BUILD_IN_DOCKER turns on the Docker-only checks (a request to 3009 by a non-loopback IP is refused; boot-log warning on a wide DIRECT_ALLOW).
 ENV REMOTE_PORT=3011 BUILD_IN_DOCKER=1
+# Word, Excel and PowerPoint files are converted by the "office" service behind this socket (compose.yaml), never in this container
+ENV OFFICE_SOCKET=/run/office/office.sock
 # DISABLE_AUTOUPDATER: claude moves only with a release (the SDK in package-lock.json), never by updating itself inside the container, so an
 # image is what its release tested and the updater's rollback puts back exactly that (docs/research/2026-12-15-claude-version-currency.md).
 # XDG_RUNTIME_DIR: the runtime folder a systemd login would give (compose mounts a RAM-only tmpfs there): build's control socket

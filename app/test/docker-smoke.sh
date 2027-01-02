@@ -50,6 +50,16 @@ elif (cd "$DIR" && "${DENV[@]}" ./install.sh --yes --build --port $P --name Test
 	# the control socket in the runtime tmpfs (buildctl, new_chat, the concierge, build-wake) and build-wake in the image
 	dx sh -c 'curl -s --unix-socket "$BUILD_CTL_SOCKET" http://ctl/healthz' 2>/dev/null | grep -q '"ok":true' || why+=("control socket")
 	dx build-wake --help >/dev/null 2>&1 || why+=("build-wake")
+	# Office previews: the converter service makes a page of each kind, and is shut in (no network, nothing mounted but its socket)
+	WS=$(cd "$DIR" && "${DENV[@]}" docker compose config --format json | python3 -c 'import json,sys; print(next(v["source"] for v in json.load(sys.stdin)["services"]["build"]["volumes"] if v["target"]=="/workspace"))')
+	for f in doc.docx deck.pptx sheet.xlsx; do
+		cp "$HERE/app/test/fixtures/office/$f" "$WS/pkgcheck-$f"
+		for _ in $(seq 1 10); do oout=$(curl -s "$B/api/file?path=/workspace/pkgcheck-$f"); [[ $oout == *'"kind":"office"'* && $oout != *'"error"'* ]] && break; sleep 2; done
+		[[ $oout == *'"kind":"office"'* && $oout != *'"error"'* ]] || why+=("office preview of $f: ${oout:0:200}")
+		rm -f "$WS/pkgcheck-$f"
+	done
+	ocid=$(cd "$DIR" && "${DENV[@]}" docker compose ps -q office)
+	[[ $(docker inspect -f '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{range .Mounts}}{{.Destination}} {{end}}' "$ocid" 2>/dev/null) == "none true /run/office " ]] || why+=("office container is not shut in")
 	# the caps on the app container (every chat runs in it: no per-chat scopes in Docker)
 	cid=$(cd "$DIR" && "${DENV[@]}" docker compose ps -q build)
 	[[ $(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.Init}}' "$cid" 2>/dev/null) =~ ^[1-9][0-9]*\ true$ ]] || why+=("memory cap / init")
@@ -122,6 +132,6 @@ NOVNC
 		[[ $(cd "$DIR" && "${DENV[@]}" docker compose ps -q build) != "$cid" ]] || why+=("update did not recreate the container")
 		dx sh -c 'test ! -e "$DATA_DIR/restart-pending.json"' || why+=("restart hold left behind")
 	else why+=("update (install.sh again) failed"); fi
-	((${#why[@]})) && fail "smoke: ${why[*]}" || pass "docker (${VOICE_RT:-voice}; install, page, settings, claude, voice, job, control socket, caps, desktops + Firefox + Desktop view + remote VNC, update waits)"
+	((${#why[@]})) && fail "smoke: ${why[*]}" || pass "docker (${VOICE_RT:-voice}; install, page, settings, claude, voice, job, control socket, office previews, caps, desktops + Firefox + Desktop view + remote VNC, update waits)"
 else fail "install.sh failed: $(grep -iE 'error|fail|denied' "$OUT/docker.log" | tail -3 | tr '\n' ' ')"; fi
 exit $RC
