@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""The vault's administrator: `docker compose exec vault vault <command>` (only whoever controls Docker on the host)."""
+import argparse, getpass, json, os, socket, sys, time
+
+SOCKET = os.environ.get('VAULT_ADMIN_SOCKET', '/run/vault-admin/admin.sock')
+
+
+def call(req):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(30)
+    try:
+        s.connect(SOCKET)
+    except OSError as e:
+        sys.exit('the vault is not running (%s)' % e.strerror)
+    s.sendall((json.dumps(req) + '\n').encode())
+    res = json.loads(s.makefile('rb').readline() or b'{"error": "no answer"}')
+    if not res.get('ok'):
+        sys.exit(res.get('error') or 'failed')
+    return res
+
+
+def when(ms):
+    return time.strftime('%Y-%m-%d %H:%M', time.localtime(ms / 1000)) if ms else '-'
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='vault')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('enroll', help='print a one-time code to trust a device (Face ID, Touch ID, security key)')
+    sub.add_parser('passkeys', help='trusted devices')
+    sub.add_parser('untrust', help='stop trusting a device').add_argument('id')
+    sub.add_parser('list', help='secrets (never values)')
+    put = sub.add_parser('put', help='add or replace a secret; the value is asked for, or read from a pipe')
+    put.add_argument('name')
+    meta = sub.add_parser('policy', help='change how a secret is guarded')
+    meta.add_argument('name')
+    for x in (put, meta):
+        x.add_argument('--policy', choices=['ask-each-use', 'allow', 'deny-agents'])
+        x.add_argument('--label')
+        x.add_argument('--kind')
+        x.add_argument('--file-ok', choices=['yes', 'no'])
+    put.add_argument('--replace', action='store_true')
+    sub.add_parser('delete', help='remove a secret').add_argument('name')
+    sub.add_parser('log', help='the audit log, newest first').add_argument('name', nargs='?')
+    a = ap.parse_args()
+    extra = {k: v for k, v in (('policy', getattr(a, 'policy', None)), ('label', getattr(a, 'label', None)), ('kind', getattr(a, 'kind', None))) if v}
+    if getattr(a, 'file_ok', None):
+        extra['file_ok'] = a.file_ok == 'yes'
+    if a.cmd == 'enroll':
+        r = call({'op': 'enroll_open'})
+        print('Code: %s   (%d minutes, one use)\nOn the device to trust: open build, App Settings, Vault, enter the code and confirm with Face ID.' % (r['code'], r['minutes']))
+    elif a.cmd == 'passkeys':
+        for k in call({'op': 'passkeys'})['passkeys']:
+            print('%s  %s  trusted %s' % (k['id'], k['name'], when(k['at'])))
+    elif a.cmd == 'untrust':
+        print('removed %d' % call({'op': 'passkey_remove', 'id': a.id})['removed'])
+    elif a.cmd == 'list':
+        for m in call({'op': 'list'})['secrets']:
+            print('%-40s %-12s %-14s %s' % (m['name'], m['kind'], m['policy'], m.get('label', '')))
+    elif a.cmd == 'put':
+        value = getpass.getpass('Value (hidden): ') if sys.stdin.isatty() else sys.stdin.read().rstrip('\n')
+        r = call({'op': 'put', 'name': a.name, 'value': value, 'replace': a.replace, **extra})
+        print('%s %s' % ('replaced' if r['replaced'] else 'saved', r['name']))
+    elif a.cmd == 'policy':
+        m = call({'op': 'meta', 'name': a.name, **extra})['secret']
+        print('%s: %s, file mode %s' % (m['name'], m['policy'], 'on' if m['file_ok'] else 'off'))
+    elif a.cmd == 'delete':
+        call({'op': 'delete', 'name': a.name})
+        print('deleted %s' % a.name)
+    else:
+        for r in call({'op': 'audit', **({'name': a.name} if a.name else {})})['rows']:
+            print('%s  %-8s %-9s %s  %s' % (when(r['at']), r.get('op'), r.get('decision', ''), r.get('name', ''), r.get('detail', '')))
+
+
+if __name__ == '__main__':
+    main()

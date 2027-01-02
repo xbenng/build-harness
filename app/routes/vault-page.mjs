@@ -12,6 +12,8 @@
 //   POST /api/vault/put {name, value, label?, kind?, replace?}
 //   POST /api/vault/report {name, outcome: accepted|rejected}  settle a generated password left pending (docs/research/2026-12-10-vault-generate-passwords.md)
 //   POST /api/vault/rollback {name}  a generated website password: the previous one is current again (both stay in Bitwarden)
+//   POST /api/vault/enroll-options {code}            the vault in a container (compose.vault.yaml) trusts a passkey only with the one-time
+//   POST /api/vault/enroll {code, assertion}         code its host command printed, and a signature from that passkey
 // Every one is refused on the control socket and for any request physically made on this machine (a chat's own curl must not manage
 // the vault: the same rule as granting a secret, routes/vault.mjs; VAULT_LOCAL_APPROVE=1 lifts it for test instances only).
 import { json, body, HttpError } from '../lib/http.mjs';
@@ -159,6 +161,27 @@ defs.rollback = (b) => {
 	return { req: { op: 'rollback', name }, timeoutMs: 60_000, reply: () => ({ ok: true }) };
 };
 
+const ENROLL_CODE = /^[A-Za-z0-9 -]{6,20}$/;
+const enrolCode = (b) => { if (typeof b.code !== 'string' || !ENROLL_CODE.test(b.code)) throw bad('code: the one the vault printed'); return b.code; };
+async function enrollOptions(ctx, auth) {
+	await authorize(ctx);
+	const code = enrolCode(await body(ctx.req));
+	if (!auth?.data?.passkeys?.length) throw new HttpError(409, 'Register a passkey on this install first (App Settings), then trust it here.');
+	const c = await wrap(() => vaultCall({ op: 'enroll_challenge', code }));
+	return json(ctx.res, 200, { options: faceOptions(auth, c.challenge, c.rp_id) });
+}
+// the public key goes from this server's own record of the passkey; the vault checks the signature against it, so a record
+// that is not the device's own fails there
+async function enroll(ctx, auth) {
+	await authorize(ctx);
+	const b = await body(ctx.req), code = enrolCode(b), a = assertionShape(b.assertion);
+	if (!a) throw new HttpError(401, 'Trusting a device needs Face ID.');
+	const k = (auth?.data?.passkeys || []).find((x) => x.id === a.id);
+	if (!k) throw new HttpError(404, 'That passkey is not registered here.');
+	const r = await wrap(() => vaultCall({ op: 'enroll', code, assertion: a, passkey: { id: k.id, publicKey: k.publicKey, name: k.deviceName } }));
+	return json(ctx.res, 200, { ok: true, trusted: r.trusted });
+}
+
 export function vaultPageRoutes({ chat, store, auth }) {
 	// 8-character chat ids in the vault -> the full id and the chat's title, for the links and names on the page
 	const chatsFor = (ids) => {
@@ -178,7 +201,7 @@ export function vaultPageRoutes({ chat, store, auth }) {
 				// a vault without the Bitwarden ops (older daemon) answers bad_request: shown as a status line, not a failed page.
 				// bw_status runs alongside the rest, so a slow Bitwarden never delays the page by more than its own wait.
 				const bwP = vaultCall({ op: 'bw_status' }, { timeoutMs: 8_000 }).then((r) => ({ ready: r.ready === true, status: r.status || 'unknown', serverUrl: r.serverUrl || '', userEmail: r.userEmail || '', synced: r.lastSync ?? null }), (e) => ({ ready: false, status: e.code === 'timeout' ? 'slow' : 'error', error: e.message }));
-				const s2P = vaultCall({ op: 'stage2_status' }).then((r) => ({ ...(r.stage2 || {}), passkeys: r.passkeys_pinned === true }), () => null); // older daemon: no switches shown
+				const s2P = vaultCall({ op: 'stage2_status' }).then((r) => ({ ...(r.stage2 || {}), passkeys: r.passkeys_pinned === true, ...(r.container ? { container: true, tap: r.tap === true } : {}) }), () => null); // older daemon: no switches shown
 				const [secrets, grants, audit] = await Promise.all([
 					vaultCall({ op: 'list' }).then((r) => r.secrets || []),
 					vaultCall({ op: 'grants' }).then((r) => r.grants || []),
@@ -193,6 +216,8 @@ export function vaultPageRoutes({ chat, store, auth }) {
 		}],
 
 		['POST', '/api/vault/options', (ctx) => options(ctx, auth)],
+		['POST', '/api/vault/enroll-options', (ctx) => enrollOptions(ctx, auth)],
+		['POST', '/api/vault/enroll', (ctx) => enroll(ctx, auth)],
 		['POST', '/api/vault/meta', mutate('meta')],
 		['POST', '/api/vault/delete', mutate('delete')],
 		['POST', '/api/vault/revoke', mutate('revoke')],

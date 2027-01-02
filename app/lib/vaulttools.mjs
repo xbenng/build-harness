@@ -167,6 +167,8 @@ export async function vaultHook(live, input) {
 // it (takeApproval). Stage 2: the vault gave a challenge bound to these exact fields. The challenge itself is not kept: it lives two minutes,
 // so the card asks for a fresh one when Ben taps Approve (routes/vault.mjs), with the request remembered here
 export function askCard(live, input, { name, mode, req, check, reason, high = false }) {
+	// one card per tool call: a second request under the same id must not replace what a card already shows before it is signed
+	if (input.tool_use_id && live.vaultReqs?.has(input.tool_use_id)) return out('deny', 'This call already has an approval card.');
 	const asked = (live.vaultAsked ||= new Set());
 	if (input.tool_use_id) { asked.add(input.tool_use_id); if (asked.size > ASKED_KEPT) asked.delete(asked.values().next().value); }
 	const stage2 = Boolean(check?.stage2 === true && check.challenge);

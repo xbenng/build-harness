@@ -6,7 +6,7 @@
 // the Add form: a masked field read once into the one POST, then dropped; it is not put in storage, the URL or any later repaint.
 import { h, api, ago, trunc, toast, fail } from '/js/core.js';
 import { askConfirm } from '/js/confirm.js';
-import { signed } from '/js/faceid.js';
+import { signed, faceSign } from '/js/faceid.js';
 
 const STYLE = `#vault-page .vp-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; }
 #vault-page button.vp-row { cursor: pointer; }
@@ -72,6 +72,27 @@ function sudoLine(d) {
 			h('div', { class: 'sub' }, on ? 'Each sudo a chat runs waits for your Face ID; your terminal asks your password.' : s.passkeys ? 'Sudo works without asking, as before.' : 'Sudo works without asking. Register and pin a passkey to be able to turn this on.')),
 		on || s.passkeys ? h('button', { class: 'btn sm', type: 'button', onclick: flip }, on ? 'Turn off' : 'Turn on') : null);
 }
+// the vault in a container: it trusts a passkey only with the code its host command printed (docker compose exec vault vault enroll)
+function trustLine(d) {
+	const code = h('input', { class: 'field', type: 'text', placeholder: 'XXXXX-XXXXX', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Code from the vault' });
+	const submit = async () => {
+		const c = code.value.trim();
+		if (!c || V.busy) return;
+		V.busy = true;
+		try {
+			const o = await api('POST', '/api/vault/enroll-options', { code: c });
+			const r = await api('POST', '/api/vault/enroll', { code: c, assertion: await faceSign(o.options) });
+			toast(`The vault now trusts ${r.trusted}.`); V.busy = false; await load();
+		} catch (e) { V.busy = false; fail(e); }
+	};
+	const on = d.stage2.passkeys === true, tap = d.stage2.tap === true;
+	return h('div', { class: 'mt-3' }, h('div', { class: 'vp-bw' }, h('span', { class: 'vp-dot' + (tap ? ' bad' : on ? ' ok' : '') }),
+		h('div', null, h('b', null, tap ? 'Tap-only: Approve counts without Face ID' : on ? 'Uses are approved with Face ID' : 'No device is trusted yet'),
+			tap ? h('div', { class: 'sub' }, 'This stops accidents only: any chat could fake the tap. To require Face ID, remove VAULT_APPROVAL=tap. Changing or removing a secret still takes a trusted device.') : null,
+			h('div', { class: 'sub' }, on ? 'To trust another device, run the command below on the computer build runs on and enter its code here.' : `${tap ? 'To trust a device' : 'Until one is, nothing that asks can be used'}. On the computer build runs on, run: docker compose exec vault vault enroll`),
+			on ? h('div', { class: 'sub' }, h('code', null, 'docker compose exec vault vault enroll')) : null)),
+		h('form', { class: 'vp-search mt-3', onsubmit: (e) => { e.preventDefault(); submit(); } }, code, h('button', { class: 'btn sm', type: 'submit' }, 'Trust this device')));
+}
 function bwLine(d) {
 	const b = d.bw;
 	if (!b) return h('div', { class: 'vp-bw' }, h('span', { class: 'vp-dot' }), h('div', null, 'Bitwarden: not known.'));
@@ -107,11 +128,12 @@ function main(d) {
 	const filters = h('div', { class: 'vp-filters' },
 		sel([['', 'All secrets'], ...d.secrets.map((s) => [s.name, s.label || s.name])], V.fName, { 'aria-label': 'Show one secret', onchange: (e) => { V.fName = e.target.value; load(); } }),
 		sel([['', 'All chats'], ...chatIds.map((c) => [c, chatName(d, c)])], V.fChat.slice(0, 8), { 'aria-label': 'Show one chat', onchange: (e) => { V.fChat = e.target.value; load(); } }));
-	return [...head1, h('div', { class: 'mt-3' }, bwLine(d)), sudoLine(d),
-		h('div', { class: 'vp-btns' }, h('button', { class: 'btn sm', type: 'button', onclick: () => go({ kind: 'add' }) }, 'Add secret'), h('button', { class: 'btn sm', type: 'button', onclick: () => go({ kind: 'link' }) }, 'Link a Bitwarden item')),
+	const boxed = d.stage2?.container === true; // no Bitwarden, sudo or per-chat grants in a container vault
+	return [...head1, ...(boxed ? [trustLine(d)] : [h('div', { class: 'mt-3' }, bwLine(d)), sudoLine(d)]),
+		h('div', { class: 'vp-btns' }, h('button', { class: 'btn sm', type: 'button', onclick: () => go({ kind: 'add' }) }, 'Add secret'), boxed ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => go({ kind: 'link' }) }, 'Link a Bitwarden item')),
 		h('h3', null, 'Secrets', h('small', null, String(d.secrets.length))),
-		...(d.secrets.length ? d.secrets.map(secretRow) : [h('div', { class: 'sub' }, 'The vault is empty. Add a secret, or link an item from Bitwarden.')]),
-		h('h3', null, 'Allowed in chats', d.grants.length ? h('small', null, String(d.grants.length)) : null), ...grants,
+		...(d.secrets.length ? d.secrets.map(secretRow) : [h('div', { class: 'sub' }, boxed ? 'The vault is empty. Add a secret.' : 'The vault is empty. Add a secret, or link an item from Bitwarden.')]),
+		...(boxed ? [] : [h('h3', null, 'Allowed in chats', d.grants.length ? h('small', null, String(d.grants.length)) : null), ...grants]),
 		h('h3', null, 'Log', h('small', null, `newest ${d.audit.length}`)), filters,
 		...(d.audit.length ? d.audit.map((r) => auditRow(d, r)) : [h('div', { class: 'sub' }, V.fName || V.fChat ? 'Nothing for that filter.' : 'Nothing yet.')])];
 }
@@ -125,7 +147,7 @@ function edit(d, name) {
 	const back1 = h('button', { class: 'pill-btn sheet-back', type: 'button', onclick: back }, '← Vault');
 	if (boot) return [back1, h('h2', null, s.label || name), info, h('div', { class: 'vp-warn mt-3' }, 'This secret opens Bitwarden. It stays in the vault itself, with fixed rules: only its label can be changed, and it cannot be removed or moved.'),
 		h('div', { class: 'vp-form' }, ...lbl('Label', label)), h('div', { class: 'vp-btns' }, h('button', { class: 'btn sm', type: 'button', onclick: () => act('meta', { name, label: label.value.trim() }, 'Saved.', back) }, 'Save label'))];
-	const policy = sel(POLICIES, s.policy, { 'aria-label': 'Policy' });
+	const policy = sel(d.stage2?.container ? POLICIES.filter(([k]) => k !== 'ask-once-per-chat') : POLICIES, s.policy, { 'aria-label': 'Policy' });
 	const sens = sel([['normal', 'Normal'], ['high', 'High (never as a file)']], s.sensitivity || 'normal', { 'aria-label': 'Sensitivity' });
 	const file = h('input', { type: 'checkbox', checked: Boolean(s.file_ok) });
 	const hours = h('input', { class: 'field', type: 'number', min: 1, max: 168, step: 1, value: s.grant_hours || 8, inputmode: 'numeric' });

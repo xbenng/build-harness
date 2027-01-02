@@ -1,0 +1,59 @@
+# The secrets vault (optional). Turn it on in .env and run `docker compose up -d`:
+#   COMPOSE_FILE=compose.yaml:compose.vault.yaml
+#   VAULT_ORIGIN=https://build.example.com     # the address you open build at: https, or http://localhost:3009
+# Then `docker compose exec vault vault enroll` and trust your device on the Vault page (App Settings).
+# Sandboxed installs only: in host mode claude runs on the host and could reach Docker itself.
+#
+# Its own file, never in compose.yaml: older updaters check every service listed there.
+services:
+  build:
+    # root only until docker/vault-entry.sh has started the vault's helper; the server and every chat run as BUILD_UID
+    user: "0:0"
+    command: ["/opt/build/docker/vault-entry.sh"]
+    environment:
+      VAULT_SOCKET: /run/vault/vault.sock
+      # root's own home, so nothing root runs here reads a chat's dotfiles; the server gets /home/build back
+      HOME: /root
+      BUILD_UID: ${BUILD_UID:-1000}
+      BUILD_GID: ${BUILD_GID:-1000}
+      # remote computers keep their logins as they do without a vault: their Test and Connect buttons rely on a plain tap,
+      # which this vault never takes
+      REMOTE_LOGINS: file
+    volumes:
+      # read-only: a socket can be connected to, but not replaced
+      - vault-run:/run/vault:ro
+
+  vault:
+    image: ghcr.io/${GHCR_OWNER:-xbenng}/build-harness-app:${BUILD_TAG:-latest}
+    command: ["python3", "-I", "/opt/build/vault/vaultd.py"]
+    user: "10601:10601"
+    restart: unless-stopped
+    init: true
+    # it talks over the shared socket only
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      BUILD_UID: ${BUILD_UID:-1000}
+      VAULT_ORIGIN: ${VAULT_ORIGIN:-http://localhost:${BUILD_PORT:-3009}}
+      # passkey (default), or tap for an install with no passkey: a plain Approve counts, and any chat could fake it
+      VAULT_APPROVAL: ${VAULT_APPROVAL:-passkey}
+    healthcheck:
+      test: ["CMD", "vault", "list"]
+      interval: 30s
+      timeout: 10s
+    mem_limit: 256m
+    pids_limit: 128
+    tmpfs:
+      - /run/vault-admin:mode=0700,uid=10601,gid=10601
+    volumes:
+      - vault-run:/run/vault
+      - vault-data:/var/lib/vault
+      # apart from the data, so a copy of one volume alone opens nothing
+      - vault-key:/var/lib/vault-key
+
+volumes:
+  vault-run:
+  vault-data:
+  vault-key:
